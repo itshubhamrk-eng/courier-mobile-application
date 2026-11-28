@@ -9,7 +9,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/widgets/ui.dart';
 
 /// Main screens: branch header on top, side menu on the left (like the web app),
-/// bottom bar for the four most used areas.
+/// bottom bar for the four most used areas on every screen size.
 class AppShell extends ConsumerWidget {
   const AppShell({super.key, required this.shell});
 
@@ -36,55 +36,25 @@ class AppShell extends ConsumerWidget {
       (Icons.delivery_dining_outlined, Icons.delivery_dining, 'Delivery'),
     ];
     void go(int i) => shell.goBranch(tabs[i], initialLocation: tabs[i] == shell.currentIndex);
-    // Tablets and landscape: the tabs move to a rail on the left, freeing height.
-    final wide = MediaQuery.sizeOf(context).width >= railBreakpoint;
     return Scaffold(
       appBar: const BranchHeader(),
       drawer: const AppDrawer(),
       drawerScrimColor: AppColors.scrim,
-      body: wide
-          ? Row(
-              children: [
-                NavigationRail(
-                  // A screen outside the rail (e.g. Manifests opened from a link) leaves none lit.
-                  selectedIndex: selected < 0 ? null : selected,
-                  onDestinationSelected: go,
-                  labelType: NavigationRailLabelType.all,
-                  backgroundColor: AppColors.surface,
-                  indicatorColor: AppColors.primaryLight,
-                  selectedIconTheme: const IconThemeData(color: AppColors.primary),
-                  selectedLabelTextStyle: Theme.of(context).textTheme.labelMedium
-                      ?.copyWith(color: AppColors.primary, fontWeight: FontWeight.w700),
-                  unselectedLabelTextStyle: Theme.of(context).textTheme.labelMedium
-                      ?.copyWith(color: AppColors.textSecondary),
-                  destinations: [
-                    for (final (icon, selectedIcon, label) in destinations)
-                      NavigationRailDestination(icon: Icon(icon), selectedIcon: Icon(selectedIcon), label: Text(label)),
-                  ],
-                ),
-                const VerticalDivider(width: 1, color: AppColors.border),
-                Expanded(child: shell),
-              ],
-            )
-          : shell,
-      bottomNavigationBar: wide
-          ? null
-          : NavigationBar(
-              // A screen outside the bar (e.g. Manifests opened from a link) leaves no tab lit.
-              selectedIndex: selected < 0 ? 0 : selected,
-              indicatorColor: selected < 0 ? Colors.transparent : null,
-              onDestinationSelected: go,
-              destinations: [
-                for (final (icon, selectedIcon, label) in destinations)
-                  NavigationDestination(icon: Icon(icon), selectedIcon: Icon(selectedIcon), label: label),
-              ],
-            ),
+      body: shell,
+      // Bottom bar on every screen size, tablets included.
+      bottomNavigationBar: NavigationBar(
+        // A screen outside the bar (e.g. Manifests opened from a link) leaves no tab lit.
+        selectedIndex: selected < 0 ? 0 : selected,
+        indicatorColor: selected < 0 ? Colors.transparent : null,
+        onDestinationSelected: go,
+        destinations: [
+          for (final (icon, selectedIcon, label) in destinations)
+            NavigationDestination(icon: Icon(icon), selectedIcon: Icon(selectedIcon), label: label),
+        ],
+      ),
     );
   }
 }
-
-/// Screen width from which the main tabs sit in a side rail instead of a bottom bar.
-const railBreakpoint = 720.0;
 
 /// Stand-in for screens that arrive in a later phase.
 class ComingSoonPage extends StatelessWidget {
