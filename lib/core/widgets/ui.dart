@@ -525,3 +525,38 @@ class QuickActionTile extends StatelessWidget {
     ),
   );
 }
+
+/// Widest a page's content grows on a tablet or landscape screen; wider screens centre it.
+const contentMaxWidth = 900.0;
+
+/// Page body that keeps phone layouts as they are and, on wider screens, centres the
+/// content at [contentMaxWidth] so forms and lists do not stretch edge to edge.
+class ResponsiveBody extends StatelessWidget {
+  const ResponsiveBody({super.key, required this.child, this.maxWidth = contentMaxWidth});
+
+  final Widget child;
+  final double maxWidth;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, c) {
+      if (!c.hasBoundedWidth || c.maxWidth <= maxWidth) return child;
+      return Align(
+        alignment: Alignment.topCenter,
+        child: SizedBox(width: maxWidth, height: c.hasBoundedHeight ? c.maxHeight : null, child: child),
+      );
+    },
+  );
+}
+
+/// Width available to a page's content: the screen, capped at [contentMaxWidth], less
+/// the usual 16 px page padding each side.
+double pageContentWidth(BuildContext context) =>
+    (MediaQuery.sizeOf(context).width < contentMaxWidth ? MediaQuery.sizeOf(context).width : contentMaxWidth) - 32;
+
+/// Columns for a grid of tiles: as many [minTileWidth]-wide tiles as fit, between
+/// [min] and [max], and never more than there are tiles so a short row fills the width.
+int gridColumns(double width, {required int count, double minTileWidth = 150, int min = 2, int max = 6}) {
+  final fit = (width / minTileWidth).floor().clamp(min, max);
+  return count > 0 && count < fit ? (count < min ? min : count) : fit;
+}

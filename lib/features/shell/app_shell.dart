@@ -26,45 +26,65 @@ class AppShell extends ConsumerWidget {
     final vendor = ref.watch(isVendorProvider);
     final tabs = vendor ? _vendorTabs : _branchTabs;
     final selected = tabs.indexOf(shell.currentIndex);
+    final destinations = [
+      (Icons.home_outlined, Icons.home, 'Home'),
+      (Icons.inventory_2_outlined, Icons.inventory_2, 'Bookings'),
+      if (vendor)
+        (Icons.local_shipping_outlined, Icons.local_shipping, 'Pickups')
+      else
+        (Icons.list_alt_outlined, Icons.list_alt, 'Manifests'),
+      (Icons.delivery_dining_outlined, Icons.delivery_dining, 'Delivery'),
+    ];
+    void go(int i) => shell.goBranch(tabs[i], initialLocation: tabs[i] == shell.currentIndex);
+    // Tablets and landscape: the tabs move to a rail on the left, freeing height.
+    final wide = MediaQuery.sizeOf(context).width >= railBreakpoint;
     return Scaffold(
       appBar: const BranchHeader(),
       drawer: const AppDrawer(),
       drawerScrimColor: AppColors.scrim,
-      body: shell,
-      bottomNavigationBar: NavigationBar(
-        // A screen outside the bar (e.g. Manifests opened from a link) leaves no tab lit.
-        selectedIndex: selected < 0 ? 0 : selected,
-        indicatorColor: selected < 0 ? Colors.transparent : null,
-        onDestinationSelected: (i) => shell.goBranch(tabs[i], initialLocation: tabs[i] == shell.currentIndex),
-        destinations: [
-          const NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
-          const NavigationDestination(
-            icon: Icon(Icons.inventory_2_outlined),
-            selectedIcon: Icon(Icons.inventory_2),
-            label: 'Bookings',
-          ),
-          if (vendor)
-            const NavigationDestination(
-              icon: Icon(Icons.local_shipping_outlined),
-              selectedIcon: Icon(Icons.local_shipping),
-              label: 'Pickups',
+      body: wide
+          ? Row(
+              children: [
+                NavigationRail(
+                  // A screen outside the rail (e.g. Manifests opened from a link) leaves none lit.
+                  selectedIndex: selected < 0 ? null : selected,
+                  onDestinationSelected: go,
+                  labelType: NavigationRailLabelType.all,
+                  backgroundColor: AppColors.surface,
+                  indicatorColor: AppColors.primaryLight,
+                  selectedIconTheme: const IconThemeData(color: AppColors.primary),
+                  selectedLabelTextStyle: Theme.of(context).textTheme.labelMedium
+                      ?.copyWith(color: AppColors.primary, fontWeight: FontWeight.w700),
+                  unselectedLabelTextStyle: Theme.of(context).textTheme.labelMedium
+                      ?.copyWith(color: AppColors.textSecondary),
+                  destinations: [
+                    for (final (icon, selectedIcon, label) in destinations)
+                      NavigationRailDestination(icon: Icon(icon), selectedIcon: Icon(selectedIcon), label: Text(label)),
+                  ],
+                ),
+                const VerticalDivider(width: 1, color: AppColors.border),
+                Expanded(child: shell),
+              ],
             )
-          else
-            const NavigationDestination(
-              icon: Icon(Icons.list_alt_outlined),
-              selectedIcon: Icon(Icons.list_alt),
-              label: 'Manifests',
+          : shell,
+      bottomNavigationBar: wide
+          ? null
+          : NavigationBar(
+              // A screen outside the bar (e.g. Manifests opened from a link) leaves no tab lit.
+              selectedIndex: selected < 0 ? 0 : selected,
+              indicatorColor: selected < 0 ? Colors.transparent : null,
+              onDestinationSelected: go,
+              destinations: [
+                for (final (icon, selectedIcon, label) in destinations)
+                  NavigationDestination(icon: Icon(icon), selectedIcon: Icon(selectedIcon), label: label),
+              ],
             ),
-          const NavigationDestination(
-            icon: Icon(Icons.delivery_dining_outlined),
-            selectedIcon: Icon(Icons.delivery_dining),
-            label: 'Delivery',
-          ),
-        ],
-      ),
     );
   }
 }
+
+/// Screen width from which the main tabs sit in a side rail instead of a bottom bar.
+const railBreakpoint = 720.0;
 
 /// Stand-in for screens that arrive in a later phase.
 class ComingSoonPage extends StatelessWidget {

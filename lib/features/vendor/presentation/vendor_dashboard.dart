@@ -31,21 +31,23 @@ class VendorDashboardPage extends ConsumerWidget {
     }
 
     return Scaffold(
-      body: RefreshIndicator(
-        onRefresh: refresh,
-        child: switch (data) {
-          AsyncData(:final value) => _Body(d: value),
-          AsyncError(:final error) => ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            children: [
-              SizedBox(
-                height: 420,
-                child: ErrorView(error: error, onRetry: refresh),
-              ),
-            ],
-          ),
-          _ => const LoadingView(message: 'Loading your figures…'),
-        },
+      body: ResponsiveBody(
+        child: RefreshIndicator(
+          onRefresh: refresh,
+          child: switch (data) {
+            AsyncData(:final value) => _Body(d: value),
+            AsyncError(:final error) => ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              children: [
+                SizedBox(
+                  height: 420,
+                  child: ErrorView(error: error, onRetry: refresh),
+                ),
+              ],
+            ),
+            _ => const LoadingView(message: 'Loading your figures…'),
+          },
+        ),
       ),
     );
   }
@@ -182,22 +184,24 @@ class _Body extends ConsumerWidget {
         const SizedBox(height: 14),
         const Text('Quick actions', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
         const SizedBox(height: 10),
-        GridView.count(
-          crossAxisCount: 3,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          mainAxisSpacing: 10,
-          crossAxisSpacing: 10,
-          childAspectRatio: 1.15,
-          children: [
-            for (final (label, icon, route, color, tab) in actions)
-              QuickActionTile(
-                label: label,
-                icon: icon,
-                color: color,
-                onTap: () => tab ? context.go(route) : context.push(route),
-              ),
-          ],
+        LayoutBuilder(
+          builder: (context, c) => GridView.count(
+            crossAxisCount: gridColumns(c.maxWidth, count: actions.length, min: 3),
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 10,
+            childAspectRatio: 1.15,
+            children: [
+              for (final (label, icon, route, color, tab) in actions)
+                QuickActionTile(
+                  label: label,
+                  icon: icon,
+                  color: color,
+                  onTap: () => tab ? context.go(route) : context.push(route),
+                ),
+            ],
+          ),
         ),
         if (waiting.isNotEmpty) ...[
           const SizedBox(height: 20),

@@ -86,94 +86,96 @@ class _TopupRequestPageState extends ConsumerState<TopupRequestPage> {
     final wallet = ref.watch(walletProvider).value;
     return Scaffold(
       appBar: AppBar(flexibleSpace: const AppBarGradient(), title: const Text('Request Top-up')),
-      body: !ref.watch(walletAccessProvider).requestTopup
-          ? const EmptyView(message: 'Only a branch manager can request a top-up.', icon: Icons.lock_outline)
-          : Form(
-              key: _form,
-              child: ListView(
-                padding: const EdgeInsets.all(16),
-                children: [
-                  SectionCard(
-                    title: 'Amount',
-                    icon: Icons.currency_rupee,
-                    color: AppColors.indigo,
-                    children: [
-                      Text(
-                        '${wallet?.branchName ?? 'Your branch'} · sent to your company admin for approval',
-                        style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
-                      ),
-                      const SizedBox(height: 12),
-                      AmountField(controller: _amount, decimals: true, max: 10000000),
-                      const SizedBox(height: 12),
-                      TextFormField(
-                        controller: _remarks,
-                        maxLength: 300,
-                        decoration: const InputDecoration(
-                          labelText: 'Remarks',
-                          hintText: 'Why the branch needs it, deposit details…',
+      body: ResponsiveBody(
+        child: !ref.watch(walletAccessProvider).requestTopup
+            ? const EmptyView(message: 'Only a branch manager can request a top-up.', icon: Icons.lock_outline)
+            : Form(
+                key: _form,
+                child: ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    SectionCard(
+                      title: 'Amount',
+                      icon: Icons.currency_rupee,
+                      color: AppColors.indigo,
+                      children: [
+                        Text(
+                          '${wallet?.branchName ?? 'Your branch'} · sent to your company admin for approval',
+                          style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
                         ),
-                      ),
-                    ],
-                  ),
-                  SectionCard(
-                    title: 'Proof of payment',
-                    icon: Icons.photo_camera_outlined,
-                    color: AppColors.pink,
-                    children: [
-                      const Text(
-                        'Photo of the cash deposit slip or transfer screenshot. Required.',
-                        style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
-                      ),
-                      const SizedBox(height: 10),
-                      if (_proof != null)
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(12),
-                          child: Image.memory(_proof!, height: 200, fit: BoxFit.cover),
-                        ),
-                      if (_proofMissing)
-                        const Padding(
-                          padding: EdgeInsets.only(top: 6),
-                          child: Text(
-                            'Add a proof image before sending.',
-                            style: TextStyle(color: AppColors.danger, fontSize: 12),
+                        const SizedBox(height: 12),
+                        AmountField(controller: _amount, decimals: true, max: 10000000),
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          controller: _remarks,
+                          maxLength: 300,
+                          decoration: const InputDecoration(
+                            labelText: 'Remarks',
+                            hintText: 'Why the branch needs it, deposit details…',
                           ),
                         ),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: OutlinedButton.icon(
-                              onPressed: _busy ? null : () => _pick(ImageSource.camera),
-                              icon: const Icon(Icons.photo_camera_outlined),
-                              label: Text(_proof == null ? 'Take photo' : 'Retake'),
+                      ],
+                    ),
+                    SectionCard(
+                      title: 'Proof of payment',
+                      icon: Icons.photo_camera_outlined,
+                      color: AppColors.pink,
+                      children: [
+                        const Text(
+                          'Photo of the cash deposit slip or transfer screenshot. Required.',
+                          style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                        ),
+                        const SizedBox(height: 10),
+                        if (_proof != null)
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: Image.memory(_proof!, height: 200, fit: BoxFit.cover),
+                          ),
+                        if (_proofMissing)
+                          const Padding(
+                            padding: EdgeInsets.only(top: 6),
+                            child: Text(
+                              'Add a proof image before sending.',
+                              style: TextStyle(color: AppColors.danger, fontSize: 12),
                             ),
                           ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: OutlinedButton.icon(
-                              onPressed: _busy ? null : () => _pick(ImageSource.gallery),
-                              icon: const Icon(Icons.photo_library_outlined),
-                              label: const Text('Gallery'),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: _busy ? null : () => _pick(ImageSource.camera),
+                                icon: const Icon(Icons.photo_camera_outlined),
+                                label: Text(_proof == null ? 'Take photo' : 'Retake'),
+                              ),
                             ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                  FilledButton.icon(
-                    onPressed: _busy ? null : _send,
-                    icon: _busy
-                        ? const SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
-                          )
-                        : const Icon(Icons.send),
-                    label: Text(_busy ? 'Sending…' : 'Send request'),
-                  ),
-                ],
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: _busy ? null : () => _pick(ImageSource.gallery),
+                                icon: const Icon(Icons.photo_library_outlined),
+                                label: const Text('Gallery'),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                    FilledButton.icon(
+                      onPressed: _busy ? null : _send,
+                      icon: _busy
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
+                            )
+                          : const Icon(Icons.send),
+                      label: Text(_busy ? 'Sending…' : 'Send request'),
+                    ),
+                  ],
+                ),
               ),
-            ),
+      ),
     );
   }
 }
@@ -281,140 +283,142 @@ class _TopupRequestsPageState extends ConsumerState<TopupRequestsPage> {
               label: const Text('Request'),
             )
           : null,
-      body: RefreshIndicator(
-        onRefresh: () async => ref.invalidate(_topupsProvider),
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
-          children: [
-            Text(
-              access.admin
-                  ? 'Branches ask to fund their wallet. Approve to credit, reject to decline.'
-                  : "Your branch's top-up requests and their status.",
-              style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
-            ),
-            const SizedBox(height: 10),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (final (value, label) in const [
-                    ('PENDING', 'Pending'),
-                    ('APPROVED', 'Approved'),
-                    ('REJECTED', 'Rejected'),
-                    (null, 'All'),
-                  ])
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: ChoiceChip(
-                        label: Text(label),
-                        selected: _status == value,
-                        onSelected: (_) => setState(() => _status = value),
-                      ),
-                    ),
-                ],
+      body: ResponsiveBody(
+        child: RefreshIndicator(
+          onRefresh: () async => ref.invalidate(_topupsProvider),
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+            children: [
+              Text(
+                access.admin
+                    ? 'Branches ask to fund their wallet. Approve to credit, reject to decline.'
+                    : "Your branch's top-up requests and their status.",
+                style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
               ),
-            ),
-            if (access.admin) ...[
               const SizedBox(height: 10),
-              DropdownButtonFormField<String?>(
-                initialValue: _branchId,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Branch', prefixIcon: Icon(Icons.store_outlined)),
-                items: [
-                  const DropdownMenuItem<String?>(child: Text('All branches')),
-                  for (final e in branches.entries)
-                    DropdownMenuItem(
-                      value: e.key,
-                      child: Text(e.value, overflow: TextOverflow.ellipsis),
-                    ),
-                ],
-                onChanged: (v) => setState(() => _branchId = v),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final (value, label) in const [
+                      ('PENDING', 'Pending'),
+                      ('APPROVED', 'Approved'),
+                      ('REJECTED', 'Rejected'),
+                      (null, 'All'),
+                    ])
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: ChoiceChip(
+                          label: Text(label),
+                          selected: _status == value,
+                          onSelected: (_) => setState(() => _status = value),
+                        ),
+                      ),
+                  ],
+                ),
               ),
-            ],
-            const SizedBox(height: 12),
-            switch (rows) {
-              AsyncData(:final value) when value.isEmpty => const EmptyView(
-                message: 'No requests match.',
-                icon: Icons.fact_check_outlined,
-              ),
-              AsyncData(:final value) => Column(
-                children: [
-                  for (final r in value)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: AccentCard(
-                        color: statusStyle(r.status).color,
-                        icon: Icons.account_balance_wallet_outlined,
-                        title: Fmt.money(r.amount),
-                        trailing: StatusBadge(r.status),
-                        children: [
-                          if (access.admin && branches[r.branchId] != null)
-                            Text(branches[r.branchId]!, style: const TextStyle(fontWeight: FontWeight.w600)),
-                          Text(
-                            'Requested ${Fmt.dateTime(r.createdAt)}',
-                            style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                          ),
-                          if (r.remarks != null) Text(r.remarks!, style: const TextStyle(fontSize: 13)),
-                          if (r.decidedAt != null)
+              if (access.admin) ...[
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String?>(
+                  initialValue: _branchId,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Branch', prefixIcon: Icon(Icons.store_outlined)),
+                  items: [
+                    const DropdownMenuItem<String?>(child: Text('All branches')),
+                    for (final e in branches.entries)
+                      DropdownMenuItem(
+                        value: e.key,
+                        child: Text(e.value, overflow: TextOverflow.ellipsis),
+                      ),
+                  ],
+                  onChanged: (v) => setState(() => _branchId = v),
+                ),
+              ],
+              const SizedBox(height: 12),
+              switch (rows) {
+                AsyncData(:final value) when value.isEmpty => const EmptyView(
+                  message: 'No requests match.',
+                  icon: Icons.fact_check_outlined,
+                ),
+                AsyncData(:final value) => Column(
+                  children: [
+                    for (final r in value)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: AccentCard(
+                          color: statusStyle(r.status).color,
+                          icon: Icons.account_balance_wallet_outlined,
+                          title: Fmt.money(r.amount),
+                          trailing: StatusBadge(r.status),
+                          children: [
+                            if (access.admin && branches[r.branchId] != null)
+                              Text(branches[r.branchId]!, style: const TextStyle(fontWeight: FontWeight.w600)),
                             Text(
-                              'Decided ${Fmt.dateTime(r.decidedAt)}'
-                              '${r.decisionRemarks == null ? '' : ': ${r.decisionRemarks}'}',
+                              'Requested ${Fmt.dateTime(r.createdAt)}',
                               style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
                             ),
-                          const SizedBox(height: 6),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 6,
-                            children: [
-                              if (r.proofImageUrl != null)
-                                OutlinedButton.icon(
-                                  style: OutlinedButton.styleFrom(minimumSize: const Size(0, 38)),
-                                  onPressed: () => _openProof(context, ref, r.proofImageUrl!),
-                                  icon: const Icon(Icons.image_outlined, size: 18),
-                                  label: const Text('Proof'),
-                                ),
-                              if (access.admin && r.status == 'PENDING') ...[
-                                OutlinedButton.icon(
-                                  style: OutlinedButton.styleFrom(
-                                    minimumSize: const Size(0, 38),
-                                    foregroundColor: AppColors.danger,
-                                    side: const BorderSide(color: AppColors.danger),
+                            if (r.remarks != null) Text(r.remarks!, style: const TextStyle(fontSize: 13)),
+                            if (r.decidedAt != null)
+                              Text(
+                                'Decided ${Fmt.dateTime(r.decidedAt)}'
+                                '${r.decisionRemarks == null ? '' : ': ${r.decisionRemarks}'}',
+                                style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                              ),
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              children: [
+                                if (r.proofImageUrl != null)
+                                  OutlinedButton.icon(
+                                    style: OutlinedButton.styleFrom(minimumSize: const Size(0, 38)),
+                                    onPressed: () => _openProof(context, ref, r.proofImageUrl!),
+                                    icon: const Icon(Icons.image_outlined, size: 18),
+                                    label: const Text('Proof'),
                                   ),
-                                  onPressed: _deciding == null ? () => _decide(r, false) : null,
-                                  icon: const Icon(Icons.close, size: 18),
-                                  label: const Text('Reject'),
-                                ),
-                                FilledButton.icon(
-                                  style: FilledButton.styleFrom(
-                                    minimumSize: const Size(0, 38),
-                                    backgroundColor: AppColors.success,
+                                if (access.admin && r.status == 'PENDING') ...[
+                                  OutlinedButton.icon(
+                                    style: OutlinedButton.styleFrom(
+                                      minimumSize: const Size(0, 38),
+                                      foregroundColor: AppColors.danger,
+                                      side: const BorderSide(color: AppColors.danger),
+                                    ),
+                                    onPressed: _deciding == null ? () => _decide(r, false) : null,
+                                    icon: const Icon(Icons.close, size: 18),
+                                    label: const Text('Reject'),
                                   ),
-                                  onPressed: _deciding == null ? () => _decide(r, true) : null,
-                                  icon: _deciding == r.id
-                                      ? const SizedBox(
-                                          width: 16,
-                                          height: 16,
-                                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                                        )
-                                      : const Icon(Icons.check, size: 18),
-                                  label: const Text('Approve'),
-                                ),
+                                  FilledButton.icon(
+                                    style: FilledButton.styleFrom(
+                                      minimumSize: const Size(0, 38),
+                                      backgroundColor: AppColors.success,
+                                    ),
+                                    onPressed: _deciding == null ? () => _decide(r, true) : null,
+                                    icon: _deciding == r.id
+                                        ? const SizedBox(
+                                            width: 16,
+                                            height: 16,
+                                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                          )
+                                        : const Icon(Icons.check, size: 18),
+                                    label: const Text('Approve'),
+                                  ),
+                                ],
                               ],
-                            ],
-                          ),
-                        ],
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                ],
-              ),
-              AsyncError(:final error) => ErrorView(error: error, onRetry: () => ref.invalidate(_topupsProvider)),
-              _ => const Padding(
-                padding: EdgeInsets.all(32),
-                child: Center(child: CircularProgressIndicator()),
-              ),
-            },
-          ],
+                  ],
+                ),
+                AsyncError(:final error) => ErrorView(error: error, onRetry: () => ref.invalidate(_topupsProvider)),
+                _ => const Padding(
+                  padding: EdgeInsets.all(32),
+                  child: Center(child: CircularProgressIndicator()),
+                ),
+              },
+            ],
+          ),
         ),
       ),
     );

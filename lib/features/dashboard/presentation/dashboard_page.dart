@@ -30,21 +30,23 @@ class DashboardPage extends ConsumerWidget {
     }
 
     return Scaffold(
-      body: RefreshIndicator(
-        onRefresh: refresh,
-        child: switch (counts) {
-          AsyncData(:final value) => _Body(counts: value),
-          AsyncError(:final error) => ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            children: [
-              SizedBox(
-                height: 420,
-                child: ErrorView(error: error, onRetry: refresh),
-              ),
-            ],
-          ),
-          _ => const LoadingView(message: 'Loading branch figures…'),
-        },
+      body: ResponsiveBody(
+        child: RefreshIndicator(
+          onRefresh: refresh,
+          child: switch (counts) {
+            AsyncData(:final value) => _Body(counts: value),
+            AsyncError(:final error) => ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              children: [
+                SizedBox(
+                  height: 420,
+                  child: ErrorView(error: error, onRetry: refresh),
+                ),
+              ],
+            ),
+            _ => const LoadingView(message: 'Loading branch figures…'),
+          },
+        ),
       ),
     );
   }
@@ -240,7 +242,8 @@ class _TodayBanner extends StatelessWidget {
   }
 }
 
-/// Three-column grid whose cell height grows with the phone's font size.
+/// Tile grid: three columns on a phone, more on a tablet (a short row fills the width);
+/// cell height grows with the phone's font size.
 class _Grid extends StatelessWidget {
   const _Grid({required this.children, this.extent = 118});
 
@@ -256,7 +259,7 @@ class _Grid extends StatelessWidget {
         physics: const NeverScrollableScrollPhysics(),
         padding: EdgeInsets.zero,
         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: c.maxWidth >= 600 ? 6 : 3,
+          crossAxisCount: gridColumns(c.maxWidth, count: children.length, min: 3),
           mainAxisSpacing: 10,
           crossAxisSpacing: 10,
           mainAxisExtent: textScale * extent,

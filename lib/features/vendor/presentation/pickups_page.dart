@@ -70,7 +70,7 @@ class PickupsPage extends ConsumerWidget {
           'Pickup Requests',
           bottom: sectionTabs(const [Tab(text: 'To do'), Tab(text: 'Done')]),
         ),
-        body: TabBarView(children: [list(true), list(false)]),
+        body: ResponsiveBody(child: TabBarView(children: [list(true), list(false)])),
       ),
     );
   }

@@ -92,80 +92,82 @@ class DrsRunPage extends ConsumerWidget {
             ],
           ),
         ),
-        body: switch (detail) {
-          AsyncData(:final value) => Column(
-            children: [
-              Container(
-                width: double.infinity,
-                margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(colors: [AppColors.primaryLight, AppColors.primaryLight]),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Row(
-                  children: [
-                    const IconBadge(Icons.delivery_dining_outlined, color: AppColors.primary, size: 40),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            partner?.name ?? 'Delivery partner',
-                            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
-                          ),
-                          Text(
-                            [?partner?.mobile, Fmt.date(DateTime.parse(runKey.date))].join(' · '),
-                            style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Text(
-                      '${value.rows.where((r) => r.status == 'DELIVERED').length}/${value.rows.length}',
-                      style: const TextStyle(color: AppColors.orange, fontWeight: FontWeight.w800, fontSize: 18),
-                    ),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: TabBarView(
-                  children: [
-                    for (final (f, _) in _filters)
-                      RefreshIndicator(
-                        onRefresh: refresh,
-                        child: () {
-                          final rows = value.rows.where((r) => matches(f, r)).toList();
-                          if (rows.isEmpty) {
-                            return ListView(
-                              physics: const AlwaysScrollableScrollPhysics(),
-                              children: const [SizedBox(height: 260, child: EmptyView(message: 'Nothing here.'))],
-                            );
-                          }
-                          return ListView.separated(
-                            physics: const AlwaysScrollableScrollPhysics(),
-                            padding: const EdgeInsets.all(16),
-                            itemCount: rows.length,
-                            separatorBuilder: (_, _) => const SizedBox(height: 8),
-                            itemBuilder: (_, i) => _RowCard(
-                              row: rows[i],
-                              modes: modes,
-                              canPod: canPod,
-                              canFail: canFail,
-                              onChanged: refresh,
+        body: ResponsiveBody(
+          child: switch (detail) {
+            AsyncData(:final value) => Column(
+              children: [
+                Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(colors: [AppColors.primaryLight, AppColors.primaryLight]),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Row(
+                    children: [
+                      const IconBadge(Icons.delivery_dining_outlined, color: AppColors.primary, size: 40),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              partner?.name ?? 'Delivery partner',
+                              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
                             ),
-                          );
-                        }(),
+                            Text(
+                              [?partner?.mobile, Fmt.date(DateTime.parse(runKey.date))].join(' · '),
+                              style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                            ),
+                          ],
+                        ),
                       ),
-                  ],
+                      Text(
+                        '${value.rows.where((r) => r.status == 'DELIVERED').length}/${value.rows.length}',
+                        style: const TextStyle(color: AppColors.orange, fontWeight: FontWeight.w800, fontSize: 18),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
-          ),
-          AsyncError(:final error) => ErrorView(error: error, onRetry: refresh),
-          _ => const LoadingView(),
-        },
+                Expanded(
+                  child: TabBarView(
+                    children: [
+                      for (final (f, _) in _filters)
+                        RefreshIndicator(
+                          onRefresh: refresh,
+                          child: () {
+                            final rows = value.rows.where((r) => matches(f, r)).toList();
+                            if (rows.isEmpty) {
+                              return ListView(
+                                physics: const AlwaysScrollableScrollPhysics(),
+                                children: const [SizedBox(height: 260, child: EmptyView(message: 'Nothing here.'))],
+                              );
+                            }
+                            return ListView.separated(
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              padding: const EdgeInsets.all(16),
+                              itemCount: rows.length,
+                              separatorBuilder: (_, _) => const SizedBox(height: 8),
+                              itemBuilder: (_, i) => _RowCard(
+                                row: rows[i],
+                                modes: modes,
+                                canPod: canPod,
+                                canFail: canFail,
+                                onChanged: refresh,
+                              ),
+                            );
+                          }(),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            AsyncError(:final error) => ErrorView(error: error, onRetry: refresh),
+            _ => const LoadingView(),
+          },
+        ),
       ),
     );
   }

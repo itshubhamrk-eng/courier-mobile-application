@@ -33,30 +33,32 @@ class ThcPage extends ConsumerWidget {
     final open = ref.watch(loadingSheetsProvider('CREATED'));
     return Scaffold(
       appBar: AppBar(flexibleSpace: const AppBarGradient(), title: const Text('Manifest Finalize')),
-      body: switch (open) {
-        AsyncData(:final value) when value.isEmpty => const EmptyView(
-          message: 'No open manifests. Create a manifest first.',
-        ),
-        AsyncData(:final value) => ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            const Padding(
-              padding: EdgeInsets.only(bottom: 10),
-              child: Text('Pick the manifest to dispatch', style: TextStyle(fontWeight: FontWeight.w700)),
-            ),
-            for (final s in value)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: LoadingSheetTile(sheet: s, onTap: () => context.pushReplacement('/thc?manifestId=${s.id}')),
+      body: ResponsiveBody(
+        child: switch (open) {
+          AsyncData(:final value) when value.isEmpty => const EmptyView(
+            message: 'No open manifests. Create a manifest first.',
+          ),
+          AsyncData(:final value) => ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              const Padding(
+                padding: EdgeInsets.only(bottom: 10),
+                child: Text('Pick the manifest to dispatch', style: TextStyle(fontWeight: FontWeight.w700)),
               ),
-          ],
-        ),
-        AsyncError(:final error) => ErrorView(
-          error: error,
-          onRetry: () => ref.invalidate(loadingSheetsProvider('CREATED')),
-        ),
-        _ => const LoadingView(),
-      },
+              for (final s in value)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: LoadingSheetTile(sheet: s, onTap: () => context.pushReplacement('/thc?manifestId=${s.id}')),
+                ),
+            ],
+          ),
+          AsyncError(:final error) => ErrorView(
+            error: error,
+            onRetry: () => ref.invalidate(loadingSheetsProvider('CREATED')),
+          ),
+          _ => const LoadingView(),
+        },
+      ),
     );
   }
 }
@@ -284,16 +286,18 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
 
     return Scaffold(
       appBar: AppBar(flexibleSpace: const AppBarGradient(), title: const Text('Manifest Finalize')),
-      body: switch (data) {
-        AsyncData(:final value) when _result != null => _ResultView(result: _result!, sheet: value),
-        AsyncData(:final value) when !value.sheet.isOpen => _AlreadyDispatched(manifestId: widget.manifestId),
-        AsyncData(:final value) => _formBody(value, fromHub: branches[value.sheet.bookingBranchId]?.isHub ?? false),
-        AsyncError(:final error) => ErrorView(
-          error: error,
-          onRetry: () => ref.invalidate(loadingSheetDetailProvider(widget.manifestId)),
-        ),
-        _ => const LoadingView(),
-      },
+      body: ResponsiveBody(
+        child: switch (data) {
+          AsyncData(:final value) when _result != null => _ResultView(result: _result!, sheet: value),
+          AsyncData(:final value) when !value.sheet.isOpen => _AlreadyDispatched(manifestId: widget.manifestId),
+          AsyncData(:final value) => _formBody(value, fromHub: branches[value.sheet.bookingBranchId]?.isHub ?? false),
+          AsyncError(:final error) => ErrorView(
+            error: error,
+            onRetry: () => ref.invalidate(loadingSheetDetailProvider(widget.manifestId)),
+          ),
+          _ => const LoadingView(),
+        },
+      ),
     );
   }
 

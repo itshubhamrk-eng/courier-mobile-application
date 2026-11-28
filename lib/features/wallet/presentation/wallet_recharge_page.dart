@@ -190,13 +190,15 @@ class _WalletRechargePageState extends ConsumerState<WalletRechargePage> {
       },
       child: Scaffold(
         appBar: AppBar(flexibleSpace: const AppBarGradient(), title: const Text('Recharge Wallet')),
-        body: !access.recharge
-            ? const EmptyView(message: 'Your role cannot recharge the wallet.', icon: Icons.lock_outline)
-            : switch (wallet) {
-                AsyncData(:final value) => _content(value),
-                AsyncError(:final error) => ErrorView(error: error, onRetry: () => ref.invalidate(walletProvider)),
-                _ => const LoadingView(message: 'Loading wallet…'),
-              },
+        body: ResponsiveBody(
+          child: !access.recharge
+              ? const EmptyView(message: 'Your role cannot recharge the wallet.', icon: Icons.lock_outline)
+              : switch (wallet) {
+                  AsyncData(:final value) => _content(value),
+                  AsyncError(:final error) => ErrorView(error: error, onRetry: () => ref.invalidate(walletProvider)),
+                  _ => const LoadingView(message: 'Loading wallet…'),
+                },
+        ),
       ),
     );
   }

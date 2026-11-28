@@ -94,130 +94,132 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
     final branches = ref.watch(branchNamesProvider).value ?? const <String, Branch>{};
     return Scaffold(
       appBar: AppBar(flexibleSpace: const AppBarGradient(), title: Text(data.value?.sheet.number ?? 'Receive')),
-      body: switch (data) {
-        AsyncData() when _result != null => _ResultView(result: _result!),
-        AsyncData(:final value) => Column(
-          children: [
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.all(16),
-                children: [
-                  HeroCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        const Text(
-                          'INCOMING FROM',
-                          style: TextStyle(color: Colors.white70, fontSize: 12, letterSpacing: 1),
-                        ),
-                        Text(
-                          branches[value.sheet.bookingBranchId]?.label ?? '–',
-                          style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800),
-                        ),
-                        const SizedBox(height: 14),
-                        Row(
-                          children: [
-                            Text(
-                              '${_received.length} / ${value.shipments.length}',
-                              style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800),
+      body: ResponsiveBody(
+        child: switch (data) {
+          AsyncData() when _result != null => _ResultView(result: _result!),
+          AsyncData(:final value) => Column(
+            children: [
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    HeroCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const Text(
+                            'INCOMING FROM',
+                            style: TextStyle(color: Colors.white70, fontSize: 12, letterSpacing: 1),
+                          ),
+                          Text(
+                            branches[value.sheet.bookingBranchId]?.label ?? '–',
+                            style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800),
+                          ),
+                          const SizedBox(height: 14),
+                          Row(
+                            children: [
+                              Text(
+                                '${_received.length} / ${value.shipments.length}',
+                                style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800),
+                              ),
+                              const SizedBox(width: 8),
+                              const Text('received', style: TextStyle(color: Colors.white70)),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(6),
+                            child: LinearProgressIndicator(
+                              value: value.shipments.isEmpty ? 0 : _received.length / value.shipments.length,
+                              minHeight: 8,
+                              backgroundColor: Colors.white24,
+                              color: Colors.white,
                             ),
-                            const SizedBox(width: 8),
-                            const Text('received', style: TextStyle(color: Colors.white70)),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(6),
-                          child: LinearProgressIndicator(
-                            value: value.shipments.isEmpty ? 0 : _received.length / value.shipments.length,
-                            minHeight: 8,
-                            backgroundColor: Colors.white24,
-                            color: Colors.white,
+                          ),
+                        ],
+                      ),
+                    ),
+                    TextField(
+                      controller: _scan,
+                      onSubmitted: (v) => _mark(v, value),
+                      decoration: scanDecoration(
+                        'Scan or type AWB received',
+                        onScan: () async {
+                          final v = await ScannerPage.scan(context);
+                          if (v != null && mounted) _mark(v, value);
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: SectionTitle(
+                            '${_received.length} of ${value.shipments.length} received',
+                            icon: Icons.move_to_inbox_outlined,
+                            color: AppColors.teal,
                           ),
                         ),
-                      ],
-                    ),
-                  ),
-                  TextField(
-                    controller: _scan,
-                    onSubmitted: (v) => _mark(v, value),
-                    decoration: scanDecoration(
-                      'Scan or type AWB received',
-                      onScan: () async {
-                        final v = await ScannerPage.scan(context);
-                        if (v != null && mounted) _mark(v, value);
-                      },
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: SectionTitle(
-                          '${_received.length} of ${value.shipments.length} received',
-                          icon: Icons.move_to_inbox_outlined,
-                          color: AppColors.teal,
-                        ),
-                      ),
-                      TextButton(
-                        onPressed: () => setState(() {
-                          if (_received.length == value.shipments.length) {
-                            _received.clear();
-                          } else {
-                            _received.addAll(value.shipments.map((s) => s.trackingNumber));
-                          }
-                        }),
-                        child: Text(_received.length == value.shipments.length ? 'Clear all' : 'All arrived'),
-                      ),
-                    ],
-                  ),
-                  for (final s in value.shipments)
-                    PickTile(
-                      selected: _received.contains(s.trackingNumber),
-                      onChanged: (v) =>
-                          setState(() => v ? _received.add(s.trackingNumber) : _received.remove(s.trackingNumber)),
-                      title: s.trackingNumber,
-                      color: AppColors.teal,
-                      lines: [
-                        Text(
-                          [s.receiverName, s.toCity].nonNulls.join(' · '),
-                          style: const TextStyle(color: AppColors.textSecondary),
+                        TextButton(
+                          onPressed: () => setState(() {
+                            if (_received.length == value.shipments.length) {
+                              _received.clear();
+                            } else {
+                              _received.addAll(value.shipments.map((s) => s.trackingNumber));
+                            }
+                          }),
+                          child: Text(_received.length == value.shipments.length ? 'Clear all' : 'All arrived'),
                         ),
                       ],
                     ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: _remarks,
-                    decoration: const InputDecoration(labelText: 'Remarks (optional)'),
-                  ),
-                ],
-              ),
-            ),
-            SafeArea(
-              top: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                child: FilledButton.icon(
-                  onPressed: _received.isEmpty || _submitting ? null : () => _confirm(value),
-                  icon: _submitting
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
-                        )
-                      : const Icon(Icons.inventory_outlined),
-                  label: Text(_submitting ? 'Saving…' : 'Confirm receipt'),
+                    for (final s in value.shipments)
+                      PickTile(
+                        selected: _received.contains(s.trackingNumber),
+                        onChanged: (v) =>
+                            setState(() => v ? _received.add(s.trackingNumber) : _received.remove(s.trackingNumber)),
+                        title: s.trackingNumber,
+                        color: AppColors.teal,
+                        lines: [
+                          Text(
+                            [s.receiverName, s.toCity].nonNulls.join(' · '),
+                            style: const TextStyle(color: AppColors.textSecondary),
+                          ),
+                        ],
+                      ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: _remarks,
+                      decoration: const InputDecoration(labelText: 'Remarks (optional)'),
+                    ),
+                  ],
                 ),
               ),
-            ),
-          ],
-        ),
-        AsyncError(:final error) => ErrorView(
-          error: error,
-          onRetry: () => ref.invalidate(loadingSheetDetailProvider(widget.manifestId)),
-        ),
-        _ => const LoadingView(),
-      },
+              SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                  child: FilledButton.icon(
+                    onPressed: _received.isEmpty || _submitting ? null : () => _confirm(value),
+                    icon: _submitting
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
+                          )
+                        : const Icon(Icons.inventory_outlined),
+                    label: Text(_submitting ? 'Saving…' : 'Confirm receipt'),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          AsyncError(:final error) => ErrorView(
+            error: error,
+            onRetry: () => ref.invalidate(loadingSheetDetailProvider(widget.manifestId)),
+          ),
+          _ => const LoadingView(),
+        },
+      ),
     );
   }
 }

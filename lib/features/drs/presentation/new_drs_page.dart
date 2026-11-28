@@ -196,223 +196,228 @@ class _NewDrsPageState extends ConsumerState<NewDrsPage> {
 
     return Scaffold(
       appBar: AppBar(flexibleSpace: const AppBarGradient(), title: const Text('New DRS')),
-      body: Column(
-        children: [
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                if (atHub) ...[
-                  SegmentedButton<DrsSource>(
-                    segments: const [
-                      ButtonSegment(value: DrsSource.branch, label: Text('Received here')),
-                      ButtonSegment(value: DrsSource.hubDirect, label: Text('Hub direct')),
-                    ],
-                    selected: {_source},
-                    onSelectionChanged: (s) {
-                      _source = s.first;
-                      _load();
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                SectionCard(
-                  title: 'Delivery partner',
-                  icon: Icons.person_pin_circle_outlined,
-                  color: AppColors.orange,
-                  children: [
-                    Material(
-                      color: AppColors.field,
-                      borderRadius: BorderRadius.circular(12),
-                      clipBehavior: Clip.antiAlias,
-                      child: ListTile(
-                        leading: const IconBadge(Icons.delivery_dining_outlined, color: AppColors.orange),
-                        title: Text(_partner?.name ?? 'Pick delivery partner'),
-                        subtitle: _partner?.mobile == null ? null : Text(_partner!.mobile!),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: _pickPartner,
-                      ),
-                    ),
-                    if (_partner != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 6),
-                        child: _otpVerified
-                            ? const Row(
-                                children: [
-                                  Icon(Icons.verified, color: AppColors.success),
-                                  SizedBox(width: 8),
-                                  Text('Partner verified by OTP'),
-                                ],
-                              )
-                            : Row(
-                                children: [
-                                  Expanded(
-                                    child: _otpMasked == null
-                                        ? const Text(
-                                            'Partner OTP (optional)',
-                                            style: TextStyle(color: AppColors.textSecondary),
-                                          )
-                                        : TextField(
-                                            controller: _otp,
-                                            keyboardType: TextInputType.number,
-                                            inputFormatters: [
-                                              FilteringTextInputFormatter.digitsOnly,
-                                              LengthLimitingTextInputFormatter(4),
-                                            ],
-                                            decoration: InputDecoration(
-                                              labelText: 'OTP sent to $_otpMasked',
-                                              isDense: true,
-                                            ),
-                                          ),
-                                  ),
-                                  TextButton(
-                                    onPressed: _otpBusy ? null : _sendOtp,
-                                    child: Text(_otpMasked == null ? 'Send OTP' : 'Resend'),
-                                  ),
-                                  if (_otpMasked != null)
-                                    FilledButton(onPressed: _otpBusy ? null : _verifyOtp, child: const Text('Verify')),
-                                ],
-                              ),
-                      ),
-                    const SizedBox(height: 10),
-                    DropdownButtonFormField<String>(
-                      initialValue: _vehicleId,
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Vehicle (optional)',
-                        prefixIcon: Icon(Icons.local_shipping_outlined),
-                      ),
-                      items: [
-                        const DropdownMenuItem<String>(child: Text('None')),
-                        for (final v in vehicles) DropdownMenuItem(value: v.id, child: Text(v.label)),
+      body: ResponsiveBody(
+        child: Column(
+          children: [
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  if (atHub) ...[
+                    SegmentedButton<DrsSource>(
+                      segments: const [
+                        ButtonSegment(value: DrsSource.branch, label: Text('Received here')),
+                        ButtonSegment(value: DrsSource.hubDirect, label: Text('Hub direct')),
                       ],
-                      onChanged: (v) => setState(() => _vehicleId = v),
+                      selected: {_source},
+                      onSelectionChanged: (s) {
+                        _source = s.first;
+                        _load();
+                      },
                     ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _fuel,
-                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                            decoration: const InputDecoration(labelText: 'Fuel (₹, optional)'),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: TextField(
-                            controller: _charge,
-                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                            decoration: const InputDecoration(labelText: 'Delivery charge (₹, optional)'),
-                          ),
-                        ),
-                      ],
-                    ),
+                    const SizedBox(height: 12),
                   ],
-                ),
-                TextField(
-                  controller: _scan,
-                  onSubmitted: _addByAwb,
-                  decoration: scanDecoration(
-                    'Scan or type AWB to add',
-                    onScan: () async {
-                      final v = await ScannerPage.scan(context);
-                      if (v != null && mounted) _addByAwb(v);
-                    },
-                  ),
-                ),
-                const SizedBox(height: 8),
-                FutureBuilder<List<ShipmentSummary>>(
-                  future: _ready,
-                  builder: (context, snap) {
-                    if (snap.connectionState != ConnectionState.done) {
-                      return const Padding(
-                        padding: EdgeInsets.all(24),
-                        child: Center(child: CircularProgressIndicator()),
-                      );
-                    }
-                    if (snap.hasError) return ErrorView(error: snap.error!, onRetry: _load);
-                    final list = snap.data!;
-                    if (list.isEmpty) {
-                      return const Padding(
-                        padding: EdgeInsets.all(24),
-                        child: Text('No shipments are waiting for delivery.', textAlign: TextAlign.center),
-                      );
-                    }
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: SectionTitle(
-                                'Waiting for delivery (${list.length})',
-                                icon: Icons.inventory_2_outlined,
-                                color: AppColors.purple,
-                              ),
-                            ),
-                            TextButton(
-                              onPressed: () => setState(() {
-                                if (_selected.length == list.length) {
-                                  _selected.clear();
-                                } else {
-                                  _selected.addAll(list.map((s) => s.id));
-                                }
-                              }),
-                              child: Text(_selected.length == list.length ? 'Clear all' : 'Select all'),
-                            ),
-                          ],
+                  SectionCard(
+                    title: 'Delivery partner',
+                    icon: Icons.person_pin_circle_outlined,
+                    color: AppColors.orange,
+                    children: [
+                      Material(
+                        color: AppColors.field,
+                        borderRadius: BorderRadius.circular(12),
+                        clipBehavior: Clip.antiAlias,
+                        child: ListTile(
+                          leading: const IconBadge(Icons.delivery_dining_outlined, color: AppColors.orange),
+                          title: Text(_partner?.name ?? 'Pick delivery partner'),
+                          subtitle: _partner?.mobile == null ? null : Text(_partner!.mobile!),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: _pickPartner,
                         ),
-                        for (final s in list)
-                          PickTile(
-                            selected: _selected.contains(s.id),
-                            onChanged: (v) => setState(() => v ? _selected.add(s.id) : _selected.remove(s.id)),
-                            title: s.trackingNumber,
-                            color: AppColors.orange,
-                            lines: [
-                              Text(
-                                [s.receiverName, s.receiverContact].nonNulls.join(' · '),
-                                style: const TextStyle(fontWeight: FontWeight.w600),
-                              ),
-                              if (collectLabel(s.paymentModeId, s.netAmount, modes) case final c?)
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 2),
-                                  child: Text(
-                                    c,
-                                    style: const TextStyle(
-                                      color: AppColors.warning,
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 12,
+                      ),
+                      if (_partner != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: _otpVerified
+                              ? const Row(
+                                  children: [
+                                    Icon(Icons.verified, color: AppColors.success),
+                                    SizedBox(width: 8),
+                                    Text('Partner verified by OTP'),
+                                  ],
+                                )
+                              : Row(
+                                  children: [
+                                    Expanded(
+                                      child: _otpMasked == null
+                                          ? const Text(
+                                              'Partner OTP (optional)',
+                                              style: TextStyle(color: AppColors.textSecondary),
+                                            )
+                                          : TextField(
+                                              controller: _otp,
+                                              keyboardType: TextInputType.number,
+                                              inputFormatters: [
+                                                FilteringTextInputFormatter.digitsOnly,
+                                                LengthLimitingTextInputFormatter(4),
+                                              ],
+                                              decoration: InputDecoration(
+                                                labelText: 'OTP sent to $_otpMasked',
+                                                isDense: true,
+                                              ),
+                                            ),
                                     ),
-                                  ),
+                                    TextButton(
+                                      onPressed: _otpBusy ? null : _sendOtp,
+                                      child: Text(_otpMasked == null ? 'Send OTP' : 'Resend'),
+                                    ),
+                                    if (_otpMasked != null)
+                                      FilledButton(
+                                        onPressed: _otpBusy ? null : _verifyOtp,
+                                        child: const Text('Verify'),
+                                      ),
+                                  ],
                                 ),
+                        ),
+                      const SizedBox(height: 10),
+                      DropdownButtonFormField<String>(
+                        initialValue: _vehicleId,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Vehicle (optional)',
+                          prefixIcon: Icon(Icons.local_shipping_outlined),
+                        ),
+                        items: [
+                          const DropdownMenuItem<String>(child: Text('None')),
+                          for (final v in vehicles) DropdownMenuItem(value: v.id, child: Text(v.label)),
+                        ],
+                        onChanged: (v) => setState(() => _vehicleId = v),
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _fuel,
+                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                              decoration: const InputDecoration(labelText: 'Fuel (₹, optional)'),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: TextField(
+                              controller: _charge,
+                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                              decoration: const InputDecoration(labelText: 'Delivery charge (₹, optional)'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  TextField(
+                    controller: _scan,
+                    onSubmitted: _addByAwb,
+                    decoration: scanDecoration(
+                      'Scan or type AWB to add',
+                      onScan: () async {
+                        final v = await ScannerPage.scan(context);
+                        if (v != null && mounted) _addByAwb(v);
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  FutureBuilder<List<ShipmentSummary>>(
+                    future: _ready,
+                    builder: (context, snap) {
+                      if (snap.connectionState != ConnectionState.done) {
+                        return const Padding(
+                          padding: EdgeInsets.all(24),
+                          child: Center(child: CircularProgressIndicator()),
+                        );
+                      }
+                      if (snap.hasError) return ErrorView(error: snap.error!, onRetry: _load);
+                      final list = snap.data!;
+                      if (list.isEmpty) {
+                        return const Padding(
+                          padding: EdgeInsets.all(24),
+                          child: Text('No shipments are waiting for delivery.', textAlign: TextAlign.center),
+                        );
+                      }
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: SectionTitle(
+                                  'Waiting for delivery (${list.length})',
+                                  icon: Icons.inventory_2_outlined,
+                                  color: AppColors.purple,
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: () => setState(() {
+                                  if (_selected.length == list.length) {
+                                    _selected.clear();
+                                  } else {
+                                    _selected.addAll(list.map((s) => s.id));
+                                  }
+                                }),
+                                child: Text(_selected.length == list.length ? 'Clear all' : 'Select all'),
+                              ),
                             ],
                           ),
-                      ],
-                    );
-                  },
-                ),
-              ],
-            ),
-          ),
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-              child: FilledButton.icon(
-                onPressed: picked.isEmpty || _submitting ? null : _create,
-                icon: _submitting
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
-                      )
-                    : const Icon(Icons.assignment_turned_in_outlined),
-                label: Text(_submitting ? 'Generating…' : 'Generate DRS (${picked.length})'),
+                          for (final s in list)
+                            PickTile(
+                              selected: _selected.contains(s.id),
+                              onChanged: (v) => setState(() => v ? _selected.add(s.id) : _selected.remove(s.id)),
+                              title: s.trackingNumber,
+                              color: AppColors.orange,
+                              lines: [
+                                Text(
+                                  [s.receiverName, s.receiverContact].nonNulls.join(' · '),
+                                  style: const TextStyle(fontWeight: FontWeight.w600),
+                                ),
+                                if (collectLabel(s.paymentModeId, s.netAmount, modes) case final c?)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 2),
+                                    child: Text(
+                                      c,
+                                      style: const TextStyle(
+                                        color: AppColors.warning,
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                        ],
+                      );
+                    },
+                  ),
+                ],
               ),
             ),
-          ),
-        ],
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                child: FilledButton.icon(
+                  onPressed: picked.isEmpty || _submitting ? null : _create,
+                  icon: _submitting
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
+                        )
+                      : const Icon(Icons.assignment_turned_in_outlined),
+                  label: Text(_submitting ? 'Generating…' : 'Generate DRS (${picked.length})'),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -435,61 +440,63 @@ class _ResultPage extends ConsumerWidget {
         title: const Text('DRS generated'),
         automaticallyImplyLeading: false,
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(20),
-        children: [
-          const SizedBox(height: 18),
-          ResultSceneView(ResultScene.delivery, ResultKind.ofCounts(ok: result.successCount, failed: failed.length)),
-          const SizedBox(height: 26),
-          if (result.drsNumber != null) ...[
-            const Text(
-              'DRS number',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: AppColors.textSecondary),
-            ),
-            SelectableText(
-              result.drsNumber!,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
-            ),
-          ],
-          const SizedBox(height: 8),
-          Text(
-            '${result.successCount} out for delivery with ${partner.name}'
-            '${failed.isEmpty ? '' : ' · ${failed.length} not assigned'}',
-            textAlign: TextAlign.center,
-          ),
-          for (final o in failed)
-            ListTile(
-              leading: const Icon(Icons.error_outline, color: AppColors.danger),
-              title: Text(o.reference),
-              subtitle: Text(o.message ?? 'Not assigned'),
-            ),
-          const SizedBox(height: 16),
-          FilledButton(onPressed: () => context.pop(), child: const Text('Done')),
-          const SizedBox(height: 8),
-          if (result.successCount > 0 && branchId != null)
-            OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-              onPressed: () => openDocument(
-                context,
-                title: 'DRS ${result.drsNumber ?? ''}',
-                fileName: 'drs-${result.drsNumber ?? 'today'}.pdf',
-                build: () => ref
-                    .read(documentServiceProvider)
-                    .drs(
-                      DrsRun(
-                        deliveryUserId: partner.id,
-                        deliveryBranchId: branchId,
-                        runDate: DateTime.now(),
-                        drsNumber: result.drsNumber,
-                      ),
-                    ),
+      body: ResponsiveBody(
+        child: ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            const SizedBox(height: 18),
+            ResultSceneView(ResultScene.delivery, ResultKind.ofCounts(ok: result.successCount, failed: failed.length)),
+            const SizedBox(height: 26),
+            if (result.drsNumber != null) ...[
+              const Text(
+                'DRS number',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: AppColors.textSecondary),
               ),
-              icon: const Icon(Icons.print_outlined),
-              label: const Text('Print DRS'),
+              SelectableText(
+                result.drsNumber!,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
+              ),
+            ],
+            const SizedBox(height: 8),
+            Text(
+              '${result.successCount} out for delivery with ${partner.name}'
+              '${failed.isEmpty ? '' : ' · ${failed.length} not assigned'}',
+              textAlign: TextAlign.center,
             ),
-        ],
+            for (final o in failed)
+              ListTile(
+                leading: const Icon(Icons.error_outline, color: AppColors.danger),
+                title: Text(o.reference),
+                subtitle: Text(o.message ?? 'Not assigned'),
+              ),
+            const SizedBox(height: 16),
+            FilledButton(onPressed: () => context.pop(), child: const Text('Done')),
+            const SizedBox(height: 8),
+            if (result.successCount > 0 && branchId != null)
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                onPressed: () => openDocument(
+                  context,
+                  title: 'DRS ${result.drsNumber ?? ''}',
+                  fileName: 'drs-${result.drsNumber ?? 'today'}.pdf',
+                  build: () => ref
+                      .read(documentServiceProvider)
+                      .drs(
+                        DrsRun(
+                          deliveryUserId: partner.id,
+                          deliveryBranchId: branchId,
+                          runDate: DateTime.now(),
+                          drsNumber: result.drsNumber,
+                        ),
+                      ),
+                ),
+                icon: const Icon(Icons.print_outlined),
+                label: const Text('Print DRS'),
+              ),
+          ],
+        ),
       ),
     );
   }
