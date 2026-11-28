@@ -81,42 +81,44 @@ class _TrackPageState extends ConsumerState<TrackPage> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(flexibleSpace: const AppBarGradient(), title: const Text('Track Shipment')),
-    body: Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-          child: TextField(
-            controller: _awb,
-            textInputAction: TextInputAction.search,
-            textCapitalization: TextCapitalization.characters,
-            onSubmitted: (_) => _search(),
-            decoration: InputDecoration(
-              hintText: 'AWB or shipment number',
-              prefixIcon: const Icon(Icons.search),
-              suffixIcon: IconButton(tooltip: 'Scan', icon: const Icon(Icons.qr_code_scanner), onPressed: _scan),
+    body: ResponsiveBody(
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+            child: TextField(
+              controller: _awb,
+              textInputAction: TextInputAction.search,
+              textCapitalization: TextCapitalization.characters,
+              onSubmitted: (_) => _search(),
+              decoration: InputDecoration(
+                hintText: 'AWB or shipment number',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: IconButton(tooltip: 'Scan', icon: const Icon(Icons.qr_code_scanner), onPressed: _scan),
+              ),
             ),
           ),
-        ),
-        Expanded(
-          child: _loading
-              ? const LoadingView(message: 'Looking up shipment…')
-              : _error != null
-              ? ErrorView(error: _error!, onRetry: _search)
-              : _view != null
-              ? Column(
-                  children: [
-                    _PrintBar(view: _view!),
-                    Expanded(
-                      child: RefreshIndicator(
-                        onRefresh: _search,
-                        child: ShipmentViewBody(view: _view!),
+          Expanded(
+            child: _loading
+                ? const LoadingView(message: 'Looking up shipment…')
+                : _error != null
+                ? ErrorView(error: _error!, onRetry: _search)
+                : _view != null
+                ? Column(
+                    children: [
+                      _PrintBar(view: _view!),
+                      Expanded(
+                        child: RefreshIndicator(
+                          onRefresh: _search,
+                          child: ShipmentViewBody(view: _view!),
+                        ),
                       ),
-                    ),
-                  ],
-                )
-              : const EmptyView(icon: Icons.qr_code_2, message: 'Type or scan an AWB to see where the shipment is.'),
-        ),
-      ],
+                    ],
+                  )
+                : const EmptyView(icon: Icons.qr_code_2, message: 'Type or scan an AWB to see where the shipment is.'),
+          ),
+        ],
+      ),
     ),
   );
 }

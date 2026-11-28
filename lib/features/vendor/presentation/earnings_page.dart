@@ -38,72 +38,74 @@ class VendorEarningsPage extends ConsumerWidget {
           ],
         ),
       ),
-      body: TabBarView(
-        children: [
-          _List(
-            provider: _earningsProvider,
-            empty: 'No earnings yet. You earn for each booked pickup and each delivery with an approved POD.',
-            tile: (Earning e) => AccentCard(
-              color: e.type == 'PICKUP' ? AppColors.indigo : AppColors.teal,
-              icon: e.type == 'PICKUP' ? Icons.inventory_2_outlined : Icons.delivery_dining_outlined,
-              title: e.reference,
-              trailing: Text(
-                Fmt.money(e.total),
-                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: AppColors.success),
-              ),
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        '${e.type == 'PICKUP' ? 'Pickup' : 'Delivery'} · ${Fmt.date(e.earnedOn)}',
-                        style: const TextStyle(color: AppColors.textSecondary, fontSize: 13),
+      body: ResponsiveBody(
+        child: TabBarView(
+          children: [
+            _List(
+              provider: _earningsProvider,
+              empty: 'No earnings yet. You earn for each booked pickup and each delivery with an approved POD.',
+              tile: (Earning e) => AccentCard(
+                color: e.type == 'PICKUP' ? AppColors.indigo : AppColors.teal,
+                icon: e.type == 'PICKUP' ? Icons.inventory_2_outlined : Icons.delivery_dining_outlined,
+                title: e.reference,
+                trailing: Text(
+                  Fmt.money(e.total),
+                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: AppColors.success),
+                ),
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${e.type == 'PICKUP' ? 'Pickup' : 'Delivery'} · ${Fmt.date(e.earnedOn)}',
+                          style: const TextStyle(color: AppColors.textSecondary, fontSize: 13),
+                        ),
                       ),
+                      StatusBadge(e.status),
+                    ],
+                  ),
+                  if (e.chargeableKg != null)
+                    Text(
+                      '${Fmt.kg(e.chargeableKg)} × ${Fmt.money(e.ratePerKg)}/kg',
+                      style: const TextStyle(fontSize: 13),
                     ),
-                    StatusBadge(e.status),
-                  ],
-                ),
-                if (e.chargeableKg != null)
-                  Text(
-                    '${Fmt.kg(e.chargeableKg)} × ${Fmt.money(e.ratePerKg)}/kg',
-                    style: const TextStyle(fontSize: 13),
-                  ),
-                if (e.status == 'UNRATED')
-                  const Text(
-                    'No rate card for this yet; the company will price it.',
-                    style: TextStyle(fontSize: 12, color: AppColors.warning),
-                  ),
-              ],
+                  if (e.status == 'UNRATED')
+                    const Text(
+                      'No rate card for this yet; the company will price it.',
+                      style: TextStyle(fontSize: 12, color: AppColors.warning),
+                    ),
+                ],
+              ),
             ),
-          ),
-          _List(
-            provider: _statementsProvider,
-            empty: 'No statements yet. The company bills your earnings for each period.',
-            tile: (Statement s) => AccentCard(
-              color: statusStyle(s.status).color,
-              icon: Icons.receipt_long_outlined,
-              title: s.number,
-              trailing: StatusBadge(s.status),
-              children: [
-                Text(
-                  '${Fmt.date(s.from)} – ${Fmt.date(s.to)}',
-                  style: const TextStyle(color: AppColors.textSecondary, fontSize: 13),
-                ),
-                Text('${s.pickups} pickup(s), ${s.deliveries} delivery(ies)', style: const TextStyle(fontSize: 13)),
-                const SizedBox(height: 4),
-                Text(
-                  'Net payable ${Fmt.money(s.netPayable)}',
-                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
-                ),
-                if (s.paidOn != null)
+            _List(
+              provider: _statementsProvider,
+              empty: 'No statements yet. The company bills your earnings for each period.',
+              tile: (Statement s) => AccentCard(
+                color: statusStyle(s.status).color,
+                icon: Icons.receipt_long_outlined,
+                title: s.number,
+                trailing: StatusBadge(s.status),
+                children: [
                   Text(
-                    'Paid ${Fmt.date(s.paidOn)}${s.paymentRef == null ? '' : ' · Ref ${s.paymentRef}'}',
-                    style: const TextStyle(color: AppColors.success, fontSize: 13),
+                    '${Fmt.date(s.from)} – ${Fmt.date(s.to)}',
+                    style: const TextStyle(color: AppColors.textSecondary, fontSize: 13),
                   ),
-              ],
+                  Text('${s.pickups} pickup(s), ${s.deliveries} delivery(ies)', style: const TextStyle(fontSize: 13)),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Net payable ${Fmt.money(s.netPayable)}',
+                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                  ),
+                  if (s.paidOn != null)
+                    Text(
+                      'Paid ${Fmt.date(s.paidOn)}${s.paymentRef == null ? '' : ' · Ref ${s.paymentRef}'}',
+                      style: const TextStyle(color: AppColors.success, fontSize: 13),
+                    ),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     ),
   );

@@ -36,26 +36,28 @@ class WalletPage extends ConsumerWidget {
         title: const Text('Branch Wallet'),
         actions: [IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh), onPressed: () => refreshWallet(ref))],
       ),
-      body: !access.view
-          ? const EmptyView(message: 'Your role cannot view the branch wallet.', icon: Icons.lock_outline)
-          : RefreshIndicator(
-              onRefresh: refresh,
-              child: ListView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.all(16),
-                children: [
-                  if (access.admin) const _BranchPicker(),
-                  switch (summary) {
-                    AsyncData(:final value) => _Body(summary: value, wallet: wallet),
-                    AsyncError(:final error) => ErrorView(error: error, onRetry: () => refreshWallet(ref)),
-                    _ => const Padding(
-                      padding: EdgeInsets.all(48),
-                      child: LoadingView(message: 'Loading wallet…'),
-                    ),
-                  },
-                ],
+      body: ResponsiveBody(
+        child: !access.view
+            ? const EmptyView(message: 'Your role cannot view the branch wallet.', icon: Icons.lock_outline)
+            : RefreshIndicator(
+                onRefresh: refresh,
+                child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    if (access.admin) const _BranchPicker(),
+                    switch (summary) {
+                      AsyncData(:final value) => _Body(summary: value, wallet: wallet),
+                      AsyncError(:final error) => ErrorView(error: error, onRetry: () => refreshWallet(ref)),
+                      _ => const Padding(
+                        padding: EdgeInsets.all(48),
+                        child: LoadingView(message: 'Loading wallet…'),
+                      ),
+                    },
+                  ],
+                ),
               ),
-            ),
+      ),
     );
   }
 }

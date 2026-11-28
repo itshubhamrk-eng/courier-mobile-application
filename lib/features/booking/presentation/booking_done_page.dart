@@ -29,121 +29,126 @@ class BookingDonePage extends ConsumerWidget {
         title: const Text('Booked'),
         automaticallyImplyLeading: false,
       ),
-      body: switch (view) {
-        AsyncData(:final value) => ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            HeroCard(
-              child: Column(
-                children: [
-                  const SizedBox(height: 18),
-                  const ResultMark(ResultKind.success, size: 64, onDark: true),
-                  const SizedBox(height: 22),
-                  const Text(
-                    'Shipment booked',
-                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Colors.white),
-                  ),
-                  const SizedBox(height: 16),
-                  const Text('AWB NUMBER', style: TextStyle(color: Colors.white70, fontSize: 12, letterSpacing: 1)),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      SelectableText(
-                        value.shipment.trackingNumber,
-                        style: const TextStyle(
-                          fontSize: 28,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 1,
-                          color: Colors.white,
+      body: ResponsiveBody(
+        child: switch (view) {
+          AsyncData(:final value) => ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              HeroCard(
+                child: Column(
+                  children: [
+                    const SizedBox(height: 18),
+                    const ResultMark(ResultKind.success, size: 64, onDark: true),
+                    const SizedBox(height: 22),
+                    const Text(
+                      'Shipment booked',
+                      style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Colors.white),
+                    ),
+                    const SizedBox(height: 16),
+                    const Text('AWB NUMBER', style: TextStyle(color: Colors.white70, fontSize: 12, letterSpacing: 1)),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        SelectableText(
+                          value.shipment.trackingNumber,
+                          style: const TextStyle(
+                            fontSize: 28,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 1,
+                            color: Colors.white,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Copy AWB',
+                          icon: const Icon(Icons.copy, color: Colors.white),
+                          onPressed: () async {
+                            await Clipboard.setData(ClipboardData(text: value.shipment.trackingNumber));
+                            if (context.mounted) showSuccess(context, 'AWB copied');
+                          },
+                        ),
+                      ],
+                    ),
+                    Text('Shipment ${value.shipment.shipmentNumber}', style: const TextStyle(color: Colors.white70)),
+                    if (value.charges?.netAmount != null) ...[
+                      const SizedBox(height: 14),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(24)),
+                        child: Text(
+                          'Net amount  ${Fmt.money(value.charges!.netAmount)}',
+                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.primary),
                         ),
                       ),
-                      IconButton(
-                        tooltip: 'Copy AWB',
-                        icon: const Icon(Icons.copy, color: Colors.white),
-                        onPressed: () async {
-                          await Clipboard.setData(ClipboardData(text: value.shipment.trackingNumber));
-                          if (context.mounted) showSuccess(context, 'AWB copied');
-                        },
-                      ),
                     ],
-                  ),
-                  Text('Shipment ${value.shipment.shipmentNumber}', style: const TextStyle(color: Colors.white70)),
-                  if (value.charges?.netAmount != null) ...[
-                    const SizedBox(height: 14),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(24)),
-                      child: Text(
-                        'Net amount  ${Fmt.money(value.charges!.netAmount)}',
-                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.primary),
-                      ),
-                    ),
                   ],
+                ),
+              ),
+              const SizedBox(height: 4),
+              GridView.count(
+                crossAxisCount: gridColumns(pageContentWidth(context), count: 6, minTileWidth: 200),
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                mainAxisSpacing: 12,
+                crossAxisSpacing: 12,
+                childAspectRatio: 1.6,
+                children: [
+                  _Action(
+                    'View shipment',
+                    Icons.receipt_long_outlined,
+                    AppColors.indigo,
+                    () => context.pushReplacement('/shipments/$shipmentId'),
+                  ),
+                  _Action(
+                    'Print labels',
+                    Icons.print_outlined,
+                    AppColors.purple,
+                    () => openDocument(
+                      context,
+                      title: 'Labels ${value.shipment.trackingNumber}',
+                      fileName: 'label-${value.shipment.trackingNumber}.pdf',
+                      build: () => ref.read(documentServiceProvider).label(shipmentId),
+                    ),
+                  ),
+                  _Action(
+                    'Shipment copy',
+                    Icons.description_outlined,
+                    AppColors.primary,
+                    () => openShipmentCopy(context, ref, shipmentId, value.shipment.shipmentNumber),
+                  ),
+                  _Action(
+                    'Track shipment',
+                    Icons.location_searching,
+                    AppColors.cyan,
+                    () => context.push('/track?awb=${Uri.encodeQueryComponent(value.shipment.trackingNumber)}'),
+                  ),
+                  _Action(
+                    'Book another',
+                    Icons.add_box_outlined,
+                    AppColors.teal,
+                    () => context.pushReplacement('/bookings/new'),
+                  ),
+                  _Action('Done', Icons.home_outlined, AppColors.orange, () => context.go('/home')),
                 ],
               ),
-            ),
-            const SizedBox(height: 4),
-            GridView.count(
-              crossAxisCount: 2,
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              mainAxisSpacing: 12,
-              crossAxisSpacing: 12,
-              childAspectRatio: 1.6,
-              children: [
-                _Action(
-                  'View shipment',
-                  Icons.receipt_long_outlined,
-                  AppColors.indigo,
-                  () => context.pushReplacement('/shipments/$shipmentId'),
+            ],
+          ),
+          AsyncError(:final error) => Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: Text(
+                  'The shipment was booked, but its details could not be loaded.',
+                  textAlign: TextAlign.center,
                 ),
-                _Action(
-                  'Print labels',
-                  Icons.print_outlined,
-                  AppColors.purple,
-                  () => openDocument(
-                    context,
-                    title: 'Labels ${value.shipment.trackingNumber}',
-                    fileName: 'label-${value.shipment.trackingNumber}.pdf',
-                    build: () => ref.read(documentServiceProvider).label(shipmentId),
-                  ),
-                ),
-                _Action(
-                  'Shipment copy',
-                  Icons.description_outlined,
-                  AppColors.primary,
-                  () => openShipmentCopy(context, ref, shipmentId, value.shipment.shipmentNumber),
-                ),
-                _Action(
-                  'Track shipment',
-                  Icons.location_searching,
-                  AppColors.cyan,
-                  () => context.push('/track?awb=${Uri.encodeQueryComponent(value.shipment.trackingNumber)}'),
-                ),
-                _Action(
-                  'Book another',
-                  Icons.add_box_outlined,
-                  AppColors.teal,
-                  () => context.pushReplacement('/bookings/new'),
-                ),
-                _Action('Done', Icons.home_outlined, AppColors.orange, () => context.go('/home')),
-              ],
-            ),
-          ],
-        ),
-        AsyncError(:final error) => Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: Text('The shipment was booked, but its details could not be loaded.', textAlign: TextAlign.center),
-            ),
-            ErrorView(error: error, onRetry: () => ref.invalidate(shipmentViewByIdProvider(key))),
-            TextButton(onPressed: () => context.go('/bookings'), child: const Text('Open Bookings')),
-          ],
-        ),
-        _ => const LoadingView(),
-      },
+              ),
+              ErrorView(error: error, onRetry: () => ref.invalidate(shipmentViewByIdProvider(key))),
+              TextButton(onPressed: () => context.go('/bookings'), child: const Text('Open Bookings')),
+            ],
+          ),
+          _ => const LoadingView(),
+        },
+      ),
     );
   }
 }

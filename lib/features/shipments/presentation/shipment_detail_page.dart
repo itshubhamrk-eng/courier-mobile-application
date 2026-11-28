@@ -78,14 +78,16 @@ class ShipmentDetailPage extends ConsumerWidget {
               label: const Text('POD'),
             )
           : null,
-      body: switch (view) {
-        AsyncData(:final value) => RefreshIndicator(
-          onRefresh: refresh,
-          child: ShipmentViewBody(view: value),
-        ),
-        AsyncError(:final error) => ErrorView(error: error, onRetry: refresh),
-        _ => const LoadingView(),
-      },
+      body: ResponsiveBody(
+        child: switch (view) {
+          AsyncData(:final value) => RefreshIndicator(
+            onRefresh: refresh,
+            child: ShipmentViewBody(view: value),
+          ),
+          AsyncError(:final error) => ErrorView(error: error, onRetry: refresh),
+          _ => const LoadingView(),
+        },
+      ),
     );
   }
 }

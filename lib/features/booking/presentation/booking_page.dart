@@ -145,77 +145,79 @@ class _BookingPageState extends ConsumerState<BookingPage> {
             ),
           ],
         ),
-        body: Column(
-          children: [
-            _StepHeader(step: _step),
-            Expanded(
-              child: IndexedStack(
-                index: _step,
-                children: [
-                  _scroll(
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
+        body: ResponsiveBody(
+          child: Column(
+            children: [
+              _StepHeader(step: _step),
+              Expanded(
+                child: IndexedStack(
+                  index: _step,
+                  children: [
+                    _scroll(
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (_draft.pickupNo case final no?)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 14),
+                              child: InfoBanner(
+                                icon: Icons.inventory_2_outlined,
+                                text: 'Booking pickup $no. It is marked booked once this shipment is created.',
+                              ),
+                            ),
+                          _businessCustomerPicker(),
+                          const SizedBox(height: 14),
+                          _shipmentNumberCard(),
+                          const SizedBox(height: 14),
+                          _photoCard(),
+                          const SizedBox(height: 14),
+                          SectionCard(
+                            title: 'Destination',
+                            icon: Icons.place_outlined,
+                            color: AppColors.danger,
+                            children: [_destinationStep()],
+                          ),
+                          const Padding(
+                            padding: EdgeInsets.only(bottom: 12, left: 4),
+                            child: SectionTitle('Packages', icon: Icons.inventory_2_outlined, color: AppColors.purple),
+                          ),
+                          _packagesStep(),
+                        ],
+                      ),
+                    ),
+                    const _ChargesStep(),
+                    _scroll(_partiesStep()),
+                    _SummaryStep(onEdit: (s) => setState(() => _step = s)),
+                  ],
+                ),
+              ),
+              if (_step < _stepSummary)
+                SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                    child: Row(
                       children: [
-                        if (_draft.pickupNo case final no?)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 14),
-                            child: InfoBanner(
-                              icon: Icons.inventory_2_outlined,
-                              text: 'Booking pickup $no. It is marked booked once this shipment is created.',
+                        if (_step > 0) ...[
+                          Expanded(
+                            child: OutlinedButton(
+                              style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                              onPressed: () => setState(() => _step--),
+                              child: const Text('Back'),
                             ),
                           ),
-                        _businessCustomerPicker(),
-                        const SizedBox(height: 14),
-                        _shipmentNumberCard(),
-                        const SizedBox(height: 14),
-                        _photoCard(),
-                        const SizedBox(height: 14),
-                        SectionCard(
-                          title: 'Destination',
-                          icon: Icons.place_outlined,
-                          color: AppColors.danger,
-                          children: [_destinationStep()],
+                          const SizedBox(width: 12),
+                        ],
+                        Expanded(
+                          flex: 2,
+                          child: FilledButton(onPressed: _next, child: const Text('Next')),
                         ),
-                        const Padding(
-                          padding: EdgeInsets.only(bottom: 12, left: 4),
-                          child: SectionTitle('Packages', icon: Icons.inventory_2_outlined, color: AppColors.purple),
-                        ),
-                        _packagesStep(),
                       ],
                     ),
                   ),
-                  const _ChargesStep(),
-                  _scroll(_partiesStep()),
-                  _SummaryStep(onEdit: (s) => setState(() => _step = s)),
-                ],
-              ),
-            ),
-            if (_step < _stepSummary)
-              SafeArea(
-                top: false,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                  child: Row(
-                    children: [
-                      if (_step > 0) ...[
-                        Expanded(
-                          child: OutlinedButton(
-                            style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-                            onPressed: () => setState(() => _step--),
-                            child: const Text('Back'),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                      ],
-                      Expanded(
-                        flex: 2,
-                        child: FilledButton(onPressed: _next, child: const Text('Next')),
-                      ),
-                    ],
-                  ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     );

@@ -231,54 +231,56 @@ class _PodPageState extends ConsumerState<PodPage> {
     if (_done != null) return _DoneView(shipment: _done!);
     return Scaffold(
       appBar: AppBar(flexibleSpace: const AppBarGradient(), title: const Text('Proof of Delivery')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          if (widget.shipmentId == null) ...[
-            TextField(
-              controller: _awb,
-              textInputAction: TextInputAction.search,
-              textCapitalization: TextCapitalization.characters,
-              onSubmitted: (v) => v.trim().isEmpty ? null : _load(awb: v.trim()),
-              decoration: InputDecoration(
-                hintText: 'AWB of the delivered shipment',
-                prefixIcon: const Icon(Icons.search),
-                suffixIcon: IconButton(
-                  tooltip: 'Scan',
-                  icon: const Icon(Icons.qr_code_scanner),
-                  onPressed: () async {
-                    final v = await ScannerPage.scan(context);
-                    if (v != null && mounted) {
-                      _awb.text = v;
-                      await _load(awb: v);
-                    }
-                  },
+      body: ResponsiveBody(
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            if (widget.shipmentId == null) ...[
+              TextField(
+                controller: _awb,
+                textInputAction: TextInputAction.search,
+                textCapitalization: TextCapitalization.characters,
+                onSubmitted: (v) => v.trim().isEmpty ? null : _load(awb: v.trim()),
+                decoration: InputDecoration(
+                  hintText: 'AWB of the delivered shipment',
+                  prefixIcon: const Icon(Icons.search),
+                  suffixIcon: IconButton(
+                    tooltip: 'Scan',
+                    icon: const Icon(Icons.qr_code_scanner),
+                    onPressed: () async {
+                      final v = await ScannerPage.scan(context);
+                      if (v != null && mounted) {
+                        _awb.text = v;
+                        await _load(awb: v);
+                      }
+                    },
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 12),
+              const SizedBox(height: 12),
+            ],
+            if (_loading)
+              const Padding(
+                padding: EdgeInsets.all(32),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (_error != null)
+              ErrorView(
+                error: _error!,
+                onRetry: widget.shipmentId != null ? () => _load(byId: widget.shipmentId) : null,
+              )
+            else if (_shipment == null)
+              const SizedBox(
+                height: 260,
+                child: EmptyView(
+                  icon: Icons.photo_camera_outlined,
+                  message: 'Find the shipment by AWB or scan its label.',
+                ),
+              )
+            else
+              ..._shipmentSection(_shipment!),
           ],
-          if (_loading)
-            const Padding(
-              padding: EdgeInsets.all(32),
-              child: Center(child: CircularProgressIndicator()),
-            )
-          else if (_error != null)
-            ErrorView(
-              error: _error!,
-              onRetry: widget.shipmentId != null ? () => _load(byId: widget.shipmentId) : null,
-            )
-          else if (_shipment == null)
-            const SizedBox(
-              height: 260,
-              child: EmptyView(
-                icon: Icons.photo_camera_outlined,
-                message: 'Find the shipment by AWB or scan its label.',
-              ),
-            )
-          else
-            ..._shipmentSection(_shipment!),
-        ],
+        ),
       ),
     );
   }
@@ -497,31 +499,36 @@ class _DoneView extends StatelessWidget {
       title: const Text('Proof of Delivery'),
       automaticallyImplyLeading: false,
     ),
-    body: ListView(
-      padding: const EdgeInsets.all(20),
-      children: [
-        const SizedBox(height: 18),
-        ResultSceneView(ResultScene.delivery, shipment.status == 'DELIVERED' ? ResultKind.success : ResultKind.warning),
-        const SizedBox(height: 26),
-        Text(
-          shipment.trackingNumber,
-          textAlign: TextAlign.center,
-          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
-        ),
-        const SizedBox(height: 8),
-        Center(child: StatusBadge(shipment.status)),
-        const SizedBox(height: 6),
-        Text(
-          'Status confirmed by the server${shipment.t('deliveredAt') == null ? '' : ' at ${Fmt.dateTime(shipment.t('deliveredAt'))}'}.',
-          textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: 20),
-        FilledButton(onPressed: () => context.pop(), child: const Text('Done')),
-        TextButton(
-          onPressed: () => context.pushReplacement('/shipments/${shipment.id}'),
-          child: const Text('View shipment'),
-        ),
-      ],
+    body: ResponsiveBody(
+      child: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          const SizedBox(height: 18),
+          ResultSceneView(
+            ResultScene.delivery,
+            shipment.status == 'DELIVERED' ? ResultKind.success : ResultKind.warning,
+          ),
+          const SizedBox(height: 26),
+          Text(
+            shipment.trackingNumber,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 8),
+          Center(child: StatusBadge(shipment.status)),
+          const SizedBox(height: 6),
+          Text(
+            'Status confirmed by the server${shipment.t('deliveredAt') == null ? '' : ' at ${Fmt.dateTime(shipment.t('deliveredAt'))}'}.',
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 20),
+          FilledButton(onPressed: () => context.pop(), child: const Text('Done')),
+          TextButton(
+            onPressed: () => context.pushReplacement('/shipments/${shipment.id}'),
+            child: const Text('View shipment'),
+          ),
+        ],
+      ),
     ),
   );
 }

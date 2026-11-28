@@ -332,11 +332,13 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
       },
       child: Scaffold(
         appBar: AppBar(flexibleSpace: const AppBarGradient(), title: Text('Quick ${_mode.label}')),
-        body: !allowed
-            ? EmptyView(message: 'Your role cannot ${_mode.label.toLowerCase()} shipments.', icon: Icons.lock_outline)
-            : _done != null
-            ? _doneView(_done!)
-            : _scanView(),
+        body: ResponsiveBody(
+          child: !allowed
+              ? EmptyView(message: 'Your role cannot ${_mode.label.toLowerCase()} shipments.', icon: Icons.lock_outline)
+              : _done != null
+              ? _doneView(_done!)
+              : _scanView(),
+        ),
       ),
     );
   }

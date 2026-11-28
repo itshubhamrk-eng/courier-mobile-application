@@ -40,10 +40,12 @@ class LoadingSheetsPage extends ConsumerWidget {
                   ref.invalidate(loadingSheetsProvider);
                 },
                 icon: const Icon(Icons.add),
-                label: const Text('New sheet'),
+                label: const Text('Manifest Create'),
               )
             : null,
-        body: TabBarView(children: [for (final (status, _) in _tabs) _SheetList(status: status)]),
+        body: ResponsiveBody(
+          child: TabBarView(children: [for (final (status, _) in _tabs) _SheetList(status: status)]),
+        ),
       ),
     );
   }

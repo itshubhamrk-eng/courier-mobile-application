@@ -73,7 +73,7 @@ class DeliveryPage extends ConsumerWidget {
                 label: const Text('New DRS'),
               )
             : null,
-        body: const TabBarView(children: [_ReceiveTab(), _RunsTab()]),
+        body: ResponsiveBody(child: const TabBarView(children: [_ReceiveTab(), _RunsTab()])),
       ),
     );
   }
