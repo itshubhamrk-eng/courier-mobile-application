@@ -47,6 +47,7 @@ class BookingDraft {
     this.pickupNo,
     this.businessCustomerId,
     this.businessCustomerName,
+    this.manualShipmentNumber = '',
     this.senderName = '',
     this.senderContact = '',
     this.senderAddress = '',
@@ -83,6 +84,9 @@ class BookingDraft {
   final String? pickupNo;
   final String? businessCustomerId;
   final String? businessCustomerName;
+
+  /// Typed shipment number (web: "Shipment No. (optional)"); blank = server auto-generates.
+  final String manualShipmentNumber;
   final String senderName;
   final String senderContact;
   final String senderAddress;
@@ -169,6 +173,7 @@ class BookingDraft {
     String? t(String s) => s.trim().isEmpty ? null : s.trim();
     return {
       'bookingBranchId': branchId,
+      'manualShipmentNumber': t(manualShipmentNumber),
       'pickupPincode': pickupPincode.trim(),
       'deliveryPincode': deliveryPincode.trim(),
       'destinationAreaId': destinationAreaId,
@@ -211,6 +216,7 @@ class BookingDraft {
     Object? pickupNo = _keep,
     Object? businessCustomerId = _keep,
     Object? businessCustomerName = _keep,
+    String? manualShipmentNumber,
     String? senderName,
     String? senderContact,
     String? senderAddress,
@@ -245,6 +251,7 @@ class BookingDraft {
     pickupNo: pickupNo == _keep ? this.pickupNo : pickupNo as String?,
     businessCustomerId: businessCustomerId == _keep ? this.businessCustomerId : businessCustomerId as String?,
     businessCustomerName: businessCustomerName == _keep ? this.businessCustomerName : businessCustomerName as String?,
+    manualShipmentNumber: manualShipmentNumber ?? this.manualShipmentNumber,
     senderName: senderName ?? this.senderName,
     senderContact: senderContact ?? this.senderContact,
     senderAddress: senderAddress ?? this.senderAddress,

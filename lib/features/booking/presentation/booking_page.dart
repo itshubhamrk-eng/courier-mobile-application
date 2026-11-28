@@ -166,6 +166,8 @@ class _BookingPageState extends ConsumerState<BookingPage> {
                           ),
                         _businessCustomerPicker(),
                         const SizedBox(height: 14),
+                        _shipmentNumberCard(),
+                        const SizedBox(height: 14),
                         _photoCard(),
                         const SizedBox(height: 14),
                         SectionCard(
@@ -236,6 +238,32 @@ class _BookingPageState extends ConsumerState<BookingPage> {
       if (address != null) _controllers['senderAddress']?.text = address;
       _applyCustomerPaymentMode(detail.defaultPaymentMode);
     },
+  );
+
+  /// Web "Shipment No. (optional)": a typed number (e.g. a pre-printed docket) is used as
+  /// it is; left blank, the server generates one. The server refuses a number already in use.
+  Widget _shipmentNumberCard() => SectionCard(
+    title: 'Shipment No.',
+    icon: Icons.confirmation_number_outlined,
+    color: AppColors.indigo,
+    children: [
+      TextField(
+        key: const ValueKey('manualShipmentNumber'),
+        controller: _ctl(
+          'manualShipmentNumber',
+          _draft.manualShipmentNumber,
+          (v) => _update((x) => x.copyWith(manualShipmentNumber: v)),
+        ),
+        decoration: const InputDecoration(
+          labelText: 'Shipment No. (optional)',
+          hintText: 'Leave blank to auto-generate',
+          helperText: 'Blank: generated automatically when booked',
+          prefixIcon: Icon(Icons.edit_outlined),
+        ),
+        textCapitalization: TextCapitalization.characters,
+        inputFormatters: [LengthLimitingTextInputFormatter(30)],
+      ),
+    ],
   );
 
   /// On the first step too, because the photo also gives the pincode asked for here.
@@ -1109,6 +1137,7 @@ class _SummaryStepState extends ConsumerState<_SummaryStep> {
           title: 'Destination',
           onEdit: () => widget.onEdit(_stepShipment),
           rows: [
+            ('Shipment No.', d.manualShipmentNumber.trim().isEmpty ? 'Auto-generate' : d.manualShipmentNumber.trim()),
             ('From', d.pickupPincode),
             ('To', [d.deliveryPincode, d.destinationAreaLabel].nonNulls.join(' · ')),
             ('Delivery', d.deliveryType == 'OFFICE' ? 'Office collection' : 'Door delivery'),
