@@ -55,7 +55,7 @@ const _operations = [
   ),
   _Item('Track Shipment', Icons.my_location, '/track', permission: Permissions.shipmentRead, color: AppColors.cyan),
   _Item(
-    'Manifest Creation',
+    'Manifest Create',
     Icons.qr_code_scanner,
     '/loading-sheets',
     permission: Permissions.manifestRead,
@@ -64,7 +64,7 @@ const _operations = [
     vendor: false,
   ),
   _Item(
-    'Manifest Finalization',
+    'Manifest Finalize',
     Icons.outbound_outlined,
     '/thc',
     permission: Permissions.manifestDispatch,
@@ -72,7 +72,7 @@ const _operations = [
     vendor: false,
   ),
   _Item(
-    'Manifest In Scan',
+    'Manifest Receive (In-scan)',
     Icons.move_to_inbox_outlined,
     '/delivery',
     permission: Permissions.manifestRead,
@@ -178,7 +178,7 @@ class AppDrawer extends ConsumerWidget {
                           _Pill(
                             title: item.title,
                             icon: item.icon,
-                            active: item.tab && location == item.route && item.title != 'Manifest In Scan',
+                            active: item.tab && location == item.route && item.title != 'Manifest Receive (In-scan)',
                             onTap: () => go(item.route, tab: item.tab),
                           ),
                         if (walletAccess.view) ...[

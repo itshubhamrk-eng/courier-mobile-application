@@ -100,14 +100,12 @@ class DrsRunPage extends ConsumerWidget {
                 margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [AppColors.orange.withValues(alpha: 0.14), AppColors.amber.withValues(alpha: 0.10)],
-                  ),
+                  gradient: LinearGradient(colors: [AppColors.primaryLight, AppColors.primaryLight]),
                   borderRadius: BorderRadius.circular(14),
                 ),
                 child: Row(
                   children: [
-                    const IconBadge(Icons.delivery_dining_outlined, color: AppColors.orange, size: 40),
+                    const IconBadge(Icons.delivery_dining_outlined, color: AppColors.primary, size: 40),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(

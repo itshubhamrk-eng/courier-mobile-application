@@ -22,7 +22,7 @@ import '../data/package_tally.dart';
 import '../data/quick_scan_repository.dart';
 
 enum QuickScanMode {
-  inScan('In Scan', 'DISPATCHED', Icons.move_to_inbox_outlined, ResultScene.inScan),
+  inScan('In-scan', 'DISPATCHED', Icons.move_to_inbox_outlined, ResultScene.inScan),
   outScan('Out Scan', 'MANIFEST_CREATED', Icons.outbox_outlined, ResultScene.outScan);
 
   const QuickScanMode(this.label, this.requiredStatus, this.icon, this.scene);

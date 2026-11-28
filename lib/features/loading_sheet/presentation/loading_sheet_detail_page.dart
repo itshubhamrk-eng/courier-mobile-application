@@ -48,13 +48,13 @@ class LoadingSheetDetailPage extends ConsumerWidget {
               icon: const Icon(Icons.print_outlined),
               onSelected: (asThc) => openDocument(
                 context,
-                title: '${asThc ? 'Manifest Finalization' : 'Manifest'} ${v.sheet.number}',
+                title: '${asThc ? 'Manifest Finalize' : 'Manifest'} ${v.sheet.number}',
                 fileName: '${asThc ? 'thc' : 'loading-sheet'}-${v.sheet.number}.pdf',
                 build: () => ref.read(documentServiceProvider).sheet(sheetId, asThc: asThc),
               ),
               itemBuilder: (_) => [
                 const PopupMenuItem(value: false, child: Text('Manifest')),
-                if (!v.sheet.isOpen) const PopupMenuItem(value: true, child: Text('Manifest Finalization')),
+                if (!v.sheet.isOpen) const PopupMenuItem(value: true, child: Text('Manifest Finalize')),
               ],
             ),
         ],

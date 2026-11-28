@@ -336,7 +336,7 @@ Future<Uint8List> buildSheet({
   String? driver,
   Map<String, num?> expenses = const {},
 }) {
-  final doc = pw.Document(theme: theme, title: '${isThc ? 'Manifest Finalization' : 'Manifest'} $number');
+  final doc = pw.Document(theme: theme, title: '${isThc ? 'Manifest Finalize' : 'Manifest'} $number');
   final totalPkg = rows.fold<int>(0, (s, r) => s + (r.packages ?? 0));
   final totalKg = rows.fold<num>(0, (s, r) => s + (r.weight ?? 0));
   final totalToPay = rows.fold<num>(0, (s, r) => s + (r.toPayAmount ?? 0));
@@ -359,7 +359,7 @@ Future<Uint8List> buildSheet({
       pageFormat: PdfPageFormat.a4.landscape.copyWith(marginLeft: 24, marginRight: 24, marginTop: 24, marginBottom: 24),
       footer: (c) => _footer(c, generatedBy),
       build: (_) => [
-        _letterhead(letterhead, isThc ? 'MANIFEST FINALIZATION' : 'MANIFEST', number),
+        _letterhead(letterhead, isThc ? 'MANIFEST FINALIZE' : 'MANIFEST', number),
         _meta([
           ('From', fromLabel),
           ('To', toLabel),
@@ -578,7 +578,7 @@ Future<Uint8List> buildWalletReceipt({
   required String reason,
   required List<(String, String)> rows,
 }) {
-  final accent = credit ? PdfColor.fromInt(0xFF059669) : PdfColor.fromInt(0xFFDC2626);
+  final accent = credit ? PdfColor.fromInt(0xFF16A34A) : PdfColor.fromInt(0xFFDC2626);
   final doc = pw.Document(theme: theme, title: 'Receipt $transactionNo');
   doc.addPage(
     pw.Page(
@@ -589,7 +589,7 @@ Future<Uint8List> buildWalletReceipt({
           pw.Container(
             padding: const pw.EdgeInsets.all(14),
             decoration: pw.BoxDecoration(
-              gradient: pw.LinearGradient(colors: [PdfColor.fromInt(0xFF4F46E5), PdfColor.fromInt(0xFF4338CA)]),
+              gradient: pw.LinearGradient(colors: [PdfColor.fromInt(0xFFD61F45), PdfColor.fromInt(0xFFB3123A)]),
               borderRadius: pw.BorderRadius.circular(8),
             ),
             child: pw.Column(
