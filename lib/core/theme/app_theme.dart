@@ -25,14 +25,15 @@ class AppColors {
   static const info = Color(0xFF4338CA); // --accent / --info
   static const neutral = Color(0xFF64748B);
 
-  // Per-operation colours, taken from the web's tones so a stage looks the same on both.
+  // Per-operation colours. The web app uses only five tones (brand, info, success,
+  // warning, danger), so every name here maps onto one of them.
   static const indigo = Color(0xFF4338CA); // info / accent
-  static const purple = Color(0xFFB3123A); // brand strong
-  static const teal = Color(0xFF0D9488);
+  static const purple = Color(0xFFB3123A); // brand-700
+  static const teal = Color(0xFF16A34A); // success
   static const orange = Color(0xFFD97706); // warning
-  static const amber = Color(0xFFF59E0B);
-  static const cyan = Color(0xFF2563EB); // web chart blue
-  static const pink = Color(0xFFE23459); // brand-500
+  static const amber = Color(0xFFD97706); // warning
+  static const cyan = Color(0xFF4338CA); // info
+  static const pink = Color(0xFFD61F45); // brand-600
   static const green = Color(0xFF16A34A); // success
 
   // Side menu: floating crimson panel. Labels are full white because 88% white fails

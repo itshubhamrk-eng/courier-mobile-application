@@ -74,7 +74,7 @@ void main() {
     expect(find.text('12'), findsWidgets, reason: 'banner and bookings card');
     expect(find.text('Book Shipment'), findsOneWidget);
     expect(find.text('Track Shipment'), findsOneWidget);
-    expect(find.text('Manifest Finalization'), findsNothing, reason: 'no MANIFEST_DISPATCH permission');
+    expect(find.text('Manifest Finalize'), findsNothing, reason: 'no MANIFEST_DISPATCH permission');
   });
 
   testWidgets('dashboard fits a small phone with large text', (tester) async {

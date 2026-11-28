@@ -61,7 +61,7 @@ class DeliveryPage extends ConsumerWidget {
       child: Scaffold(
         appBar: sectionBar(
           'Delivery',
-          bottom: sectionTabs(const [Tab(text: 'Manifest In Scan'), Tab(text: 'Delivery runs')]),
+          bottom: sectionTabs(const [Tab(text: 'Manifest Receive (In-scan)'), Tab(text: 'Delivery runs')]),
         ),
         floatingActionButton: canAssign
             ? FloatingActionButton.extended(

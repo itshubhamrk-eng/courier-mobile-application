@@ -268,7 +268,7 @@ class ShipmentViewBody extends ConsumerWidget {
                 _LinkTile(
                   icon: sh.isOpen ? Icons.list_alt_outlined : Icons.local_shipping_outlined,
                   // A dispatched manifest is its finalization (same number, as on the web).
-                  title: '${sh.isOpen ? 'Manifest' : 'Manifest Finalization'} ${sh.number}',
+                  title: '${sh.isOpen ? 'Manifest' : 'Manifest Finalize'} ${sh.number}',
                   subtitle: [
                     statusStyle(sh.status).label,
                     '${branch(sh.bookingBranchId) ?? '–'} → ${branch(sh.deliveryBranchId) ?? '–'}',

@@ -32,7 +32,7 @@ class ThcPage extends ConsumerWidget {
     if (manifestId != null) return _ThcForm(manifestId: manifestId!);
     final open = ref.watch(loadingSheetsProvider('CREATED'));
     return Scaffold(
-      appBar: AppBar(flexibleSpace: const AppBarGradient(), title: const Text('Manifest Finalization')),
+      appBar: AppBar(flexibleSpace: const AppBarGradient(), title: const Text('Manifest Finalize')),
       body: switch (open) {
         AsyncData(:final value) when value.isEmpty => const EmptyView(
           message: 'No open manifests. Create a manifest first.',
@@ -283,7 +283,7 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
     final branches = ref.watch(branchNamesProvider).value ?? const <String, Branch>{};
 
     return Scaffold(
-      appBar: AppBar(flexibleSpace: const AppBarGradient(), title: const Text('Manifest Finalization')),
+      appBar: AppBar(flexibleSpace: const AppBarGradient(), title: const Text('Manifest Finalize')),
       body: switch (data) {
         AsyncData(:final value) when _result != null => _ResultView(result: _result!, sheet: value),
         AsyncData(:final value) when !value.sheet.isOpen => _AlreadyDispatched(manifestId: widget.manifestId),
@@ -545,7 +545,7 @@ class _ResultView extends ConsumerWidget {
             build: () => ref.read(documentServiceProvider).sheet(result.manifestId, asThc: true),
           ),
           icon: const Icon(Icons.print_outlined),
-          label: const Text('Print Manifest Finalization'),
+          label: const Text('Print Manifest Finalize'),
         ),
       ],
     );

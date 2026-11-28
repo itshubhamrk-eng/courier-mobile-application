@@ -71,7 +71,7 @@ class _Body extends ConsumerWidget {
       ('Pickups', Icons.inventory_2_outlined, '/pickups', AppColors.primary, true),
       if (can(Permissions.shipmentCreate))
         ('Book Shipment', Icons.add_box_outlined, '/bookings/new', AppColors.indigo, false),
-      if (scan.inScan) ('Quick In Scan', Icons.move_to_inbox_outlined, '/quick-scan/in', AppColors.green, false),
+      if (scan.inScan) ('Quick In-scan', Icons.move_to_inbox_outlined, '/quick-scan/in', AppColors.green, false),
       if (can(Permissions.deliveryAssign)) ('Generate DRS', Icons.directions_run, '/drs/new', AppColors.orange, false),
       if (can(Permissions.deliveryUpload)) ('Upload POD', Icons.photo_camera_outlined, '/pod', AppColors.pink, false),
       if (can(Permissions.shipmentRead)) ('Track Shipment', Icons.search, '/track', AppColors.cyan, false),
@@ -191,34 +191,11 @@ class _Body extends ConsumerWidget {
           childAspectRatio: 1.15,
           children: [
             for (final (label, icon, route, color, tab) in actions)
-              Material(
-                borderRadius: BorderRadius.circular(14),
-                clipBehavior: Clip.antiAlias,
-                child: Ink(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [color, Color.lerp(color, Colors.black, 0.22)!],
-                    ),
-                  ),
-                  child: InkWell(
-                    onTap: () => tab ? context.go(route) : context.push(route),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(icon, color: Colors.white, size: 28),
-                        const SizedBox(height: 8),
-                        Text(
-                          label,
-                          textAlign: TextAlign.center,
-                          maxLines: 2,
-                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.white),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+              QuickActionTile(
+                label: label,
+                icon: icon,
+                color: color,
+                onTap: () => tab ? context.go(route) : context.push(route),
               ),
           ],
         ),

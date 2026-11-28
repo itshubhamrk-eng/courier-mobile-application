@@ -72,7 +72,7 @@ void main() {
     };
   }
 
-  testWidgets('vendor login: own dashboard, Pickups tab, no manifest creation or finalization', (t) async {
+  testWidgets('vendor login: own dashboard, Pickups tab, no Manifest Create or Finalize', (t) async {
     await pumpSignedInApp(t, server(), roles: const ['BRANCH_MANAGER'], permissions: _perms);
 
     expect(find.text('₹2,450.00'), findsOneWidget, reason: 'earned this month');
@@ -85,9 +85,9 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Pickup Requests'), findsOneWidget);
     expect(find.text('Earnings & Billing'), findsOneWidget);
-    expect(find.text('Manifest Creation'), findsNothing);
-    expect(find.text('Manifest Finalization'), findsNothing);
-    expect(find.text('Manifest In Scan'), findsOneWidget, reason: 'vendors receive manifests sent to them');
+    expect(find.text('Manifest Create'), findsNothing);
+    expect(find.text('Manifest Finalize'), findsNothing);
+    expect(find.text('Manifest Receive (In-scan)'), findsOneWidget, reason: 'vendors receive manifests sent to them');
     expect(find.text('Generate DRS'), findsWidgets);
   });
 

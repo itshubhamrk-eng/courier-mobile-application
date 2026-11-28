@@ -232,7 +232,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
     }..sort((a, b) => a.label.compareTo(b.label));
 
     return Scaffold(
-      appBar: AppBar(flexibleSpace: const AppBarGradient(), title: const Text('Manifest Creation')),
+      appBar: AppBar(flexibleSpace: const AppBarGradient(), title: const Text('Manifest Create')),
       body: Column(
         children: [
           Expanded(

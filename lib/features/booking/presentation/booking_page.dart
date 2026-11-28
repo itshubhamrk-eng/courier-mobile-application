@@ -1211,10 +1211,10 @@ class _Warning extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Card(
-    color: Colors.orange.shade50,
+    color: AppColors.warning.withValues(alpha: 0.08),
     margin: const EdgeInsets.only(bottom: 12),
     child: ListTile(
-      leading: const Icon(Icons.warning_amber_rounded, color: Colors.orange),
+      leading: const Icon(Icons.warning_amber_rounded, color: AppColors.warning),
       title: Text(text, style: const TextStyle(fontSize: 14)),
     ),
   );
@@ -1430,10 +1430,10 @@ class _BusinessCustomerPicker extends ConsumerWidget {
         borderRadius: BorderRadius.circular(16),
         gradient: LinearGradient(
           colors: picked
-              ? [AppColors.amber, AppColors.orange]
-              : [AppColors.amber.withValues(alpha: 0.14), AppColors.orange.withValues(alpha: 0.10)],
+              ? [AppColors.primary, AppColors.primaryDark]
+              : [AppColors.primaryLight, AppColors.primaryLight],
         ),
-        border: picked ? null : Border.all(color: AppColors.amber.withValues(alpha: 0.5)),
+        border: picked ? null : Border.all(color: AppColors.primary.withValues(alpha: 0.35)),
       ),
       child: Material(
         type: MaterialType.transparency,
@@ -1444,10 +1444,10 @@ class _BusinessCustomerPicker extends ConsumerWidget {
             width: 40,
             height: 40,
             decoration: BoxDecoration(
-              color: picked ? Colors.white24 : AppColors.amber.withValues(alpha: 0.2),
+              color: picked ? Colors.white24 : AppColors.primary.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(12),
             ),
-            child: Icon(Icons.business_center_outlined, color: picked ? Colors.white : AppColors.orange),
+            child: Icon(Icons.business_center_outlined, color: picked ? Colors.white : AppColors.primary),
           ),
           title: Text(
             selectedName ?? 'Business customer (optional)',
@@ -1463,7 +1463,7 @@ class _BusinessCustomerPicker extends ConsumerWidget {
                   icon: const Icon(Icons.close, color: Colors.white),
                   onPressed: () => onPicked(null),
                 )
-              : const Icon(Icons.chevron_right, color: AppColors.orange),
+              : const Icon(Icons.chevron_right, color: AppColors.primary),
           onTap: pick,
         ),
       ),

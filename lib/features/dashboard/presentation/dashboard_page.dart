@@ -68,13 +68,13 @@ class _Body extends ConsumerWidget {
         const _QuickAction('Book Shipment', Icons.add_box_outlined, '/bookings/new', AppColors.primary),
       if (can(Permissions.shipmentRead)) const _QuickAction('Track Shipment', Icons.search, '/track', AppColors.cyan),
       if (scan.inScan)
-        const _QuickAction('Quick In Scan', Icons.move_to_inbox_outlined, '/quick-scan/in', AppColors.green),
+        const _QuickAction('Quick In-scan', Icons.move_to_inbox_outlined, '/quick-scan/in', AppColors.green),
       if (scan.outScan)
         const _QuickAction('Quick Out Scan', Icons.outbox_outlined, '/quick-scan/out', AppColors.orange),
       if (can(Permissions.manifestCreate))
-        const _QuickAction('Manifest Creation', Icons.playlist_add_outlined, '/loading-sheets/new', AppColors.indigo),
+        const _QuickAction('Manifest Create', Icons.playlist_add_outlined, '/loading-sheets/new', AppColors.indigo),
       if (can(Permissions.manifestDispatch))
-        const _QuickAction('Manifest Finalization', Icons.local_shipping_outlined, '/thc', AppColors.teal),
+        const _QuickAction('Manifest Finalize', Icons.local_shipping_outlined, '/thc', AppColors.teal),
       if (can(Permissions.deliveryAssign))
         const _QuickAction('Generate DRS', Icons.assignment_outlined, '/drs/new', AppColors.purple),
       if (can(Permissions.deliveryUpload))
@@ -282,40 +282,11 @@ class _QuickActionTile extends StatelessWidget {
   final _QuickAction action;
 
   @override
-  Widget build(BuildContext context) => Material(
-    borderRadius: BorderRadius.circular(14),
-    clipBehavior: Clip.antiAlias,
-    child: Ink(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [action.color, Color.lerp(action.color, Colors.black, 0.22)!],
-        ),
-      ),
-      child: InkWell(
-        onTap: () => context.push(action.route),
-        child: Padding(
-          padding: const EdgeInsets.all(8),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(action.icon, color: Colors.white, size: 28),
-              const SizedBox(height: 8),
-              Flexible(
-                child: Text(
-                  action.label,
-                  textAlign: TextAlign.center,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.white),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    ),
+  Widget build(BuildContext context) => QuickActionTile(
+    label: action.label,
+    icon: action.icon,
+    color: action.color,
+    onTap: () => context.push(action.route),
   );
 }
 
