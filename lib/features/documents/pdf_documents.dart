@@ -670,3 +670,377 @@ Future<Uint8List> buildWalletReceipt({
   );
   return doc.save();
 }
+
+// ------------------------------------------------------------ shipment copy
+
+class ShipmentCopyData {
+  const ShipmentCopyData({
+    required this.letterhead,
+    required this.shipmentNumber,
+    required this.trackingNumber,
+    required this.packages,
+    this.bookingDate,
+    this.fromLabel,
+    this.toLabel,
+    this.senderName,
+    this.senderAddress,
+    this.senderContact,
+    this.receiverName,
+    this.receiverAddress,
+    this.receiverContact,
+    this.actualWeight,
+    this.chargeableWeight,
+    this.length,
+    this.width,
+    this.height,
+    this.invoiceValue,
+    this.declaredValue,
+    this.paymentMode,
+    this.totalCharges,
+    this.gst,
+    this.netTotal,
+    this.remarks,
+    this.bookedBy,
+  });
+
+  final Letterhead letterhead;
+  final String shipmentNumber;
+  final String trackingNumber;
+  final int packages;
+  final DateTime? bookingDate;
+  final String? fromLabel;
+  final String? toLabel;
+  final String? senderName;
+  final String? senderAddress;
+  final String? senderContact;
+  final String? receiverName;
+  final String? receiverAddress;
+  final String? receiverContact;
+  final num? actualWeight;
+  final num? chargeableWeight;
+
+  /// Single-package shipments only, as on the web copy.
+  final num? length;
+  final num? width;
+  final num? height;
+  final num? invoiceValue;
+  final num? declaredValue;
+
+  /// PAID, TO PAY or CREDIT (To Be Billed); null when unknown.
+  final String? paymentMode;
+
+  /// Null for credit (TBB) customers: billed later, nothing printed.
+  final num? totalCharges;
+  final num? gst;
+  final num? netTotal;
+  final String? remarks;
+  final String? bookedBy;
+}
+
+/// Copies printed for each shipment, as on the web "Shipment Copy".
+const shipmentCopyLabels = ['CUSTOMER COPY', 'POD COPY', 'OFFICE COPY'];
+
+/// Web "Shipment Copy": three black-and-white consignment copies (customer, POD,
+/// office) stacked on one A4 page, cut along the dashed lines. A PAID shipment's POD
+/// copy (handed to the receiver) carries no amounts.
+Future<Uint8List> buildShipmentCopy(ShipmentCopyData d, pw.ThemeData theme) {
+  final doc = pw.Document(theme: theme, title: 'Shipment Copy ${d.shipmentNumber}');
+  const line = 0.7;
+  final cell = pw.Border.all(width: line);
+  String n2(num? v) => v == null ? '' : v.toStringAsFixed(2);
+  final volumetric = d.length != null && d.width != null && d.height != null
+      ? d.length! * d.width! * d.height! / 5000
+      : null;
+
+  pw.Widget head(String t) => pw.Container(
+    color: PdfColors.grey300,
+    padding: const pw.EdgeInsets.symmetric(horizontal: 3, vertical: 1.5),
+    child: pw.Text(t, style: pw.TextStyle(fontSize: 6.5, fontWeight: pw.FontWeight.bold)),
+  );
+
+  pw.Widget box(String title, String value, {double size = 9}) => pw.Expanded(
+    child: pw.Container(
+      decoration: pw.BoxDecoration(border: cell),
+      child: pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+        children: [
+          head(title),
+          pw.Padding(
+            padding: const pw.EdgeInsets.all(2),
+            child: pw.Text(
+              value,
+              textAlign: pw.TextAlign.center,
+              style: pw.TextStyle(fontSize: size, fontWeight: pw.FontWeight.bold),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  pw.Widget party(String title, String? name, String? address, String? contact) => pw.Expanded(
+    flex: 4,
+    child: pw.Container(
+      height: 46,
+      decoration: pw.BoxDecoration(border: cell),
+      child: pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+        children: [
+          head(title),
+          pw.Padding(
+            padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Text(name ?? '', maxLines: 1, style: pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold)),
+                pw.Text(
+                  [?address, if (contact != null && contact.isNotEmpty) 'Mob : $contact'].join('\n'),
+                  maxLines: 3,
+                  style: const pw.TextStyle(fontSize: 6.5),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  pw.Widget copy(String label) {
+    final hideAmounts = d.paymentMode == 'PAID' && label == 'POD COPY';
+    final credit = d.paymentMode == 'CREDIT';
+    String amount(num? v) => hideAmounts || credit ? '' : n2(v);
+    final l = d.letterhead;
+    return pw.Container(
+      decoration: pw.BoxDecoration(border: pw.Border.all(width: 1)),
+      child: pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+        children: [
+          // Masthead: company | consignment, date, from, destination.
+          pw.Row(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              pw.Expanded(
+                flex: 5,
+                child: pw.Container(
+                  height: 44,
+                  padding: const pw.EdgeInsets.all(4),
+                  decoration: pw.BoxDecoration(border: cell),
+                  child: pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.start,
+                    children: [
+                      pw.Text(l.name, maxLines: 1, style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
+                      pw.Text(
+                        [?l.address, if (l.mobile != null) 'Mobile : ${l.mobile}'].join('  '),
+                        maxLines: 2,
+                        style: const pw.TextStyle(fontSize: 6.5),
+                      ),
+                      if (l.gstNumber != null)
+                        pw.Text('GST NO : ${l.gstNumber}', style: const pw.TextStyle(fontSize: 6.5)),
+                    ],
+                  ),
+                ),
+              ),
+              pw.Expanded(
+                flex: 6,
+                child: pw.Column(
+                  children: [
+                    pw.Row(
+                      children: [
+                        box('CONSIGNMENT', d.shipmentNumber, size: 10),
+                        box('DATE', _d(d.bookingDate), size: 10),
+                      ],
+                    ),
+                    pw.Row(
+                      children: [
+                        box('FROM', d.fromLabel ?? '—', size: 8),
+                        box('DESTINATION', d.toLabel ?? '—', size: 8),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          // Consignor | consignee | QR of the AWB.
+          pw.Row(
+            children: [
+              party('CONSIGNOR', d.senderName, d.senderAddress, d.senderContact),
+              party('CONSIGNEE', d.receiverName, d.receiverAddress, d.receiverContact),
+              pw.Container(
+                width: 62,
+                height: 46,
+                decoration: pw.BoxDecoration(border: cell),
+                padding: const pw.EdgeInsets.all(2),
+                child: pw.Column(
+                  children: [
+                    pw.BarcodeWidget(barcode: pw.Barcode.qrCode(), data: d.trackingNumber, width: 32, height: 32),
+                    pw.Text(d.trackingNumber, maxLines: 1, style: const pw.TextStyle(fontSize: 5.5)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          // Weights and values.
+          pw.Row(
+            children: [
+              box('No. of Piece', '${d.packages}'),
+              box('Actual Weight', n2(d.actualWeight)),
+              box('Chargeable Weight', n2(d.chargeableWeight)),
+              box('L x B x H (cm)', d.length == null ? '' : '${d.length} x ${d.width} x ${d.height}', size: 7.5),
+              box('Volumetric', n2(volumetric)),
+              box('Invoice Value', n2(d.invoiceValue)),
+              box('Insurance Value', n2(d.declaredValue)),
+            ],
+          ),
+          // Mode | charges | instructions and signatures.
+          pw.Row(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              pw.Expanded(
+                flex: 3,
+                child: pw.Container(
+                  height: 64,
+                  decoration: pw.BoxDecoration(border: cell),
+                  child: pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+                    children: [
+                      head('MODE OF PAYMENT'),
+                      pw.Padding(
+                        padding: const pw.EdgeInsets.all(3),
+                        child: pw.Text(
+                          d.paymentMode ?? '',
+                          textAlign: pw.TextAlign.center,
+                          style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold),
+                        ),
+                      ),
+                      if (d.paymentMode == 'TO PAY')
+                        pw.Text(
+                          'To pay amount : ${n2(d.netTotal)}',
+                          textAlign: pw.TextAlign.center,
+                          style: const pw.TextStyle(fontSize: 7),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              pw.Expanded(
+                flex: 4,
+                child: pw.Container(
+                  height: 64,
+                  decoration: pw.BoxDecoration(border: cell),
+                  child: pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+                    children: [
+                      head('CHARGES                                    AMOUNT Rs.'),
+                      for (final (k, v) in [
+                        ('Total Charges', amount(d.totalCharges)),
+                        ('GST', amount(d.gst)),
+                        ('Net Total', credit ? 'Credit Customer' : amount(d.netTotal)),
+                      ])
+                        pw.Container(
+                          padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+                          decoration: const pw.BoxDecoration(border: pw.Border(bottom: pw.BorderSide(width: 0.4))),
+                          child: pw.Row(
+                            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                            children: [
+                              pw.Text(k, style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold)),
+                              pw.Text(v, style: pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold)),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              pw.Expanded(
+                flex: 5,
+                child: pw.Container(
+                  height: 64,
+                  decoration: pw.BoxDecoration(border: cell),
+                  child: pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+                    children: [
+                      head('SPECIAL INSTRUCTIONS'),
+                      pw.Padding(
+                        padding: const pw.EdgeInsets.all(3),
+                        child: pw.Text(d.remarks ?? '', maxLines: 2, style: const pw.TextStyle(fontSize: 7)),
+                      ),
+                      pw.Spacer(),
+                      pw.Padding(
+                        padding: const pw.EdgeInsets.all(3),
+                        child: pw.Text(
+                          "Received above shipment in good condition.\nReceiver's name, sign & stamp:",
+                          style: const pw.TextStyle(fontSize: 6.5),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          // Terms and signatures, filling the rest of the copy.
+          pw.Expanded(
+            child: pw.Container(
+              padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+              decoration: pw.BoxDecoration(border: cell),
+              child: pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  pw.Text(
+                    'AT OWNER\'S RISK. I/We agree to the terms & conditions and declare that the contents of this '
+                    'way bill are true and correct.',
+                    style: const pw.TextStyle(fontSize: 6),
+                  ),
+                  pw.Spacer(),
+                  pw.Row(
+                    mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                    children: [
+                      pw.Text('Consignor signature : ____________', style: const pw.TextStyle(fontSize: 6.5)),
+                      pw.Text(
+                        'Booking Incharge${d.bookedBy == null ? '' : ' : ${d.bookedBy}'}',
+                        style: const pw.TextStyle(fontSize: 6.5),
+                      ),
+                      pw.Text(label, style: pw.TextStyle(fontSize: 7.5, fontWeight: pw.FontWeight.bold)),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  doc.addPage(
+    pw.Page(
+      pageFormat: PdfPageFormat.a4.copyWith(marginLeft: 16, marginRight: 16, marginTop: 16, marginBottom: 16),
+      build: (c) => pw.Column(
+        children: [
+          for (final (i, label) in shipmentCopyLabels.indexed) ...[
+            if (i > 0)
+              pw.Padding(
+                padding: const pw.EdgeInsets.symmetric(vertical: 6),
+                child: pw.Row(
+                  children: [
+                    for (var k = 0; k < 70; k++)
+                      pw.Expanded(
+                        child: pw.Container(
+                          height: 0.6,
+                          margin: const pw.EdgeInsets.symmetric(horizontal: 1.2),
+                          color: PdfColors.grey600,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            pw.Expanded(child: copy(label)),
+          ],
+        ],
+      ),
+    ),
+  );
+  return doc.save();
+}

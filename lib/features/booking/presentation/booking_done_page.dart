@@ -109,6 +109,18 @@ class BookingDonePage extends ConsumerWidget {
                   ),
                 ),
                 _Action(
+                  'Shipment copy',
+                  Icons.description_outlined,
+                  AppColors.primary,
+                  () => openShipmentCopy(context, ref, shipmentId, value.shipment.shipmentNumber),
+                ),
+                _Action(
+                  'Track shipment',
+                  Icons.location_searching,
+                  AppColors.cyan,
+                  () => context.push('/track?awb=${Uri.encodeQueryComponent(value.shipment.trackingNumber)}'),
+                ),
+                _Action(
                   'Book another',
                   Icons.add_box_outlined,
                   AppColors.teal,

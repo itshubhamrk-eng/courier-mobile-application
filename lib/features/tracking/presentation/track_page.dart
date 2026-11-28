@@ -6,6 +6,8 @@ import '../../../core/network/api_exception.dart';
 import '../../../core/widgets/scanner_page.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../documents/document_page.dart';
+import '../../documents/document_service.dart';
 import '../../shipments/data/shipment_repository.dart';
 import '../../shipments/presentation/shipment_detail_page.dart';
 import '../../../core/widgets/ui.dart';
@@ -101,13 +103,59 @@ class _TrackPageState extends ConsumerState<TrackPage> {
               : _error != null
               ? ErrorView(error: _error!, onRetry: _search)
               : _view != null
-              ? RefreshIndicator(
-                  onRefresh: _search,
-                  child: ShipmentViewBody(view: _view!),
+              ? Column(
+                  children: [
+                    _PrintBar(view: _view!),
+                    Expanded(
+                      child: RefreshIndicator(
+                        onRefresh: _search,
+                        child: ShipmentViewBody(view: _view!),
+                      ),
+                    ),
+                  ],
                 )
               : const EmptyView(icon: Icons.qr_code_2, message: 'Type or scan an AWB to see where the shipment is.'),
         ),
       ],
     ),
   );
+}
+
+/// Web Track page's print buttons: Shipment Copy and Print Labels.
+class _PrintBar extends ConsumerWidget {
+  const _PrintBar({required this.view});
+
+  final ShipmentView view;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = view.shipment;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: OutlinedButton.icon(
+              onPressed: () => openShipmentCopy(context, ref, s.id, s.shipmentNumber),
+              icon: const Icon(Icons.description_outlined, size: 18),
+              label: const Text('Shipment copy'),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: OutlinedButton.icon(
+              onPressed: () => openDocument(
+                context,
+                title: 'Labels ${s.trackingNumber}',
+                fileName: 'label-${s.trackingNumber}.pdf',
+                build: () => ref.read(documentServiceProvider).label(s.id),
+              ),
+              icon: const Icon(Icons.print_outlined, size: 18),
+              label: const Text('Print labels'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

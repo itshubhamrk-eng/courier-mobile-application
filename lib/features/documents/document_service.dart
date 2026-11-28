@@ -134,6 +134,87 @@ class DocumentService {
     );
   }
 
+  /// Web "Shipment Copy": customer, POD and office copies of one consignment.
+  Future<Uint8List> shipmentCopy(String shipmentId) async {
+    final api = _ref.read(apiClientProvider);
+    final results = await Future.wait<Object?>([
+      _ref.read(shipmentRepositoryProvider).byId(shipmentId),
+      _branches(),
+      _paymentModes(),
+      _letterhead(),
+      api
+          .get('/api/v1/shipments/$shipmentId/charges', parse: jMap)
+          .then<Map<String, dynamic>?>((v) => v)
+          .catchError((_) => null, test: (e) => e is ApiException),
+    ]);
+    final s = results[0]! as ShipmentDetail;
+    final branches = results[1]! as Map<String, Branch>;
+    final modes = results[2]! as List<Option>;
+    final charges = results[4] as Map<String, dynamic>?;
+
+    final mode = modes.where((m) => m.id == s.paymentModeId).firstOrNull;
+    final code = '${mode?.code ?? ''} ${mode?.name ?? ''}'.toUpperCase();
+    final modeText = code.contains('TBB') || code.contains('CREDIT')
+        ? 'CREDIT'
+        : (mode?.flags['collectAtDelivery'] ?? false) ||
+              code.contains('TO PAY') ||
+              code.contains('TOPAY') ||
+              code.contains('TO_PAY')
+        ? 'TO PAY'
+        : code.contains('PAID')
+        ? 'PAID'
+        : null;
+
+    // Same roll-up as the web copy: net amount plus the extra charges it leaves out.
+    num? total;
+    num? gst;
+    if (charges != null) {
+      final net = jNum(charges['netAmount']) ?? 0;
+      final extra = [
+        'otherCharges',
+        'appointmentDeliveryCharge',
+        'doorDeliveryCharge',
+        'toPayCharge',
+      ].fold<num>(0, (sum, k) => sum + (jNum(charges[k]) ?? 0));
+      total = net + extra;
+      gst = jNum(charges['gstAmount']) ?? 0;
+    }
+    final single = s.items.length == 1 ? s.items.single : null;
+    final actual = s.items.isEmpty ? s.n('chargeableWeight') : s.items.fold<num>(0, (t, i) => t + (i.weight ?? 0));
+
+    return buildShipmentCopy(
+      ShipmentCopyData(
+        letterhead: results[3]! as Letterhead,
+        shipmentNumber: s.shipmentNumber,
+        trackingNumber: s.trackingNumber,
+        packages: s.n('numberOfPackages')?.toInt() ?? 1,
+        bookingDate: s.t('bookingDate'),
+        fromLabel: branches[s.bookingBranchId]?.label ?? s.s('fromCity'),
+        toLabel: branches[s.s('deliveryBranchId')]?.label ?? s.s('toCity'),
+        senderName: s.s('senderName'),
+        senderAddress: s.s('senderAddress'),
+        senderContact: s.s('senderContact'),
+        receiverName: s.s('receiverName'),
+        receiverAddress: s.s('receiverAddress'),
+        receiverContact: s.s('receiverContact'),
+        actualWeight: actual,
+        chargeableWeight: s.n('chargeableWeight'),
+        length: single?.length,
+        width: single?.width,
+        height: single?.height,
+        invoiceValue: s.n('invoiceValue'),
+        declaredValue: s.n('declaredValue'),
+        paymentMode: modeText,
+        totalCharges: total == null ? null : total - (gst ?? 0),
+        gst: gst,
+        netTotal: total,
+        remarks: s.s('remarks'),
+        bookedBy: s.s('createdByName'),
+      ),
+      await _pdfTheme(),
+    );
+  }
+
   /// Loading sheet, or its THC once dispatched ([asThc]).
   Future<Uint8List> sheet(String manifestId, {required bool asThc}) async {
     final repo = _ref.read(loadingSheetRepositoryProvider);
