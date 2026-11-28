@@ -335,6 +335,7 @@ void main() {
       expect(creates, hasLength(1));
       final body = creates.single.data as Map<String, dynamic>;
       expect(body['destinationAreaId'], 'area-1', reason: 'primary area picked by default');
+      expect(body['manualShipmentNumber'], isNull, reason: 'Auto: the server numbers it');
       expect(find.text('AWB123'), findsOneWidget);
       expect(find.textContaining('₹531.50'), findsOneWidget);
       expect(container.read(bookingDraftProvider).senderName, isEmpty, reason: 'draft cleared after booking');
@@ -378,6 +379,43 @@ void main() {
       expect(links.single.data, {'shipmentId': 'shp-1', 'shipmentNo': 'BK-1'});
       expect(find.text('AWB123'), findsOneWidget);
       expect(container.read(bookingDraftProvider).pickupId, isNull, reason: 'cleared with the draft');
+    });
+
+    testWidgets('shipment number entered manually is required once chosen and sent with the booking', (tester) async {
+      final container = await openBooking(tester, timeoutOnCreate: false);
+      expect(find.text('Auto'), findsOneWidget);
+      await tester.tap(find.text('Enter manually'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Next'));
+      await tester.pumpAndSettle();
+      expect(find.text('Enter the shipment number, or choose Auto'), findsOneWidget);
+      expect(find.text('Charges'), findsWidgets, reason: 'step header still lists it');
+
+      await tester.enterText(find.byKey(const ValueKey('manualShipmentNumber')), ' DKT-9001 ');
+      await tester.pumpAndSettle();
+      await goToReview(tester);
+      await tester.dragUntilVisible(
+        find.text('DKT-9001'),
+        find.byType(ListView).hitTestable().first,
+        const Offset(0, 300),
+      );
+      expect(find.text('DKT-9001'), findsOneWidget, reason: 'shown on the summary');
+      expect((previews.last.data as Map)['manualShipmentNumber'], 'DKT-9001', reason: 'preview checks it early');
+
+      await tester.dragUntilVisible(
+        find.text('Confirm booking'),
+        find.byType(ListView).hitTestable().first,
+        const Offset(0, -300),
+      );
+      await tester.pumpAndSettle();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Confirm booking'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Book'));
+      await tester.pumpAndSettle();
+
+      expect((creates.single.data as Map)['manualShipmentNumber'], 'DKT-9001');
+      expect(container.read(bookingDraftProvider).manualShipmentNumber, isEmpty, reason: 'cleared with the draft');
     });
 
     testWidgets('timeout on booking warns about duplicates, keeps the draft, does not retry', (tester) async {
