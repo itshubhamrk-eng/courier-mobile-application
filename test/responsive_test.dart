@@ -33,10 +33,10 @@ void main() {
     expect(find.byType(NavigationRail), findsNothing);
   });
 
-  testWidgets('tablet portrait: side rail, no bottom bar, no overflow on main pages', (t) async {
+  testWidgets('tablet portrait: tabs stay in the bottom bar, no overflow on main pages', (t) async {
     final c = await open(t, const Size(800, 1280));
-    expect(find.byType(NavigationRail), findsOneWidget);
-    expect(find.byType(NavigationBar), findsNothing);
+    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.byType(NavigationRail), findsNothing);
     for (final route in ['/bookings/new', '/track', '/wallet']) {
       unawaited(c.read(routerProvider).push(route));
       await t.pumpAndSettle();
