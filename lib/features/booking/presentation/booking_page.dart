@@ -39,10 +39,6 @@ class _BookingPageState extends ConsumerState<BookingPage> {
 
   /// Second form on the Shipment step (packages); validated with the destination form.
   final _packagesForm = GlobalKey<FormState>();
-
-  /// Shipment No. card on the Shipment step: Auto (server numbers it) or Manual (typed).
-  final _numberForm = GlobalKey<FormState>();
-  late bool _manualNumber = _draft.manualShipmentNumber.isNotEmpty;
   final _controllers = <String, TextEditingController>{};
   int _step = 0;
 
@@ -81,8 +77,7 @@ class _BookingPageState extends ConsumerState<BookingPage> {
   void _next() {
     final valid = _forms[_step].currentState?.validate() ?? true;
     final packagesValid = _step != _stepShipment || (_packagesForm.currentState?.validate() ?? true);
-    final numberValid = _step != _stepShipment || (_numberForm.currentState?.validate() ?? true);
-    if (!valid || !packagesValid || !numberValid) return;
+    if (!valid || !packagesValid) return;
     if (_step == _stepCharges && (_draft.serviceTypeId == null || _draft.paymentModeId == null)) {
       showFailure(context, const ApiException(ApiErrorKind.validation, 'Choose service type and payment mode.'));
       return;
@@ -144,7 +139,6 @@ class _BookingPageState extends ConsumerState<BookingPage> {
                 setState(() {
                   _controllers.clear();
                   _step = 0;
-                  _manualNumber = false;
                 });
               },
               child: const Text('Clear', style: TextStyle(color: Colors.white)),
@@ -246,50 +240,29 @@ class _BookingPageState extends ConsumerState<BookingPage> {
     },
   );
 
-  /// Web "Shipment No. (optional)": blank lets the server number it, or the operator types
-  /// one (e.g. a pre-printed docket). The server refuses a number already in use.
+  /// Web "Shipment No. (optional)": a typed number (e.g. a pre-printed docket) is used as
+  /// it is; left blank, the server generates one. The server refuses a number already in use.
   Widget _shipmentNumberCard() => SectionCard(
     title: 'Shipment No.',
     icon: Icons.confirmation_number_outlined,
     color: AppColors.indigo,
     children: [
-      SegmentedButton<bool>(
-        segments: const [
-          ButtonSegment(value: false, label: Text('Auto'), icon: Icon(Icons.auto_awesome_outlined)),
-          ButtonSegment(value: true, label: Text('Enter manually'), icon: Icon(Icons.keyboard_outlined)),
-        ],
-        selected: {_manualNumber},
-        onSelectionChanged: (v) {
-          setState(() => _manualNumber = v.first);
-          if (!_manualNumber) _controllers['manualShipmentNumber']?.clear();
-        },
-      ),
-      const SizedBox(height: 12),
-      if (_manualNumber)
-        Form(
-          key: _numberForm,
-          child: TextFormField(
-            key: const ValueKey('manualShipmentNumber'),
-            controller: _ctl(
-              'manualShipmentNumber',
-              _draft.manualShipmentNumber,
-              (v) => _update((x) => x.copyWith(manualShipmentNumber: v)),
-            ),
-            decoration: const InputDecoration(
-              labelText: 'Shipment number',
-              hintText: 'e.g. pre-printed docket no.',
-              prefixIcon: Icon(Icons.edit_outlined),
-            ),
-            textCapitalization: TextCapitalization.characters,
-            inputFormatters: [LengthLimitingTextInputFormatter(30)],
-            validator: (v) => (v ?? '').trim().isEmpty ? 'Enter the shipment number, or choose Auto' : null,
-          ),
-        )
-      else
-        const Text(
-          'The shipment number is generated when the booking is created.',
-          style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+      TextField(
+        key: const ValueKey('manualShipmentNumber'),
+        controller: _ctl(
+          'manualShipmentNumber',
+          _draft.manualShipmentNumber,
+          (v) => _update((x) => x.copyWith(manualShipmentNumber: v)),
         ),
+        decoration: const InputDecoration(
+          labelText: 'Shipment No. (optional)',
+          hintText: 'Leave blank to auto-generate',
+          helperText: 'Blank: generated automatically when booked',
+          prefixIcon: Icon(Icons.edit_outlined),
+        ),
+        textCapitalization: TextCapitalization.characters,
+        inputFormatters: [LengthLimitingTextInputFormatter(30)],
+      ),
     ],
   );
 
@@ -1164,7 +1137,7 @@ class _SummaryStepState extends ConsumerState<_SummaryStep> {
           title: 'Destination',
           onEdit: () => widget.onEdit(_stepShipment),
           rows: [
-            ('Shipment No.', d.manualShipmentNumber.trim().isEmpty ? 'Auto' : d.manualShipmentNumber.trim()),
+            ('Shipment No.', d.manualShipmentNumber.trim().isEmpty ? 'Auto-generate' : d.manualShipmentNumber.trim()),
             ('From', d.pickupPincode),
             ('To', [d.deliveryPincode, d.destinationAreaLabel].nonNulls.join(' · ')),
             ('Delivery', d.deliveryType == 'OFFICE' ? 'Office collection' : 'Door delivery'),

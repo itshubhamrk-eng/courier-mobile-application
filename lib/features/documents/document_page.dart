@@ -1,10 +1,12 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:printing/printing.dart';
 
 import '../../core/widgets/state_views.dart';
 import '../../core/widgets/ui.dart';
+import 'document_service.dart';
 
 /// Opens a generated PDF with the system print and share actions.
 Future<void> openDocument(
@@ -56,3 +58,12 @@ class _DocumentPageState extends State<DocumentPage> {
     ),
   );
 }
+
+/// Web "Shipment Copy" (customer, POD and office copies on one A4 page).
+Future<void> openShipmentCopy(BuildContext context, WidgetRef ref, String shipmentId, String shipmentNumber) =>
+    openDocument(
+      context,
+      title: 'Shipment copy $shipmentNumber',
+      fileName: 'shipment-copy-$shipmentNumber.pdf',
+      build: () => ref.read(documentServiceProvider).shipmentCopy(shipmentId),
+    );

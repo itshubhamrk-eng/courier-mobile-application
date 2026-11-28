@@ -44,7 +44,9 @@ class ShipmentDetailPage extends ConsumerWidget {
             PopupMenuButton<String>(
               tooltip: 'Print',
               icon: const Icon(Icons.print_outlined),
-              onSelected: (doc) => doc == 'label'
+              onSelected: (doc) => doc == 'copy'
+                  ? openShipmentCopy(context, ref, shipmentId, v.shipment.shipmentNumber)
+                  : doc == 'label'
                   ? openDocument(
                       context,
                       title: 'Labels ${v.shipment.trackingNumber}',
@@ -58,6 +60,7 @@ class ShipmentDetailPage extends ConsumerWidget {
                       build: () => ref.read(documentServiceProvider).pod(shipmentId),
                     ),
               itemBuilder: (_) => [
+                const PopupMenuItem(value: 'copy', child: Text('Shipment copy')),
                 const PopupMenuItem(value: 'label', child: Text('Shipment labels')),
                 if (v.shipment.status == 'DELIVERED')
                   const PopupMenuItem(value: 'pod', child: Text('Proof of delivery')),

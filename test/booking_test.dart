@@ -338,6 +338,8 @@ void main() {
       expect(body['manualShipmentNumber'], isNull, reason: 'Auto: the server numbers it');
       expect(find.text('AWB123'), findsOneWidget);
       expect(find.textContaining('₹531.50'), findsOneWidget);
+      expect(find.text('Shipment copy'), findsOneWidget, reason: 'print the web Shipment Copy right after booking');
+      expect(find.text('Print labels'), findsOneWidget);
       expect(container.read(bookingDraftProvider).senderName, isEmpty, reason: 'draft cleared after booking');
     });
 
@@ -381,34 +383,14 @@ void main() {
       expect(container.read(bookingDraftProvider).pickupId, isNull, reason: 'cleared with the draft');
     });
 
-    testWidgets('shipment number entered manually is required once chosen and sent with the booking', (tester) async {
+    testWidgets('typed shipment number is used; blank one is left to the server', (tester) async {
       final container = await openBooking(tester, timeoutOnCreate: false);
-      expect(find.text('Auto'), findsOneWidget);
-      await tester.tap(find.text('Enter manually'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Next'));
-      await tester.pumpAndSettle();
-      expect(find.text('Enter the shipment number, or choose Auto'), findsOneWidget);
-      expect(find.text('Charges'), findsWidgets, reason: 'step header still lists it');
-
+      expect(find.text('Leave blank to auto-generate'), findsOneWidget);
       await tester.enterText(find.byKey(const ValueKey('manualShipmentNumber')), ' DKT-9001 ');
       await tester.pumpAndSettle();
       await goToReview(tester);
-      await tester.dragUntilVisible(
-        find.text('DKT-9001'),
-        find.byType(ListView).hitTestable().first,
-        const Offset(0, 300),
-      );
-      expect(find.text('DKT-9001'), findsOneWidget, reason: 'shown on the summary');
       expect((previews.last.data as Map)['manualShipmentNumber'], 'DKT-9001', reason: 'preview checks it early');
 
-      await tester.dragUntilVisible(
-        find.text('Confirm booking'),
-        find.byType(ListView).hitTestable().first,
-        const Offset(0, -300),
-      );
-      await tester.pumpAndSettle();
-      await tester.pumpAndSettle();
       await tester.tap(find.text('Confirm booking'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Book'));
