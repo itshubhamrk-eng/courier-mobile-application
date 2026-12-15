@@ -699,7 +699,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
                           onChanged: (v) => setState(() => _filter = v),
                           onSubmitted: (_) => _add(),
                           decoration: scanDecoration(
-                            'Scan or type shipment no.',
+                            'Shipment no.',
                             onScan: _loading ? null : _scanCamera,
                           ),
                         ),

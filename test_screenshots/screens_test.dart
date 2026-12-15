@@ -15,7 +15,7 @@ import 'package:branch_ops/features/auth/application/auth_controller.dart';
 import 'package:branch_ops/features/booking/application/booking_draft.dart';
 import 'package:branch_ops/router.dart';
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart' show EditableText;
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -82,6 +82,7 @@ Map<String, dynamic> _ship(
   'receiverAddress': 'Shop 4, Main Road, $to',
   'numberOfPackages': pkg,
   'chargeableWeight': kg,
+  'actualWeight': kg,
   'netAmount': net,
   'paymentModeId': pay,
   'currentLocationId': 'b-pune',
@@ -361,6 +362,21 @@ class _Server {
             }),
           );
         }
+        if (q['status'] is List && (q['status'] as List).contains('READY_FOR_MANIFEST')) {
+          return (
+            status: 200,
+            body: ok({
+              'content': [
+                ..._shipments.where((s) => s['status'] == 'BOOKED'),
+                _ship('s1044', 'AL10044', 'BOOKED', 'Sangli', 'Kale Pharma', pkg: 3, kg: 21, net: 560),
+                {
+                  ..._ship('s1045', 'AL10045', 'READY_FOR_MANIFEST', 'Karad', 'Deshmukh Agencies', kg: 6),
+                  'deliveryBranchId': 'b-satara',
+                },
+              ],
+            }),
+          );
+        }
         if (q['unassignedDeliveryBranch'] == true) {
           return (status: 200, body: ok({'content': _shipments.where((s) => s['status'] == 'BOOKED').toList()}));
         }
@@ -520,6 +536,7 @@ class _Server {
           body: ok([
             {'id': 'v1', 'vehicleNumber': 'MH12 RT 4471', 'vehicleType': 'TEMPO'},
             {'id': 'v2', 'vehicleNumber': 'MH12 QW 2290', 'vehicleType': 'TRUCK'},
+            {'id': 'v3', 'vehicleNumber': 'MH14 GH 7820', 'vehicleType': 'OTHER', 'hired': true},
           ]),
         );
       case '/api/v1/users':
@@ -793,12 +810,39 @@ void main() {
     await shot(t, '12_loading_sheets');
   });
 
+  Future<void> fillManifest(WidgetTester t) async {
+    for (final no in ['PUN-26-1041', 'PUN-26-1042', 'PUN-26-1044']) {
+      await t.tap(find.text(no));
+      await t.pumpAndSettle();
+    }
+    await t.ensureVisible(find.byKey(const ValueKey('driver-name')));
+    await t.enterText(find.byKey(const ValueKey('driver-name')), 'Sunil Pawar');
+    await t.enterText(find.byKey(const ValueKey('driver-mobile')), '9881200456');
+    await t.ensureVisible(find.byType(DropdownButtonFormField<String>));
+    await t.pumpAndSettle();
+    await t.tap(find.byType(DropdownButtonFormField<String>));
+    await t.pumpAndSettle();
+    await t.tap(find.text('MH14 GH 7820 · other — Hired').last);
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const ValueKey('hire-charge')), '1800');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await t.pumpAndSettle();
+  }
+
   testWidgets('13 new loading sheet', (t) async {
     final c = await boot(t, _Server());
     await go(t, c, '/loading-sheets/new');
-    await t.tap(find.text('Select all'));
+    await fillManifest(t);
+    await t.drag(find.byType(ListView).first, const Offset(0, 3000)); // back to the top
     await t.pumpAndSettle();
     await shot(t, '13_new_loading_sheet');
+  });
+
+  testWidgets('13b new loading sheet panel', (t) async {
+    final c = await boot(t, _Server(), height: 1500);
+    await go(t, c, '/loading-sheets/new');
+    await fillManifest(t);
+    await shot(t, '13b_new_loading_sheet_panel');
   });
 
   testWidgets('14 loading sheet detail', (t) async {
