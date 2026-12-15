@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:branch_ops/core/network/api_client.dart';
 import 'package:branch_ops/features/drs/data/drs_repository.dart';
 import 'package:branch_ops/features/drs/presentation/drs_widgets.dart';
+import 'package:branch_ops/core/widgets/scanner_page.dart';
+import 'package:branch_ops/features/loading_sheet/presentation/manifest_scan_widgets.dart';
 import 'package:branch_ops/features/masters/data/masters.dart';
 import 'package:branch_ops/router.dart';
 import 'package:dio/dio.dart';
@@ -118,6 +120,48 @@ void main() {
     expect(body['missingTrackingNumbers'], ['AWB2']);
     expect(body['manifestNumber'], 'THC-1');
     expect(find.textContaining('TKT-9'), findsOneWidget);
+  });
+
+  testWidgets('receive: camera stays open for every shipment and closes when all are in', (tester) async {
+    var opened = 0;
+    final feedback = <ScanFeedback>[];
+    final container = await pumpSignedInApp(
+      tester,
+      permissions: _perms,
+      (r) async => switch (r.path) {
+        '/api/v1/manifests/m1' => (
+          status: 200,
+          body: ok({'id': 'm1', 'manifestNumber': 'THC-1', 'status': 'DISPATCHED', 'bookingBranchId': 'b0'}),
+        ),
+        '/api/v1/manifests/m1/shipments' => (
+          status: 200,
+          body: ok([
+            {'id': 's1', 'shipmentNumber': 'B1', 'trackingNumber': 'AWB1', 'status': 'DISPATCHED'},
+            {'id': 's2', 'shipmentNumber': 'B2', 'trackingNumber': 'AWB2', 'status': 'DISPATCHED'},
+          ]),
+        ),
+        _ => (status: 200, body: ok(null)),
+      },
+      overrides: [
+        manifestScannerProvider.overrideWithValue((context, {required title, required onCode}) async {
+          opened++;
+          for (final c in ['AWB1', 'AWB9', 'B1', 'AWB2-001']) {
+            feedback.add(onCode(c));
+          }
+        }),
+      ],
+    );
+    unawaited(container.read(routerProvider).push('/receive/m1'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Scan'));
+    await tester.pumpAndSettle();
+    expect(opened, 1, reason: 'one camera session for all shipments');
+    expect(find.text('2 of 2 received'), findsOneWidget);
+    expect(feedback.map((f) => f.ok), [true, false, true, true]);
+    expect(feedback[0].message, 'B1 received (1 of 2)');
+    expect(feedback[1].message, 'AWB9 is not on manifest THC-1');
+    expect(feedback[2].message, 'B1 already received');
+    expect(feedback[3].finished, isTrue, reason: 'all received, camera closes');
   });
 
   testWidgets('new DRS: partner, select all, generate, refused shipment listed', (tester) async {

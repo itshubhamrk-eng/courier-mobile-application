@@ -9,6 +9,7 @@ import '../../../core/widgets/result_animation.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../loading_sheet/presentation/loading_sheet_detail_page.dart';
+import '../../loading_sheet/presentation/manifest_scan_widgets.dart';
 import '../../masters/data/masters.dart';
 import '../data/drs_repository.dart';
 import '../../../core/scan_code.dart';
@@ -38,20 +39,41 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
     super.dispose();
   }
 
-  void _mark(String raw, SheetWithShipments data) {
-    final awb = raw.trim();
-    _scan.clear();
-    if (awb.isEmpty) return;
+  /// Marks one scanned or typed code as received and says what happened.
+  ScanFeedback _receive(String raw, SheetWithShipments data) {
+    final code = raw.trim();
     final s = data.shipments
-        .where((x) => matchesScan(trackingNumber: x.trackingNumber, shipmentNumber: x.shipmentNumber, raw: awb))
+        .where((x) => matchesScan(trackingNumber: x.trackingNumber, shipmentNumber: x.shipmentNumber, raw: code))
         .firstOrNull;
-    if (s == null) {
-      showFailure(context, ApiException(ApiErrorKind.validation, '$awb is not on manifest ${data.sheet.number}.'));
-      return;
-    }
+    if (s == null) return ScanFeedback('$code is not on manifest ${data.sheet.number}');
+    if (_received.contains(s.trackingNumber)) return ScanFeedback('${s.displayNo} already received', ok: true);
     setState(() => _received.add(s.trackingNumber));
-    showSuccess(context, '${s.displayNo} received.');
+    final all = _received.length == data.shipments.length;
+    return ScanFeedback(
+      '${s.displayNo} received (${_received.length} of ${data.shipments.length})',
+      ok: true,
+      finished: all,
+    );
   }
+
+  void _mark(String raw, SheetWithShipments data) {
+    _scan.clear();
+    if (raw.trim().isEmpty) return;
+    final f = _receive(raw, data);
+    if (f.ok) {
+      showSuccess(context, f.message);
+    } else {
+      showFailure(context, ApiException(ApiErrorKind.validation, '${f.message}.'));
+    }
+  }
+
+  /// The camera stays open so a whole manifest can be scanned in one go; it closes when
+  /// every shipment is in.
+  Future<void> _scanCamera(SheetWithShipments data) => ref.read(manifestScannerProvider)(
+    context,
+    title: 'Scan received shipments',
+    onCode: (code) => _receive(code, data),
+  );
 
   Future<void> _confirm(SheetWithShipments data) async {
     if (_received.isEmpty || _submitting) return;
@@ -144,10 +166,7 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
                       onSubmitted: (v) => _mark(v, value),
                       decoration: scanDecoration(
                         'Scan or type shipment no. received',
-                        onScan: () async {
-                          final v = await ScannerPage.scan(context);
-                          if (v != null && mounted) _mark(v, value);
-                        },
+                        onScan: () => _scanCamera(value),
                       ),
                     ),
                     const SizedBox(height: 8),
