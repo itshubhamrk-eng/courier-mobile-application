@@ -9,7 +9,6 @@ import '../../../core/widgets/result_animation.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../loading_sheet/presentation/loading_sheet_detail_page.dart';
-import '../../loading_sheet/presentation/manifest_scan_widgets.dart';
 import '../../masters/data/masters.dart';
 import '../data/drs_repository.dart';
 import '../../../core/scan_code.dart';
@@ -30,6 +29,7 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
   final _scan = TextEditingController();
   final _remarks = TextEditingController();
   bool _submitting = false;
+  bool _cameraOn = false;
   BulkResult? _result;
 
   @override
@@ -67,13 +67,18 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
     }
   }
 
-  /// The camera stays open so a whole manifest can be scanned in one go; it closes when
-  /// every shipment is in.
-  Future<void> _scanCamera(SheetWithShipments data) => ref.read(manifestScannerProvider)(
-    context,
-    title: 'Scan received shipments',
-    onCode: (code) => _receive(code, data),
-  );
+  /// From the camera in the top third of the page; it closes once every shipment is in.
+  ScanFeedback _cameraScan(String code, SheetWithShipments data) {
+    final f = _receive(code, data);
+    if (f.finished) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        setState(() => _cameraOn = false);
+        showSuccess(context, 'All ${data.shipments.length} scanned. Camera closed.');
+      });
+    }
+    return f;
+  }
 
   Future<void> _confirm(SheetWithShipments data) async {
     if (_received.isEmpty || _submitting) return;
@@ -121,54 +126,68 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
           AsyncData() when _result != null => _ResultView(result: _result!),
           AsyncData(:final value) => Column(
             children: [
+              if (_cameraOn)
+                SizedBox(
+                  height: MediaQuery.sizeOf(context).height / 3,
+                  child: ref.watch(inlineScannerProvider)(
+                    onCode: (code) => _cameraScan(code, value),
+                    onClose: () => setState(() => _cameraOn = false),
+                  ),
+                ),
               Expanded(
                 child: ListView(
                   padding: const EdgeInsets.all(16),
                   children: [
-                    HeroCard(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          const Text(
-                            'INCOMING FROM',
-                            style: TextStyle(color: Colors.white70, fontSize: 12, letterSpacing: 1),
-                          ),
-                          Text(
-                            branches[value.sheet.bookingBranchId]?.label ?? '–',
-                            style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800),
-                          ),
-                          const SizedBox(height: 14),
-                          Row(
-                            children: [
-                              Text(
-                                '${_received.length} / ${value.shipments.length}',
-                                style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800),
-                              ),
-                              const SizedBox(width: 8),
-                              const Text('received', style: TextStyle(color: Colors.white70)),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(6),
-                            child: LinearProgressIndicator(
-                              value: value.shipments.isEmpty ? 0 : _received.length / value.shipments.length,
-                              minHeight: 8,
-                              backgroundColor: Colors.white24,
-                              color: Colors.white,
+                    if (!_cameraOn) ...[
+                      HeroCard(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            const Text(
+                              'INCOMING FROM',
+                              style: TextStyle(color: Colors.white70, fontSize: 12, letterSpacing: 1),
                             ),
-                          ),
-                        ],
+                            Text(
+                              branches[value.sheet.bookingBranchId]?.label ?? '–',
+                              style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800),
+                            ),
+                            const SizedBox(height: 14),
+                            Row(
+                              children: [
+                                Text(
+                                  '${_received.length} / ${value.shipments.length}',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                const Text('received', style: TextStyle(color: Colors.white70)),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(6),
+                              child: LinearProgressIndicator(
+                                value: value.shipments.isEmpty ? 0 : _received.length / value.shipments.length,
+                                minHeight: 8,
+                                backgroundColor: Colors.white24,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                    TextField(
-                      controller: _scan,
-                      onSubmitted: (v) => _mark(v, value),
-                      decoration: scanDecoration(
-                        'Scan or type shipment no. received',
-                        onScan: () => _scanCamera(value),
+                      TextField(
+                        controller: _scan,
+                        onSubmitted: (v) => _mark(v, value),
+                        decoration: scanDecoration(
+                          'Scan or type shipment no. received',
+                          onScan: () => setState(() => _cameraOn = true),
+                        ),
                       ),
-                    ),
+                    ],
                     const SizedBox(height: 8),
                     Row(
                       children: [

@@ -4,7 +4,6 @@ import 'package:branch_ops/core/network/api_client.dart';
 import 'package:branch_ops/features/drs/data/drs_repository.dart';
 import 'package:branch_ops/features/drs/presentation/drs_widgets.dart';
 import 'package:branch_ops/core/widgets/scanner_page.dart';
-import 'package:branch_ops/features/loading_sheet/presentation/manifest_scan_widgets.dart';
 import 'package:branch_ops/features/masters/data/masters.dart';
 import 'package:branch_ops/router.dart';
 import 'package:dio/dio.dart';
@@ -122,8 +121,9 @@ void main() {
     expect(find.textContaining('TKT-9'), findsOneWidget);
   });
 
-  testWidgets('receive: camera stays open for every shipment and closes when all are in', (tester) async {
-    var opened = 0;
+  testWidgets('receive: camera in top third, list below updates live, closes when all are in', (tester) async {
+    ScanFeedback Function(String)? feed;
+    VoidCallback? close;
     final feedback = <ScanFeedback>[];
     final container = await pumpSignedInApp(
       tester,
@@ -138,30 +138,57 @@ void main() {
           body: ok([
             {'id': 's1', 'shipmentNumber': 'B1', 'trackingNumber': 'AWB1', 'status': 'DISPATCHED'},
             {'id': 's2', 'shipmentNumber': 'B2', 'trackingNumber': 'AWB2', 'status': 'DISPATCHED'},
+            {'id': 's3', 'shipmentNumber': 'B3', 'trackingNumber': 'AWB3', 'status': 'DISPATCHED'},
           ]),
         ),
         _ => (status: 200, body: ok(null)),
       },
       overrides: [
-        manifestScannerProvider.overrideWithValue((context, {required title, required onCode}) async {
-          opened++;
-          for (final c in ['AWB1', 'AWB9', 'B1', 'AWB2-001']) {
-            feedback.add(onCode(c));
-          }
+        inlineScannerProvider.overrideWithValue(({required onCode, required onClose}) {
+          feed = onCode;
+          close = onClose;
+          return const SizedBox.expand(key: Key('fake-camera'));
         }),
       ],
     );
     unawaited(container.read(routerProvider).push('/receive/m1'));
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('fake-camera')), findsNothing);
+
     await tester.tap(find.byTooltip('Scan'));
     await tester.pumpAndSettle();
-    expect(opened, 1, reason: 'one camera session for all shipments');
-    expect(find.text('2 of 2 received'), findsOneWidget);
-    expect(feedback.map((f) => f.ok), [true, false, true, true]);
-    expect(feedback[0].message, 'B1 received (1 of 2)');
+    final camera = find.byKey(const Key('fake-camera'));
+    expect(camera, findsOneWidget);
+    final screen = tester.getSize(find.byType(Scaffold).last).height;
+    final h = tester.getSize(camera).height;
+    expect(h, greaterThan(screen * 0.25));
+    expect(h, lessThan(screen * 0.4));
+    expect(find.text('B1'), findsOneWidget, reason: 'list stays visible under the camera');
+
+    for (final c in ['AWB1', 'AWB9', 'B1']) {
+      feedback.add(feed!(c));
+    }
+    await tester.pump();
+    expect(find.text('1 of 3 received'), findsOneWidget);
+    expect(feedback.map((f) => f.ok), [true, false, true]);
+    expect(feedback[0].message, 'B1 received (1 of 3)');
     expect(feedback[1].message, 'AWB9 is not on manifest THC-1');
     expect(feedback[2].message, 'B1 already received');
-    expect(feedback[3].finished, isTrue, reason: 'all received, camera closes');
+    expect(camera, findsOneWidget, reason: 'camera stays open between scans');
+
+    close!();
+    await tester.pumpAndSettle();
+    expect(camera, findsNothing);
+
+    await tester.tap(find.byTooltip('Scan'));
+    await tester.pumpAndSettle();
+    feedback
+      ..add(feed!('AWB2-001'))
+      ..add(feed!('AWB3'));
+    await tester.pumpAndSettle();
+    expect(feedback.last.finished, isTrue);
+    expect(find.text('3 of 3 received'), findsOneWidget);
+    expect(camera, findsNothing, reason: 'all received, camera closes');
   });
 
   testWidgets('new DRS: partner, select all, generate, refused shipment listed', (tester) async {

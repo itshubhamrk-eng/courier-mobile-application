@@ -13,7 +13,7 @@ import 'package:branch_ops/core/network/auth_interceptor.dart';
 import 'package:branch_ops/core/storage/secure_store.dart';
 import 'package:branch_ops/features/auth/application/auth_controller.dart';
 import 'package:branch_ops/features/booking/application/booking_draft.dart';
-import 'package:branch_ops/features/loading_sheet/presentation/manifest_scan_widgets.dart';
+import 'package:branch_ops/core/widgets/scanner_page.dart';
 import 'package:branch_ops/router.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -752,14 +752,16 @@ void main() {
 
   testWidgets('05b booking two packages', (t) async {
     final c = await boot(t, _Server(), height: 2300);
-    c.read(bookingDraftProvider.notifier).update(
-      (_) => draft.copyWith(
-        items: [
-          draft.items.first,
-          const ItemDraft(name: 'Syrup boxes', quantity: 3, weight: 9, declaredValue: 4200),
-        ],
-      ),
-    );
+    c
+        .read(bookingDraftProvider.notifier)
+        .update(
+          (_) => draft.copyWith(
+            items: [
+              draft.items.first,
+              const ItemDraft(name: 'Syrup boxes', quantity: 3, weight: 9, declaredValue: 4200),
+            ],
+          ),
+        );
     await go(t, c, '/bookings/new');
     await shot(t, '05b_booking_two_packages');
   });
@@ -889,23 +891,24 @@ void main() {
     await shot(t, '17_receive_thc');
   });
 
-  testWidgets('17b receive THC continuous camera', (t) async {
-    final said = <String>[];
+  testWidgets('17b receive THC camera in top third', (t) async {
+    ScanFeedback Function(String)? feed;
     final c = await boot(
       t,
       _Server(),
       extra: [
-        manifestScannerProvider.overrideWithValue((context, {required title, required onCode}) async {
-          for (final code in ['AL10041-001', 'AL10042', 'AL10042', 'AL10099']) {
-            said.add(onCode(code).message);
-          }
+        inlineScannerProvider.overrideWithValue(({required onCode, required onClose}) {
+          feed = onCode;
+          return const ColoredBox(color: Color(0xFF2C2C2A), child: SizedBox.expand());
         }),
       ],
     );
     await go(t, c, '/receive/m-in');
     await t.tap(find.byTooltip('Scan'));
     await t.pumpAndSettle();
-    File('test_screenshots/screens/17b_camera_messages.txt').writeAsStringSync(said.join('\n'));
+    feed!('AL10041-001');
+    feed!('AL10042');
+    await t.pumpAndSettle();
     await shot(t, '17b_receive_thc_camera');
   });
 
