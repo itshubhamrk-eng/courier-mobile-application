@@ -12,7 +12,7 @@ import '../../documents/document_page.dart';
 import '../../documents/document_service.dart';
 import '../../../core/widgets/ui.dart';
 
-/// After booking: the server's AWB and its final charges.
+/// After booking: the server's shipment number and its final charges.
 class BookingDonePage extends ConsumerWidget {
   const BookingDonePage({super.key, required this.shipmentId});
 
@@ -45,12 +45,12 @@ class BookingDonePage extends ConsumerWidget {
                       style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Colors.white),
                     ),
                     const SizedBox(height: 16),
-                    const Text('AWB NUMBER', style: TextStyle(color: Colors.white70, fontSize: 12, letterSpacing: 1)),
+                    const Text('SHIPMENT NO.', style: TextStyle(color: Colors.white70, fontSize: 12, letterSpacing: 1)),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         SelectableText(
-                          value.shipment.trackingNumber,
+                          value.shipment.displayNo,
                           style: const TextStyle(
                             fontSize: 28,
                             fontWeight: FontWeight.w800,
@@ -59,16 +59,15 @@ class BookingDonePage extends ConsumerWidget {
                           ),
                         ),
                         IconButton(
-                          tooltip: 'Copy AWB',
+                          tooltip: 'Copy shipment no.',
                           icon: const Icon(Icons.copy, color: Colors.white),
                           onPressed: () async {
-                            await Clipboard.setData(ClipboardData(text: value.shipment.trackingNumber));
-                            if (context.mounted) showSuccess(context, 'AWB copied');
+                            await Clipboard.setData(ClipboardData(text: value.shipment.displayNo));
+                            if (context.mounted) showSuccess(context, 'Shipment no. copied');
                           },
                         ),
                       ],
                     ),
-                    Text('Shipment ${value.shipment.shipmentNumber}', style: const TextStyle(color: Colors.white70)),
                     if (value.charges?.netAmount != null) ...[
                       const SizedBox(height: 14),
                       Container(
@@ -104,8 +103,8 @@ class BookingDonePage extends ConsumerWidget {
                     AppColors.purple,
                     () => openDocument(
                       context,
-                      title: 'Labels ${value.shipment.trackingNumber}',
-                      fileName: 'label-${value.shipment.trackingNumber}.pdf',
+                      title: 'Labels ${value.shipment.displayNo}',
+                      fileName: 'label-${value.shipment.displayNo}.pdf',
                       build: () => ref.read(documentServiceProvider).label(shipmentId),
                     ),
                   ),
@@ -113,13 +112,13 @@ class BookingDonePage extends ConsumerWidget {
                     'Shipment copy',
                     Icons.description_outlined,
                     AppColors.primary,
-                    () => openShipmentCopy(context, ref, shipmentId, value.shipment.shipmentNumber),
+                    () => openShipmentCopy(context, ref, shipmentId, value.shipment.displayNo),
                   ),
                   _Action(
                     'Track shipment',
                     Icons.location_searching,
                     AppColors.cyan,
-                    () => context.push('/track?awb=${Uri.encodeQueryComponent(value.shipment.trackingNumber)}'),
+                    () => context.push('/track?awb=${Uri.encodeQueryComponent(value.shipment.displayNo)}'),
                   ),
                   _Action(
                     'Book another',

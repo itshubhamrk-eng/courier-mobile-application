@@ -100,7 +100,7 @@ void main() {
     unawaited(container.read(routerProvider).push('/receive/m1'));
     await tester.pumpAndSettle();
 
-    await tester.enterText(find.widgetWithText(TextField, 'Scan or type AWB received'), 'AWB1');
+    await tester.enterText(find.widgetWithText(TextField, 'Scan or type shipment no. received'), 'AWB1');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
     expect(find.text('1 of 2 received'), findsOneWidget);

@@ -62,7 +62,7 @@ class _TrackPageState extends ConsumerState<TrackPage> {
         setState(() {
           _view = null;
           _error = e is ApiException && e.kind == ApiErrorKind.notFound
-              ? ApiException(ApiErrorKind.notFound, 'No shipment found for AWB $awb.')
+              ? ApiException(ApiErrorKind.notFound, 'No shipment found for $awb.')
               : e;
         });
       }
@@ -92,7 +92,7 @@ class _TrackPageState extends ConsumerState<TrackPage> {
               textCapitalization: TextCapitalization.characters,
               onSubmitted: (_) => _search(),
               decoration: InputDecoration(
-                hintText: 'AWB or shipment number',
+                hintText: 'Shipment number',
                 prefixIcon: const Icon(Icons.search),
                 suffixIcon: IconButton(tooltip: 'Scan', icon: const Icon(Icons.qr_code_scanner), onPressed: _scan),
               ),
@@ -115,7 +115,10 @@ class _TrackPageState extends ConsumerState<TrackPage> {
                       ),
                     ],
                   )
-                : const EmptyView(icon: Icons.qr_code_2, message: 'Type or scan an AWB to see where the shipment is.'),
+                : const EmptyView(
+                    icon: Icons.qr_code_2,
+                    message: 'Type or scan a shipment number to see where the shipment is.',
+                  ),
           ),
         ],
       ),
@@ -138,7 +141,7 @@ class _PrintBar extends ConsumerWidget {
         children: [
           Expanded(
             child: OutlinedButton.icon(
-              onPressed: () => openShipmentCopy(context, ref, s.id, s.shipmentNumber),
+              onPressed: () => openShipmentCopy(context, ref, s.id, s.displayNo),
               icon: const Icon(Icons.description_outlined, size: 18),
               label: const Text('Shipment copy'),
             ),
@@ -148,8 +151,8 @@ class _PrintBar extends ConsumerWidget {
             child: OutlinedButton.icon(
               onPressed: () => openDocument(
                 context,
-                title: 'Labels ${s.trackingNumber}',
-                fileName: 'label-${s.trackingNumber}.pdf',
+                title: 'Labels ${s.displayNo}',
+                fileName: 'label-${s.displayNo}.pdf',
                 build: () => ref.read(documentServiceProvider).label(s.id),
               ),
               icon: const Icon(Icons.print_outlined, size: 18),

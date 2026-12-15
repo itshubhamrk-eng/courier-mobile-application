@@ -23,7 +23,7 @@ Future<DeliveryAttempt?> recordFailedDelivery(
   BuildContext context,
   WidgetRef ref, {
   required String shipmentId,
-  required String trackingNumber,
+  required String displayNo,
 }) async {
   final input = await showDialog<({FailureReason reason, String remarks})>(
     context: context,
@@ -34,7 +34,7 @@ Future<DeliveryAttempt?> recordFailedDelivery(
     context,
     title: 'Record failed delivery?',
     message:
-        '$trackingNumber: ${input.reason.label}.\n'
+        '$displayNo: ${input.reason.label}.\n'
         'The server counts this attempt. After the last allowed attempt the shipment is returned to origin.',
     confirmLabel: 'Record',
   );
@@ -47,7 +47,7 @@ Future<DeliveryAttempt?> recordFailedDelivery(
       .catchError((_) => const <DeliveryAttempt>[]);
   try {
     final attempt = await repo.deliveryFailed(shipmentId: shipmentId, reason: input.reason, remarks: input.remarks);
-    if (context.mounted) await _showResult(context, trackingNumber, attempt);
+    if (context.mounted) await _showResult(context, displayNo, attempt);
     return attempt;
   } on ApiException catch (e) {
     if (!context.mounted) return null;
@@ -59,7 +59,7 @@ Future<DeliveryAttempt?> recordFailedDelivery(
           .catchError((_) => const <DeliveryAttempt>[]);
       if (!context.mounted) return null;
       if (now.length > existing.length) {
-        await _showResult(context, trackingNumber, now.last);
+        await _showResult(context, displayNo, now.last);
         return now.last;
       }
       await showDialog<void>(
@@ -81,7 +81,7 @@ Future<DeliveryAttempt?> recordFailedDelivery(
   }
 }
 
-Future<void> _showResult(BuildContext context, String trackingNumber, DeliveryAttempt a) => showDialog<void>(
+Future<void> _showResult(BuildContext context, String displayNo, DeliveryAttempt a) => showDialog<void>(
   context: context,
   builder: (context) => AlertDialog(
     icon: Icon(
@@ -92,8 +92,8 @@ Future<void> _showResult(BuildContext context, String trackingNumber, DeliveryAt
     title: Text(a.returnedToOrigin ? 'Returned to origin' : 'Attempt ${a.attemptNo} of ${a.maxAttempts} recorded'),
     content: Text(
       a.returnedToOrigin
-          ? '$trackingNumber was returned to origin after ${a.attemptNo} failed attempts.'
-          : '$trackingNumber is back at the branch for the next DRS (${a.reasonLabel}).',
+          ? '$displayNo was returned to origin after ${a.attemptNo} failed attempts.'
+          : '$displayNo is back at the branch for the next DRS (${a.reasonLabel}).',
     ),
     actions: [FilledButton(onPressed: () => Navigator.pop(context), child: const Text('OK'))],
   ),

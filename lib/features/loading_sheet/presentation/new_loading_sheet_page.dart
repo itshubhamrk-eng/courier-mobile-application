@@ -144,7 +144,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
     }
   }
 
-  /// Scanned or typed AWB: select it if eligible, otherwise say why not.
+  /// Scanned or typed shipment no.: select it if eligible, otherwise say why not.
   Future<void> _addByAwb(String raw) async {
     final awb = raw.trim();
     if (awb.isEmpty) return;
@@ -154,10 +154,10 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
         .firstOrNull;
     if (local != null) {
       if (_selected.contains(local.id)) {
-        showSuccess(context, '$awb is already selected.');
+        showSuccess(context, '${local.displayNo} is already selected.');
       } else {
         setState(() => _selected.add(local.id));
-        showSuccess(context, '$awb added.');
+        showSuccess(context, '${local.displayNo} added.');
       }
       return;
     }
@@ -216,7 +216,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
         final s = byAwb[t.trackingNumber];
         if (s == null) continue;
         if (!access.raiseException) {
-          withoutOutScan.add(s.trackingNumber);
+          withoutOutScan.add(s.displayNo);
           continue;
         }
         final note = await showDialog<String>(
@@ -257,7 +257,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
       // The backend out-scans all or nothing: if it did not record the out scan, a short note
       // must not be raised for a shipment that was never out scanned.
       final notRecorded = outIds.isNotEmpty && (sheet.outScannedCount ?? -1) < outIds.length;
-      final awbOf = {for (final s in picked) s.id: s.trackingNumber};
+      final awbOf = {for (final s in picked) s.id: s.displayNo};
       final failed = <String>[]; // shipment ids with a definite failure
       final unconfirmed = <String>[]; // shipment ids whose outcome is unknown
       if (!notRecorded) {
@@ -277,7 +277,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
         if (notRecorded && shorts.isNotEmpty)
           'Short shipments (${shorts.keys.map((k) => awbOf[k]).join(', ')}) must be out scanned in Quick Scan, '
               'where the short note is recorded.',
-        for (final awb in withoutOutScan) 'Not all pieces scanned: $awb goes on the manifest without out scan.',
+        for (final no in withoutOutScan) 'Not all pieces scanned: $no goes on the manifest without out scan.',
       ];
       if (notes.isNotEmpty) {
         await showDialog<void>(
@@ -468,7 +468,10 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
                       controller: _scan,
                       textInputAction: TextInputAction.done,
                       onSubmitted: _addByAwb,
-                      decoration: scanDecoration('Scan or type AWB to add', onScan: _loading ? null : _scanAwb),
+                      decoration: scanDecoration(
+                        'Scan or type shipment no. to add',
+                        onScan: _loading ? null : _scanAwb,
+                      ),
                     ),
                     if (ref.watch(quickScanAccessProvider).outScan)
                       SwitchListTile(
@@ -530,7 +533,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
                       PickTile(
                         selected: _selected.contains(s.id),
                         onChanged: (v) => setState(() => v ? _selected.add(s.id) : _deselect(s.id)),
-                        title: s.trackingNumber,
+                        title: s.displayNo,
                         badge: StatusBadge(s.status),
                         lines: [
                           RouteStrip(from: s.fromCity ?? '–', to: s.toCity ?? '–'),

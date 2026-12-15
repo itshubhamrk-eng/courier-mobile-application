@@ -4,6 +4,8 @@ import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
+import '../../core/format.dart';
+
 /// PDF layouts for the branch documents. Pure functions of server data:
 /// nothing here calculates freight, totals owed or statuses beyond adding up
 /// the rows it is given. Layout follows the web app's print views.
@@ -177,7 +179,7 @@ String packageId(String awb, int n) => '$awb-${n.toString().padLeft(3, '0')}';
 
 /// One 4×6 inch label per package.
 Future<Uint8List> buildLabels(LabelData d, pw.ThemeData theme) {
-  final doc = pw.Document(theme: theme, title: 'Label ${d.trackingNumber}');
+  final doc = pw.Document(theme: theme, title: 'Label ${shipmentNo(d.shipmentNumber, d.trackingNumber)}');
   final count = d.packages < 1 ? 1 : d.packages;
   for (var n = 1; n <= count; n++) {
     final pkg = packageId(d.trackingNumber, n);
@@ -222,9 +224,11 @@ Future<Uint8List> buildLabels(LabelData d, pw.ThemeData theme) {
                       child: pw.Column(
                         crossAxisAlignment: pw.CrossAxisAlignment.start,
                         children: [
-                          pw.Text('AWB', style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey700)),
-                          pw.Text(d.trackingNumber, style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold)),
-                          pw.Text('Shipment ${d.shipmentNumber}', style: const pw.TextStyle(fontSize: 8)),
+                          pw.Text('SHIPMENT NO.', style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey700)),
+                          pw.Text(
+                            shipmentNo(d.shipmentNumber, d.trackingNumber),
+                            style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold),
+                          ),
                           pw.SizedBox(height: 6),
                           pw.Text(
                             'Package $n of $count',
@@ -340,19 +344,7 @@ Future<Uint8List> buildSheet({
   final totalPkg = rows.fold<int>(0, (s, r) => s + (r.packages ?? 0));
   final totalKg = rows.fold<num>(0, (s, r) => s + (r.weight ?? 0));
   final totalToPay = rows.fold<num>(0, (s, r) => s + (r.toPayAmount ?? 0));
-  const headers = [
-    'SR',
-    'SHIPMENT NO',
-    'AWB',
-    'CONSIGNOR',
-    'CONSIGNEE',
-    'FROM',
-    'TO',
-    'BOOKED',
-    'QTY',
-    'WEIGHT',
-    'TO PAY',
-  ];
+  const headers = ['SR', 'SHIPMENT NO.', 'CONSIGNOR', 'CONSIGNEE', 'FROM', 'TO', 'BOOKED', 'QTY', 'WEIGHT', 'TO PAY'];
 
   doc.addPage(
     pw.MultiPage(
@@ -377,8 +369,7 @@ Future<Uint8List> buildSheet({
             for (var i = 0; i < rows.length; i++)
               [
                 '${i + 1}',
-                rows[i].shipmentNumber,
-                rows[i].trackingNumber,
+                shipmentNo(rows[i].shipmentNumber, rows[i].trackingNumber),
                 rows[i].consignor ?? '',
                 rows[i].consignee ?? '',
                 rows[i].fromCity ?? '',
@@ -461,8 +452,7 @@ Future<Uint8List> buildDrs({
         pw.TableHelper.fromTextArray(
           headers: const [
             'SR',
-            'SHIPMENT NO',
-            'AWB',
+            'SHIPMENT NO.',
             'RECEIVER',
             'CONTACT',
             'ADDRESS',
@@ -475,8 +465,7 @@ Future<Uint8List> buildDrs({
             for (var i = 0; i < rows.length; i++)
               [
                 '${i + 1}',
-                rows[i].shipmentNumber,
-                rows[i].trackingNumber,
+                shipmentNo(rows[i].shipmentNumber, rows[i].trackingNumber),
                 rows[i].receiver ?? '',
                 rows[i].contact ?? '',
                 rows[i].address ?? '',
@@ -522,16 +511,16 @@ Future<Uint8List> buildPod({
   Uint8List? photo,
   Uint8List? signature,
 }) {
-  final doc = pw.Document(theme: theme, title: 'POD $trackingNumber');
+  final doc = pw.Document(theme: theme, title: 'POD ${shipmentNo(shipmentNumber, trackingNumber)}');
   doc.addPage(
     pw.Page(
       pageFormat: PdfPageFormat.a4.copyWith(marginLeft: 28, marginRight: 28, marginTop: 28, marginBottom: 28),
       build: (c) => pw.Column(
         crossAxisAlignment: pw.CrossAxisAlignment.stretch,
         children: [
-          _letterhead(letterhead, 'PROOF OF DELIVERY', trackingNumber),
+          _letterhead(letterhead, 'PROOF OF DELIVERY', shipmentNo(shipmentNumber, trackingNumber)),
           _meta([
-            ('Shipment', shipmentNumber),
+            ('Shipment no.', shipmentNo(shipmentNumber, trackingNumber)),
             ('Status', status.replaceAll('_', ' ')),
             ('Delivered', _dt(deliveredAt)),
             ('Received by', receiverName ?? '—'),
@@ -744,7 +733,7 @@ const shipmentCopyLabels = ['CUSTOMER COPY', 'POD COPY', 'OFFICE COPY'];
 /// office) stacked on one A4 page, cut along the dashed lines. A PAID shipment's POD
 /// copy (handed to the receiver) carries no amounts.
 Future<Uint8List> buildShipmentCopy(ShipmentCopyData d, pw.ThemeData theme) {
-  final doc = pw.Document(theme: theme, title: 'Shipment Copy ${d.shipmentNumber}');
+  final doc = pw.Document(theme: theme, title: 'Shipment Copy ${shipmentNo(d.shipmentNumber, d.trackingNumber)}');
   const line = 0.7;
   final cell = pw.Border.all(width: line);
   String n2(num? v) => v == null ? '' : v.toStringAsFixed(2);
@@ -847,7 +836,7 @@ Future<Uint8List> buildShipmentCopy(ShipmentCopyData d, pw.ThemeData theme) {
                   children: [
                     pw.Row(
                       children: [
-                        box('CONSIGNMENT', d.shipmentNumber, size: 10),
+                        box('CONSIGNMENT', shipmentNo(d.shipmentNumber, d.trackingNumber), size: 10),
                         box('DATE', _d(d.bookingDate), size: 10),
                       ],
                     ),
@@ -862,7 +851,7 @@ Future<Uint8List> buildShipmentCopy(ShipmentCopyData d, pw.ThemeData theme) {
               ),
             ],
           ),
-          // Consignor | consignee | QR of the AWB.
+          // Consignor | consignee | QR of the tracking number.
           pw.Row(
             children: [
               party('CONSIGNOR', d.senderName, d.senderAddress, d.senderContact),
@@ -875,7 +864,11 @@ Future<Uint8List> buildShipmentCopy(ShipmentCopyData d, pw.ThemeData theme) {
                 child: pw.Column(
                   children: [
                     pw.BarcodeWidget(barcode: pw.Barcode.qrCode(), data: d.trackingNumber, width: 32, height: 32),
-                    pw.Text(d.trackingNumber, maxLines: 1, style: const pw.TextStyle(fontSize: 5.5)),
+                    pw.Text(
+                      shipmentNo(d.shipmentNumber, d.trackingNumber),
+                      maxLines: 1,
+                      style: const pw.TextStyle(fontSize: 5.5),
+                    ),
                   ],
                 ),
               ),

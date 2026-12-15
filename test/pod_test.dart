@@ -238,7 +238,7 @@ void main() {
 
   testWidgets('search by AWB from the POD screen', (tester) async {
     await _open(tester, _Server(), route: '/pod');
-    await tester.enterText(find.widgetWithText(TextField, 'AWB of the delivered shipment'), 'AWB1');
+    await tester.enterText(find.widgetWithText(TextField, 'Shipment no. of the delivered shipment'), 'AWB1');
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pumpAndSettle();
     expect(find.text('Take photo'), findsOneWidget);

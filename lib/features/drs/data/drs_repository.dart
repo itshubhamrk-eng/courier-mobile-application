@@ -106,6 +106,9 @@ class DrsRow {
   final DateTime? deliveredAt;
   final String? toCity;
 
+  /// Shipment number shown to users (tracking number if there is none).
+  String get displayNo => shipmentNo(shipmentNumber, trackingNumber);
+
   factory DrsRow.fromJson(Map<String, dynamic> j) => DrsRow(
     shipmentId: j['shipmentId'] as String,
     trackingNumber: j['trackingNumber'] as String? ?? '',

@@ -38,25 +38,25 @@ class ShipmentDetailPage extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(
         flexibleSpace: const AppBarGradient(),
-        title: Text(view.value?.shipment.trackingNumber ?? 'Shipment'),
+        title: Text(view.value?.shipment.displayNo ?? 'Shipment'),
         actions: [
           if (view.value case final v?)
             PopupMenuButton<String>(
               tooltip: 'Print',
               icon: const Icon(Icons.print_outlined),
               onSelected: (doc) => doc == 'copy'
-                  ? openShipmentCopy(context, ref, shipmentId, v.shipment.shipmentNumber)
+                  ? openShipmentCopy(context, ref, shipmentId, v.shipment.displayNo)
                   : doc == 'label'
                   ? openDocument(
                       context,
-                      title: 'Labels ${v.shipment.trackingNumber}',
-                      fileName: 'label-${v.shipment.trackingNumber}.pdf',
+                      title: 'Labels ${v.shipment.displayNo}',
+                      fileName: 'label-${v.shipment.displayNo}.pdf',
                       build: () => ref.read(documentServiceProvider).label(shipmentId),
                     )
                   : openDocument(
                       context,
-                      title: 'POD ${v.shipment.trackingNumber}',
-                      fileName: 'pod-${v.shipment.trackingNumber}.pdf',
+                      title: 'POD ${v.shipment.displayNo}',
+                      fileName: 'pod-${v.shipment.displayNo}.pdf',
                       build: () => ref.read(documentServiceProvider).pod(shipmentId),
                     ),
               itemBuilder: (_) => [
@@ -126,12 +126,14 @@ class ShipmentViewBody extends ConsumerWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('AWB', style: TextStyle(fontSize: 12, color: Colors.white70, letterSpacing: 1)),
+                        const Text(
+                          'SHIPMENT NO.',
+                          style: TextStyle(fontSize: 12, color: Colors.white70, letterSpacing: 1),
+                        ),
                         SelectableText(
-                          s.trackingNumber,
+                          s.displayNo,
                           style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: Colors.white),
                         ),
-                        Text('Shipment ${s.shipmentNumber}', style: const TextStyle(color: Colors.white70)),
                       ],
                     ),
                   ),

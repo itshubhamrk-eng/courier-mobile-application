@@ -208,13 +208,13 @@ void main() {
     expect(find.text('Central Hub'), findsOneWidget, reason: 'assigned hub preselected');
     expect(find.text('Eligible shipments (2)'), findsOneWidget);
 
-    await tester.enterText(find.widgetWithText(TextField, 'Scan or type AWB to add'), 'AWB2');
+    await tester.enterText(find.widgetWithText(TextField, 'Scan or type shipment no. to add'), 'AWB2');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
-    expect(find.text('AWB2 added.'), findsOneWidget);
+    expect(find.text('BK-s2 added.'), findsOneWidget);
     expect(find.text('4.5 kg'), findsWidgets);
 
-    await tester.enterText(find.widgetWithText(TextField, 'Scan or type AWB to add'), 'AWB9');
+    await tester.enterText(find.widgetWithText(TextField, 'Scan or type shipment no. to add'), 'AWB9');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
     expect(find.text('AWB9 cannot be loaded: Not at your branch.'), findsOneWidget);
@@ -344,7 +344,7 @@ void main() {
 
     testWidgets('scanned shipment is out scanned, hand-ticked one is only loaded', (tester) async {
       final r = await open(tester, extra: outScan, codes: ['AWB1']);
-      await scanAndCreate(tester, tick: ['AWB2']);
+      await scanAndCreate(tester, tick: ['BK-s2']);
       await tester.tap(find.text('Create'));
       await settleWithDialog(tester);
       final body = r.creates.single.data as Map;
@@ -393,7 +393,7 @@ void main() {
       await tester.tap(find.byTooltip('Scan'));
       await tester.pumpAndSettle();
       expect(find.text('Scanned'), findsOneWidget);
-      await tester.tap(find.text('AWB1'));
+      await tester.tap(find.text('BK-s1'));
       await tester.pumpAndSettle();
       expect(find.text('Scanned'), findsNothing);
       await tester.tap(find.byTooltip('Scan'));
@@ -440,7 +440,7 @@ void main() {
       await settleWithDialog(tester);
       expect((r.creates.single.data as Map)['outScannedShipmentIds'], ['s2']);
       expect(r.shorts, isEmpty);
-      expect(find.text('Not all pieces scanned: AWB1 goes on the manifest without out scan.'), findsOneWidget);
+      expect(find.text('Not all pieces scanned: BK-s1 goes on the manifest without out scan.'), findsOneWidget);
     });
 
     Future<void> createShort(WidgetTester tester) async {
@@ -454,7 +454,7 @@ void main() {
 
     final created1 = <String, dynamic>{'id': 'm1', 'manifestNumber': 'LS-1', 'status': 'CREATED', 'outScannedCount': 1};
 
-    testWidgets('failed short note: dialog lists the AWB and Retry raises it again', (tester) async {
+    testWidgets('failed short note: dialog lists the shipment no. and Retry raises it again', (tester) async {
       final r = await open(
         tester,
         extra: exception,
@@ -466,7 +466,7 @@ void main() {
       );
       await createShort(tester);
       expect(find.text('Short note not saved'), findsOneWidget);
-      expect(find.textContaining('AWB1'), findsWidgets);
+      expect(find.textContaining('BK-s1'), findsWidgets);
       expect(find.text('Retry'), findsOneWidget);
       expect(find.textContaining('Quick Scan'), findsNothing);
       await tester.tap(find.text('Retry'));
@@ -524,7 +524,7 @@ void main() {
       await createShort(tester);
       expect(r.shorts, isEmpty);
       expect(find.text('The out scan was not recorded. Out scan these shipments in Quick Scan.'), findsOneWidget);
-      expect(find.textContaining('Short shipments (AWB1)'), findsOneWidget);
+      expect(find.textContaining('Short shipments (BK-s1)'), findsOneWidget);
       expect(find.text('Short note not saved'), findsNothing);
     });
 

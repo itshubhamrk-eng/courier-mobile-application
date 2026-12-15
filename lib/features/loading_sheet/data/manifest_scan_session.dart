@@ -48,16 +48,16 @@ class ManifestScanSession {
           _scanned.add(s.id);
           lastAddedId = s.id;
           return ScanFeedback(
-            '${s.trackingNumber}: ${tally.scanned.length} of ${tally.quantity} scanned.',
+            '${s.displayNo}: ${tally.scanned.length} of ${tally.quantity} scanned.',
             ok: true,
             finished: false,
           );
         case ScanAck.duplicate:
           return const ScanFeedback('Already scanned.');
         case ScanAck.needsPackage:
-          return ScanFeedback('Scan a package label (e.g. ${tally.packageId(1)}) for ${s.trackingNumber}.');
+          return ScanFeedback('Scan a package label (e.g. ${tally.packageId(1)}) for ${s.displayNo}.');
         case ScanAck.outOfRange:
-          return ScanFeedback('That package number is out of range for ${s.trackingNumber}.');
+          return ScanFeedback('That package number is out of range for ${s.displayNo}.');
         case ScanAck.wrongShipment:
           return ScanFeedback('${raw.trim()} is not eligible for this manifest.');
       }
@@ -67,7 +67,7 @@ class ManifestScanSession {
     if (_scanned.contains(s.id)) return const ScanFeedback('Already scanned.');
     _scanned.add(s.id);
     lastAddedId = s.id;
-    return ScanFeedback('${s.trackingNumber} scanned.', ok: true);
+    return ScanFeedback('${s.displayNo} scanned.', ok: true);
   }
 
   /// Selected ids to send as out-scanned: scanned, still selected, and (every-piece) complete.

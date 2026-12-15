@@ -45,7 +45,7 @@ class _ShortNoteDialogState extends State<ShortNoteDialog> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              '${widget.showAwb ? '${t.trackingNumber}: ' : ''}${t.scanned.length} of ${t.quantity} packages scanned.',
+              '${widget.showAwb ? '${t.displayNo}: ' : ''}${t.scanned.length} of ${t.quantity} packages scanned.',
               style: const TextStyle(fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 4),

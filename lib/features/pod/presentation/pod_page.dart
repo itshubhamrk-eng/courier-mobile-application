@@ -91,7 +91,7 @@ class _PodPageState extends ConsumerState<PodPage> {
       if (s.status != 'OUT_FOR_DELIVERY') {
         throw ApiException(
           ApiErrorKind.validation,
-          '${s.trackingNumber} is ${statusStyle(s.status).label.toLowerCase()}. '
+          '${s.displayNo} is ${statusStyle(s.status).label.toLowerCase()}. '
           'POD is only for shipments out for delivery.',
         );
       }
@@ -182,7 +182,7 @@ class _PodPageState extends ConsumerState<PodPage> {
     final ok = await confirmAction(
       context,
       title: 'Complete delivery?',
-      message: '${s.trackingNumber} delivered to ${_receiver.text.trim()}. The server confirms the status.',
+      message: '${s.displayNo} delivered to ${_receiver.text.trim()}. The server confirms the status.',
       confirmLabel: 'Complete',
     );
     if (!ok || !mounted) return;
@@ -211,7 +211,7 @@ class _PodPageState extends ConsumerState<PodPage> {
   Future<void> _cannotDeliver() async {
     final s = _shipment;
     if (s == null) return;
-    final attempt = await recordFailedDelivery(context, ref, shipmentId: s.id, trackingNumber: s.trackingNumber);
+    final attempt = await recordFailedDelivery(context, ref, shipmentId: s.id, displayNo: s.displayNo);
     if (attempt == null || !mounted) return;
     // The shipment is no longer out for delivery: nothing left to do here.
     if (widget.shipmentId != null && context.canPop()) {
@@ -242,7 +242,7 @@ class _PodPageState extends ConsumerState<PodPage> {
                 textCapitalization: TextCapitalization.characters,
                 onSubmitted: (v) => v.trim().isEmpty ? null : _load(awb: v.trim()),
                 decoration: InputDecoration(
-                  hintText: 'AWB of the delivered shipment',
+                  hintText: 'Shipment no. of the delivered shipment',
                   prefixIcon: const Icon(Icons.search),
                   suffixIcon: IconButton(
                     tooltip: 'Scan',
@@ -274,7 +274,7 @@ class _PodPageState extends ConsumerState<PodPage> {
                 height: 260,
                 child: EmptyView(
                   icon: Icons.photo_camera_outlined,
-                  message: 'Find the shipment by AWB or scan its label.',
+                  message: 'Find the shipment by its number or scan its label.',
                 ),
               )
             else
@@ -300,7 +300,7 @@ class _PodPageState extends ConsumerState<PodPage> {
               Row(
                 children: [
                   Expanded(
-                    child: Text(s.trackingNumber, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                    child: Text(s.displayNo, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
                   ),
                   StatusBadge(s.status),
                 ],
@@ -510,7 +510,7 @@ class _DoneView extends StatelessWidget {
           ),
           const SizedBox(height: 26),
           Text(
-            shipment.trackingNumber,
+            shipment.displayNo,
             textAlign: TextAlign.center,
             style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
           ),

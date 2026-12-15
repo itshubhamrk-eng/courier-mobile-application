@@ -312,7 +312,9 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('walks the steps, shows server preview, books once and shows the server AWB', (tester) async {
+    testWidgets('walks the steps, shows server preview, books once and shows the server shipment number', (
+      tester,
+    ) async {
       final container = await openBooking(tester, timeoutOnCreate: false);
       await goToReview(tester);
 
@@ -340,7 +342,7 @@ void main() {
       final body = creates.single.data as Map<String, dynamic>;
       expect(body['destinationAreaId'], 'area-1', reason: 'primary area picked by default');
       expect(body['manualShipmentNumber'], isNull, reason: 'Auto: the server numbers it');
-      expect(find.text('AWB123'), findsOneWidget);
+      expect(find.text('BK-1'), findsOneWidget);
       expect(find.textContaining('₹531.50'), findsOneWidget);
       expect(find.text('Shipment copy'), findsOneWidget, reason: 'print the web Shipment Copy right after booking');
       expect(find.text('Print labels'), findsOneWidget);
@@ -364,7 +366,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(creates, hasLength(1));
-      expect(find.text('AWB123'), findsOneWidget);
+      expect(find.text('BK-1'), findsOneWidget);
     });
 
     testWidgets('booking a vendor pickup links the new shipment back to it', (tester) async {
@@ -383,7 +385,7 @@ void main() {
       expect(creates, hasLength(1));
       expect(links.single.path, '/api/v1/pickups/pu-1/shipment');
       expect(links.single.data, {'shipmentId': 'shp-1', 'shipmentNo': 'BK-1'});
-      expect(find.text('AWB123'), findsOneWidget);
+      expect(find.text('BK-1'), findsOneWidget);
       expect(container.read(bookingDraftProvider).pickupId, isNull, reason: 'cleared with the draft');
     });
 

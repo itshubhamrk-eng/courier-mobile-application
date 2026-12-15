@@ -828,8 +828,8 @@ void main() {
   testWidgets('17 receive THC', (t) async {
     final c = await boot(t, _Server());
     await go(t, c, '/receive/m-in');
-    await t.tap(find.text('AL10041'));
-    await t.tap(find.text('AL10043'));
+    await t.tap(find.text('PUN-26-1041'));
+    await t.tap(find.text('PUN-26-1043'));
     await t.pumpAndSettle();
     await shot(t, '17_receive_thc');
   });

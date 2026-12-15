@@ -37,3 +37,9 @@ String? jStr(Object? v) => v is String && v.isNotEmpty ? v : null;
 Map<String, dynamic> jMap(Object? v) => v is Map<String, dynamic> ? v : const {};
 
 List<Map<String, dynamic>> jList(Object? v) => v is List ? v.whereType<Map<String, dynamic>>().toList() : const [];
+
+/// The number people see and say aloud: the shipment number, or the tracking
+/// number (AWB) for a shipment that has none. Scanning and typing still accept
+/// both (see `matchesScan`); this only decides what is displayed.
+String shipmentNo(String? shipmentNumber, String trackingNumber) =>
+    (shipmentNumber == null || shipmentNumber.trim().isEmpty) ? trackingNumber : shipmentNumber;

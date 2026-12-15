@@ -1,3 +1,4 @@
+import '../../../core/format.dart';
 import '../../../core/scan_code.dart';
 
 /// What one scan did to a [PackageTally].
@@ -13,6 +14,9 @@ class PackageTally {
   final String shipmentNumber;
   final int quantity;
   final Set<int> scanned = {};
+
+  /// Shipment number shown to users (tracking number if there is none).
+  String get displayNo => shipmentNo(shipmentNumber, trackingNumber);
 
   bool get complete => scanned.length == quantity;
   List<int> get missing => [

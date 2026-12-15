@@ -45,6 +45,9 @@ class ShipmentSummary {
   final String? receiverContact;
   final String? paymentModeId;
 
+  /// Shipment number shown to users (tracking number if there is none).
+  String get displayNo => shipmentNo(shipmentNumber, trackingNumber);
+
   factory ShipmentSummary.fromJson(Map<String, dynamic> j) => ShipmentSummary(
     id: j['id'] as String,
     shipmentNumber: j['shipmentNumber'] as String? ?? '',
@@ -119,6 +122,9 @@ class ShipmentDetail {
   String? get currentLocationId => s('currentLocationId');
   String? get paymentModeId => s('paymentModeId');
   String? get serviceTypeId => s('serviceTypeId');
+
+  /// Shipment number shown to users (tracking number if there is none).
+  String get displayNo => shipmentNo(shipmentNumber, trackingNumber);
 
   factory ShipmentDetail.fromJson(Map<String, dynamic> j) => ShipmentDetail(
     id: j['id'] as String,
