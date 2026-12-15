@@ -22,6 +22,7 @@ class LoadingSheet {
     this.vehicleId,
     this.driverUserId,
     this.remarks,
+    this.outScannedCount,
   });
 
   final String id;
@@ -41,6 +42,9 @@ class LoadingSheet {
   final String? driverUserId;
   final String? remarks;
 
+  /// How many shipments the server out-scanned on create; null when it did not say.
+  final int? outScannedCount;
+
   bool get isOpen => status == 'CREATED';
 
   factory LoadingSheet.fromJson(Map<String, dynamic> j) => LoadingSheet(
@@ -58,6 +62,7 @@ class LoadingSheet {
     vehicleId: jStr(j['vehicleId']),
     driverUserId: jStr(j['driverUserId']),
     remarks: jStr(j['remarks']),
+    outScannedCount: jInt(j['outScannedCount']),
   );
 }
 
@@ -136,6 +141,7 @@ class LoadingSheetRepository {
     required LoadingMode mode,
     required List<String> shipmentIds,
     String? remarks,
+    List<String> outScannedShipmentIds = const [],
   }) => _api.post(
     '/api/v1/manifests',
     body: {
@@ -147,6 +153,7 @@ class LoadingSheetRepository {
       'hubTransfer': mode == LoadingMode.hub,
       'flowType': 'STANDARD',
       if (remarks != null && remarks.trim().isNotEmpty) 'remarks': remarks.trim(),
+      if (outScannedShipmentIds.isNotEmpty) 'outScannedShipmentIds': outScannedShipmentIds,
     },
     parse: (d) => LoadingSheet.fromJson(jMap(d)),
   );

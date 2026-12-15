@@ -5,15 +5,18 @@ import 'package:go_router/go_router.dart';
 import '../../../core/format.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/widgets/scanner_page.dart';
 import '../../../core/widgets/result_animation.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/status_badge.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../../core/storage/secure_store.dart';
+import '../../quick_scan/data/quick_scan_repository.dart';
 import '../../masters/data/masters.dart';
 import '../../shipments/data/shipment_models.dart';
 import '../../shipments/data/shipment_repository.dart';
 import '../data/loading_sheet_repository.dart';
+import '../data/manifest_scan_session.dart';
+import 'manifest_scan_widgets.dart';
 import '../../../core/scan_code.dart';
 import '../../../core/widgets/ui.dart';
 
@@ -31,6 +34,9 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
   final _scan = TextEditingController();
   final _remarks = TextEditingController();
 
+  /// What was physically scanned here; only these shipments are out-scanned on create.
+  ManifestScanSession _session = ManifestScanSession();
+
   List<ShipmentSummary> _eligible = const [];
 
   /// All loadable shipments at this branch (next-stop mode only), to offer destinations.
@@ -46,6 +52,25 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _applyDefaultHub());
+    _loadEveryPiece();
+  }
+
+  Future<void> _loadEveryPiece() async {
+    final v = await ref.read(secureStoreProvider).readValue(everyPieceKey).catchError((_) => null);
+    if (mounted && v == '1') setState(() => _session.everyPiece = true);
+  }
+
+  Future<void> _setEveryPiece(bool v) async {
+    setState(() => _session.everyPiece = v);
+    await ref.read(secureStoreProvider).writeValue(everyPieceKey, v ? '1' : '0').catchError((_) {});
+  }
+
+  /// A new selection (mode or destination changed): nothing scanned before counts any more.
+  void _resetSession() => _session = ManifestScanSession()..everyPiece = _session.everyPiece;
+
+  void _deselect(String id) {
+    _selected.remove(id);
+    _session.forget(id);
   }
 
   @override
@@ -69,6 +94,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
       _mode = mode;
       _destinationId = null;
       _selected.clear();
+      _resetSession();
       _eligible = const [];
       _routed = const [];
       _error = null;
@@ -97,6 +123,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
     setState(() {
       _destinationId = id;
       _selected.clear();
+      _resetSession();
       _eligible = const [];
       _error = null;
       _loading = id != null;
@@ -148,10 +175,17 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
     }
   }
 
-  Future<void> _scanAwb() async {
-    final value = await ScannerPage.scan(context);
-    if (value != null && mounted) await _addByAwb(value);
-  }
+  /// Camera stays open; each label ticks its shipment and records it as scanned.
+  Future<void> _scanAwb() => ref.read(manifestScannerProvider)(
+    context,
+    title: 'Scan shipments',
+    onCode: (code) {
+      final feedback = _session.onCode(code, _eligible);
+      final id = _session.lastAddedId;
+      if (id != null && mounted) setState(() => _selected.add(id));
+      return feedback;
+    },
+  );
 
   Future<void> _create() async {
     final dest = _destinationId;
@@ -167,6 +201,37 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
       confirmLabel: 'Create',
     );
     if (!ok || !mounted) return;
+
+    // Out scan only what was scanned here, and only for staff allowed to out scan.
+    final access = ref.read(quickScanAccessProvider);
+    var outIds = access.outScan ? _session.outScanIds(_selected) : <String>[];
+    final shorts = <String, String>{}; // shipment id -> remarks for the SHORT exception
+    final withoutOutScan = <String>[];
+    if (access.outScan) {
+      final byAwb = {for (final s in picked) s.trackingNumber: s};
+      for (final t in _session.incomplete(_selected)) {
+        final s = byAwb[t.trackingNumber];
+        if (s == null) continue;
+        if (!access.raiseException) {
+          withoutOutScan.add(s.trackingNumber);
+          continue;
+        }
+        final note = await showDialog<String>(
+          context: context,
+          builder: (_) => ManifestShortDialog(tally: t),
+        );
+        if (note == null || !mounted) return; // keep scanning
+        shorts[s.id] = shortRemarks(t, note);
+      }
+      if (shorts.isNotEmpty) {
+        final all = {...outIds, ...shorts.keys};
+        outIds = [
+          for (final s in picked)
+            if (all.contains(s.id)) s.id,
+        ];
+      }
+    }
+
     setState(() => _submitting = true);
     try {
       final sheet = await ref
@@ -177,9 +242,29 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
             mode: _mode,
             shipmentIds: picked.map((s) => s.id).toList(),
             remarks: _remarks.text,
+            outScannedShipmentIds: outIds,
           );
       if (!mounted) return;
       showSubmitSuccess(context, '${sheet.number} is ready.', title: 'Manifest created');
+      final failedShorts = <String>[];
+      for (final e in shorts.entries) {
+        try {
+          await ref
+              .read(quickScanRepositoryProvider)
+              .raiseShort(shipmentId: e.key, branchId: _branchId, remarks: e.value);
+        } on ApiException {
+          failedShorts.add(picked.firstWhere((s) => s.id == e.key).trackingNumber);
+        }
+      }
+      if (!mounted) return;
+      final notes = [
+        if (outIds.isNotEmpty && sheet.outScannedCount == null)
+          'The out scan was not recorded. Out scan these shipments in Quick Scan.',
+        for (final awb in withoutOutScan) 'Not all pieces scanned: $awb goes on the manifest without out scan.',
+        if (failedShorts.isNotEmpty)
+          'The short note was not saved for ${failedShorts.join(', ')}. Raise it in Quick Scan.',
+      ];
+      if (notes.isNotEmpty) showWarning(context, notes.join('\n'));
       context.pushReplacement('/loading-sheets/${sheet.id}');
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -210,6 +295,11 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
         await _setDestination(dest);
       }
     }
+  }
+
+  String _scannedLabel(String id) {
+    final t = _session.tallyOf(id);
+    return _session.everyPiece && t != null && !t.complete ? 'Scanned ${t.scanned.length} of ${t.quantity}' : 'Scanned';
   }
 
   @override
@@ -289,6 +379,15 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
                       onSubmitted: _addByAwb,
                       decoration: scanDecoration('Scan or type AWB to add', onScan: _scanAwb),
                     ),
+                    if (ref.watch(quickScanAccessProvider).outScan)
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        dense: true,
+                        title: const Text('Scan every piece'),
+                        subtitle: const Text('Out scan a shipment only when all its packages are scanned.'),
+                        value: _session.everyPiece,
+                        onChanged: _setEveryPiece,
+                      ),
                     const SizedBox(height: 12),
                     Row(
                       children: [
@@ -303,7 +402,9 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
                           TextButton(
                             onPressed: () => setState(() {
                               if (_selected.length == _eligible.length) {
-                                _selected.clear();
+                                for (final id in _selected.toList()) {
+                                  _deselect(id);
+                                }
                               } else {
                                 _selected.addAll(_eligible.map((s) => s.id));
                               }
@@ -337,7 +438,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
                     for (final s in _eligible)
                       PickTile(
                         selected: _selected.contains(s.id),
-                        onChanged: (v) => setState(() => v ? _selected.add(s.id) : _selected.remove(s.id)),
+                        onChanged: (v) => setState(() => v ? _selected.add(s.id) : _deselect(s.id)),
                         title: s.trackingNumber,
                         badge: StatusBadge(s.status),
                         lines: [
@@ -347,6 +448,15 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
                             '${s.packages ?? 0} pkg · ${Fmt.kg(s.chargeableWeight)}',
                             style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
                           ),
+                          if (_session.isScanned(s.id))
+                            Text(
+                              _scannedLabel(s.id),
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: AppColors.success,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                         ],
                       ),
                   if (_destinationId != null && _eligible.isNotEmpty) ...[
