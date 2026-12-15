@@ -34,6 +34,16 @@ class NewLoadingSheetPage extends ConsumerStatefulWidget {
   ConsumerState<NewLoadingSheetPage> createState() => _NewLoadingSheetPageState();
 }
 
+/// Rupees with at most two decimals, as the backend accepts (`@Digits(fraction = 2)`).
+final _moneyFormatter = TextInputFormatter.withFunction((oldValue, newValue) {
+  final text = RegExp(r'^\d{0,10}(\.\d{0,2})?').stringMatch(newValue.text) ?? '';
+  if (text == newValue.text) return newValue;
+  return TextEditingValue(
+    text: text,
+    selection: TextSelection.collapsed(offset: text.length),
+  );
+});
+
 class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
   /// Waiting stock; a picked shipment moves to the top.
   List<ShipmentSummary> _stock = const [];
@@ -218,7 +228,8 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
   });
 
   Future<void> _saveHiredVehicle() async {
-    final number = _newVehicleNumber.text.trim();
+    // Same as the web: upper case, no spaces, so 'mh12 ab 1234' matches 'MH12AB1234'.
+    final number = _newVehicleNumber.text.toUpperCase().replaceAll(RegExp(r'\s'), '');
     if (number.isEmpty || number.length > 30 || _savingVehicle) {
       showWarning(context, 'Enter the vehicle no. (up to 30 characters).');
       return;
@@ -256,6 +267,8 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
   }
 
   void _afterCreate() => setState(() {
+    // Those shipments are on a manifest now; never offer them again if the reload fails.
+    _stock = const [];
     _selected.clear();
     _session = ManifestScanSession()..everyPiece = _session.everyPiece;
     _driverName.clear();
@@ -600,7 +613,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
             key: const ValueKey('hire-charge'),
             controller: _hireCharge,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
+            inputFormatters: [_moneyFormatter],
             decoration: const InputDecoration(
               labelText: 'Vehicle charge (optional)',
               hintText: '0.00',
@@ -698,10 +711,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
                           textInputAction: TextInputAction.done,
                           onChanged: (v) => setState(() => _filter = v),
                           onSubmitted: (_) => _add(),
-                          decoration: scanDecoration(
-                            'Shipment no.',
-                            onScan: _loading ? null : _scanCamera,
-                          ),
+                          decoration: scanDecoration('Shipment no.', onScan: _loading ? null : _scanCamera),
                         ),
                       ),
                       const SizedBox(width: 8),

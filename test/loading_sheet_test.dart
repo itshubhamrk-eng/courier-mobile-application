@@ -36,6 +36,7 @@ void main() {
       List<String> codes = const [],
       List<String> roles = const ['BOOKING_OPERATOR'],
       bool stockFails = false,
+      bool Function()? stockFailsWhen,
       List<Map<String, dynamic>> vehicles = const [
         {'id': 'v1', 'vehicleNumber': 'MH12AB1234'},
         {'id': 'v2', 'vehicleNumber': 'MH12XY0001', 'hired': true},
@@ -82,7 +83,7 @@ void main() {
             case '/api/v1/shipments':
               stockLoads++;
               if (hold != null) await hold.future;
-              if (stockFails) return (status: 500, body: errorBody('Down'));
+              if (stockFails || (stockFailsWhen?.call() ?? false)) return (status: 500, body: errorBody('Down'));
               return (
                 status: 200,
                 body: ok({
@@ -527,6 +528,67 @@ void main() {
     testWidgets('stock load failure offers a retry', (tester) async {
       await open(tester, extra: const [], stockFails: true);
       expect(find.text('Retry'), findsOneWidget);
+    });
+
+    testWidgets('create twice in a burst sends one POST', (tester) async {
+      final r = await open(tester, extra: const []);
+      await tester.tap(find.text('BK-s1'));
+      await tester.pumpAndSettle();
+      await fillPanel(tester);
+      await tapCreate(tester);
+      await tester.tap(find.text('Create'));
+      await tester.tap(find.byKey(const ValueKey('create-manifest')), warnIfMissed: false);
+      await tester.pump();
+      await settleWithDialog(tester);
+      expect(r.creates, hasLength(1));
+    });
+
+    testWidgets('a failed reload keeps the ticks', (tester) async {
+      var fail = false;
+      await open(tester, extra: const [], stockFailsWhen: () => fail);
+      await tester.tap(find.text('BK-s1'));
+      await tester.pumpAndSettle();
+      fail = true;
+      await tester.tap(find.byTooltip('Refresh'));
+      await tester.pumpAndSettle();
+      expect(find.text('Retry'), findsOneWidget);
+      expect(find.text('Create manifest (1)'), findsOneWidget);
+    });
+
+    testWidgets('after create, a failed reload leaves nothing to tick again', (tester) async {
+      var fail = false;
+      final r = await open(tester, extra: const [], codes: ['AWB1'], stockFailsWhen: () => fail);
+      await tester.tap(find.text('BK-s1'));
+      await tester.pumpAndSettle();
+      await fillPanel(tester);
+      await tapCreate(tester);
+      fail = true;
+      await tester.tap(find.text('Create'));
+      await settleWithDialog(tester);
+      expect(r.creates, hasLength(1));
+      expect(find.text('Select shipments first'), findsOneWidget);
+      await tester.tap(find.byTooltip('Scan'));
+      await tester.pumpAndSettle();
+      expect(find.text('Create manifest (1)'), findsNothing, reason: 'manifested shipment cannot be ticked again');
+    });
+
+    testWidgets('hire charge keeps at most two decimals; vehicle no. saved uppercase without spaces', (tester) async {
+      final r = await open(tester, extra: const [], roles: const ['BRANCH_MANAGER']);
+      await tester.ensureVisible(find.text('Hired Vehicle'));
+      await tester.tap(find.text('Hired Vehicle'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('new-vehicle-number')), 'mh14 zz 9999');
+      await tester.ensureVisible(find.text('Save vehicle'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save vehicle'));
+      await tester.pumpAndSettle();
+      expect((r.hired.single.data as Map)['vehicleNumber'], 'MH14ZZ9999');
+      await tester.enterText(find.byKey(const ValueKey('hire-charge')), '1500.555');
+      await tester.pump();
+      expect(tester.widget<TextField>(find.byKey(const ValueKey('hire-charge'))).controller!.text, '1500.55');
+      await tester.enterText(find.byKey(const ValueKey('hire-charge')), '1.2.3');
+      await tester.pump();
+      expect(tester.widget<TextField>(find.byKey(const ValueKey('hire-charge'))).controller!.text, isNot('1.2.3'));
     });
   });
 }
