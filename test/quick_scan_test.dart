@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:branch_ops/features/quick_scan/data/package_tally.dart';
+import 'package:branch_ops/core/widgets/scanner_page.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:branch_ops/router.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -99,8 +101,14 @@ void main() {
       };
     }
 
-    Future<void> open(WidgetTester t, FakeHandler h, String route, {List<String> perms = _branchPerms}) async {
-      final c = await pumpSignedInApp(t, h, permissions: perms);
+    Future<void> open(
+      WidgetTester t,
+      FakeHandler h,
+      String route, {
+      List<String> perms = _branchPerms,
+      List<Override> overrides = const [],
+    }) async {
+      final c = await pumpSignedInApp(t, h, permissions: perms, overrides: overrides);
       unawaited(c.read(routerProvider).push(route));
       await t.pumpAndSettle();
     }
@@ -147,6 +155,61 @@ void main() {
       expect(body['missingTrackingNumbers'], isEmpty);
       expect(body.containsKey('remarks'), isFalse);
       expect(find.text('In-scan done'), findsOneWidget);
+    });
+
+    testWidgets('camera strip: label opens the shipment, pieces count, result bar, closes when all are in', (t) async {
+      ScanFeedback Function(String)? feed;
+      await open(
+        t,
+        server(_shipment(qty: 2)),
+        '/quick-scan/in',
+        overrides: [
+          inlineScannerProvider.overrideWithValue(({required onCode, required onClose}) {
+            feed = onCode;
+            return const SizedBox.expand(key: Key('fake-camera'));
+          }),
+        ],
+      );
+      await t.tap(find.byTooltip('Scan'));
+      await t.pumpAndSettle();
+      final camera = find.byKey(const Key('fake-camera'));
+      expect(camera, findsOneWidget);
+      expect(t.getSize(camera).height, lessThan(t.getSize(find.byType(Scaffold).last).height * 0.25));
+      expect(find.byType(TextField), findsOneWidget, reason: 'typed entry stays available');
+      expect(find.text('Scan next'), findsNothing, reason: 'camera is already open');
+
+      feed!('AWB100-001');
+      await t.pumpAndSettle();
+      expect(find.text('1 / 2'), findsOneWidget);
+      final bar = find.byKey(const Key('scan-result'));
+      expect(find.descendant(of: bar, matching: find.text('1 of 2 packages scanned')), findsOneWidget);
+      expect(find.descendant(of: bar, matching: find.text('1/2')), findsOneWidget);
+
+      await t.enterText(find.byType(TextField), 'AWB999-003');
+      await t.testTextInput.receiveAction(TextInputAction.done);
+      await t.pumpAndSettle();
+      expect(
+        find.descendant(of: bar, matching: find.text('AWB999-003 is not a package of PUN-26-1035')),
+        findsOneWidget,
+      );
+      expect(
+        t.widget<TextField>(find.byType(TextField)).focusNode?.hasFocus,
+        isTrue,
+        reason: 'ready for next typed code',
+      );
+
+      feed!('AWB999-002');
+      await t.pump();
+      expect(
+        find.descendant(of: bar, matching: find.text('AWB999-002 is not a package of PUN-26-1035')),
+        findsOneWidget,
+      );
+      expect(camera, findsOneWidget);
+
+      feed!('AWB100-002');
+      await t.pumpAndSettle();
+      expect(find.text('2 / 2'), findsOneWidget);
+      expect(camera, findsNothing, reason: 'all packages in, camera closes');
     });
 
     testWidgets('8 of 10: popup, note, and the shortage goes with the in scan for branch staff', (t) async {

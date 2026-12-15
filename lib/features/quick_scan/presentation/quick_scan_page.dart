@@ -51,6 +51,7 @@ class QuickScanPage extends ConsumerStatefulWidget {
 
 class _QuickScanPageState extends ConsumerState<QuickScanPage> {
   final _input = TextEditingController();
+  final _inputFocus = FocusNode();
   ShipmentDetail? _shipment;
   LoadingSheet? _sheet;
   PackageTally? _tally;
@@ -63,6 +64,7 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
 
   /// Shown under the scan box, never as a snack bar: that would cover the submit button.
   ScanFeedback? _feedback;
+  bool _cameraOn = false;
 
   QuickScanMode get _mode => widget.mode;
   String? get _branchId => ref.read(sessionProvider)?.operatingBranchId;
@@ -70,10 +72,13 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
   @override
   void dispose() {
     _input.dispose();
+    _inputFocus.dispose();
     super.dispose();
   }
 
-  void _warn(String message) => showFailure(context, ApiException(ApiErrorKind.validation, message));
+  void _warn(String message) => _cameraOn
+      ? setState(() => _feedback = ScanFeedback(message))
+      : showFailure(context, ApiException(ApiErrorKind.validation, message));
 
   // ---------------------------------------------------------------- scanning
 
@@ -112,7 +117,13 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
       }
     } on ApiException catch (e) {
       if (mounted) {
-        e.kind == ApiErrorKind.notFound ? _warn('No shipment found for $code.') : showFailure(context, e);
+        if (e.kind == ApiErrorKind.notFound) {
+          _warn('No shipment found for $code.');
+        } else if (_cameraOn) {
+          setState(() => _feedback = ScanFeedback(e.message));
+        } else {
+          showFailure(context, e);
+        }
       }
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -147,13 +158,27 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
     _count(raw.trim());
   }
 
-  Future<void> _camera() async {
+  /// A code from the camera strip: the first opens the shipment, the rest count its packages.
+  ScanFeedback _cameraCode(String code) {
+    if (_loading || _submitting) return const ScanFeedback('Wait a moment…', ok: true);
     if (_tally == null) {
-      final v = await ScannerPage.scan(context, title: 'Scan label');
-      if (v != null && mounted) await _open(v);
-      return;
+      final f = ScanFeedback('Looking up $code…', ok: true);
+      setState(() => _feedback = f);
+      _open(code);
+      return f;
     }
-    await ScannerPage.scanMany(context, title: 'Scan packages', onCode: (v) => _count(v, typed: false));
+    if (_problem case final p?) {
+      final f = ScanFeedback(p);
+      setState(() => _feedback = f);
+      return f;
+    }
+    final f = _count(code, typed: false);
+    if (f.finished) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() => _cameraOn = false);
+      });
+    }
+    return f;
   }
 
   Future<bool> _confirmDiscard() async {
@@ -173,6 +198,7 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
     _done = null;
     _feedback = null;
     _outScanMaybeSent = false;
+    _cameraOn = false;
     _input.clear();
   });
 
@@ -347,6 +373,23 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
     final problem = s == null ? null : _problem;
     return Column(
       children: [
+        if (_cameraOn)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: Column(
+              children: [
+                SizedBox(
+                  height: (MediaQuery.sizeOf(context).height * 0.18).clamp(110.0, 170.0),
+                  child: ref.watch(inlineScannerProvider)(
+                    onCode: _cameraCode,
+                    onClose: () => setState(() => _cameraOn = false),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                ScanResultBar(last: _feedback, trailing: t == null ? '' : '${t.scanned.length}/${t.quantity}'),
+              ],
+            ),
+          ),
         Expanded(
           child: ListView(
             padding: const EdgeInsets.all(16),
@@ -354,16 +397,20 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
               if (problem == null)
                 TextField(
                   controller: _input,
+                  focusNode: _inputFocus,
                   enabled: !_loading && !_submitting,
                   textInputAction: TextInputAction.done,
-                  onSubmitted: _typed,
+                  onSubmitted: (v) {
+                    _inputFocus.requestFocus();
+                    _typed(v);
+                  },
                   decoration: scanDecoration(
                     t == null ? 'Scan label or enter shipment no.' : 'Scan label or enter package no',
                     busy: _loading,
-                    onScan: _camera,
+                    onScan: () => setState(() => _cameraOn = true),
                   ),
                 ),
-              if (problem == null && t != null)
+              if (problem == null && t != null && !_cameraOn)
                 if (_feedback case final f?)
                   Padding(
                     padding: const EdgeInsets.only(top: 10),
@@ -419,10 +466,10 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
               child: Row(
                 children: [
-                  if (!t.complete) ...[
+                  if (!t.complete && !_cameraOn) ...[
                     Expanded(
                       child: OutlinedButton.icon(
-                        onPressed: _submitting ? null : _camera,
+                        onPressed: _submitting ? null : () => setState(() => _cameraOn = true),
                         icon: const Icon(Icons.qr_code_scanner),
                         label: const Text('Scan next'),
                       ),

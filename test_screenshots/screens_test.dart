@@ -781,6 +781,29 @@ void main() {
     await shot(t, '27_quick_in_scan_short');
   });
 
+  testWidgets('26b quick in-scan camera strip', (t) async {
+    ScanFeedback Function(String)? feed;
+    final c = await boot(
+      t,
+      _Server(quickScan: true),
+      extra: [
+        inlineScannerProvider.overrideWithValue(({required onCode, required onClose}) {
+          feed = onCode;
+          return const ColoredBox(color: Color(0xFF2C2C2A), child: SizedBox.expand());
+        }),
+      ],
+    );
+    unawaited(c.read(routerProvider).push('/quick-scan/in'));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Scan'));
+    await t.pumpAndSettle();
+    for (final code in ['AL10077-001', 'AL10077-002', 'AL10077-003']) {
+      feed!(code);
+      await t.pumpAndSettle();
+    }
+    await shot(t, '26b_quick_in_scan_camera');
+  });
+
   testWidgets('24 wallet', (t) async {
     final c = await boot(t, _Server(walletManager: true), height: 1750);
     await go(t, c, '/wallet');
