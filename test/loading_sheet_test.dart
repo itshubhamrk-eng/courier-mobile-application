@@ -414,6 +414,11 @@ void main() {
         findsOneWidget,
         reason: 'typed result shows in the same bar as camera results',
       );
+      expect(
+        tester.widget<TextField>(find.byKey(const ValueKey('scan-field'))).focusNode?.hasFocus,
+        isTrue,
+        reason: 'box stays ready for the next typed code',
+      );
       await tester.tap(find.byTooltip('Close camera'));
       await tester.pumpAndSettle();
       expect(camera, findsNothing);

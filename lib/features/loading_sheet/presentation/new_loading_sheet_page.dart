@@ -54,6 +54,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
   int _generation = 0;
 
   final _scan = TextEditingController();
+  final _scanFocus = FocusNode();
   String _filter = '';
   bool _cameraOn = false;
   int _cameraRun = 0;
@@ -94,6 +95,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
     for (final c in [_scan, _driverName, _driverMobile, _hireCharge, _newVehicleNumber, _newVehicleNote]) {
       c.dispose();
     }
+    _scanFocus.dispose();
     super.dispose();
   }
 
@@ -753,9 +755,13 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
                         child: TextField(
                           key: const ValueKey('scan-field'),
                           controller: _scan,
+                          focusNode: _scanFocus,
                           textInputAction: TextInputAction.done,
                           onChanged: (v) => setState(() => _filter = v),
-                          onSubmitted: (_) => _add(),
+                          onSubmitted: (_) {
+                            _scanFocus.requestFocus();
+                            _add();
+                          },
                           decoration: scanDecoration('Shipment no.', onScan: _loading ? null : _openCamera),
                         ),
                       ),
