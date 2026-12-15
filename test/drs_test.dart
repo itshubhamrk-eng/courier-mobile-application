@@ -121,7 +121,9 @@ void main() {
     expect(find.textContaining('TKT-9'), findsOneWidget);
   });
 
-  testWidgets('receive: camera in top third, list below updates live, closes when all are in', (tester) async {
+  testWidgets('receive: thin camera strip, result bar, list below updates live, closes when all are in', (
+    tester,
+  ) async {
     ScanFeedback Function(String)? feed;
     VoidCallback? close;
     final feedback = <ScanFeedback>[];
@@ -161,8 +163,10 @@ void main() {
     expect(camera, findsOneWidget);
     final screen = tester.getSize(find.byType(Scaffold).last).height;
     final h = tester.getSize(camera).height;
-    expect(h, greaterThan(screen * 0.25));
-    expect(h, lessThan(screen * 0.4));
+    expect(h, greaterThan(screen * 0.12));
+    expect(h, lessThan(screen * 0.25));
+    expect(find.text('Point the camera at a label'), findsOneWidget);
+    expect(find.text('0/3'), findsOneWidget);
     expect(find.text('B1'), findsOneWidget, reason: 'list stays visible under the camera');
 
     for (final c in ['AWB1', 'AWB9', 'B1']) {
@@ -170,11 +174,21 @@ void main() {
     }
     await tester.pump();
     expect(find.text('1 of 3 received'), findsOneWidget);
+    expect(find.text('B1 already received'), findsOneWidget, reason: 'last result shows under the camera');
+    expect(find.text('1/3'), findsOneWidget);
     expect(feedback.map((f) => f.ok), [true, false, true]);
     expect(feedback[0].message, 'B1 received (1 of 3)');
     expect(feedback[1].message, 'AWB9 is not on manifest THC-1');
     expect(feedback[2].message, 'B1 already received');
     expect(camera, findsOneWidget, reason: 'camera stays open between scans');
+
+    // A label the camera can't read is typed in while the camera stays open.
+    await tester.enterText(find.byKey(const Key('manual-entry')), 'B2');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    expect(find.text('B2 received (2 of 3)'), findsOneWidget);
+    expect(find.text('2 of 3 received'), findsOneWidget);
+    expect(camera, findsOneWidget);
 
     close!();
     await tester.pumpAndSettle();

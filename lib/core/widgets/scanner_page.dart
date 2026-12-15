@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
 
-import 'dart:async';
-
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -161,7 +159,8 @@ final inlineScannerProvider = Provider<InlineScannerBuilder>(
       ({required onCode, required onClose}) => InlineScanner(onCode: onCode, onClose: onClose),
 );
 
-/// Continuous scanner shown in part of a page, so what was scanned stays visible beside it.
+/// Continuous scanner shown as a strip inside a page, so what was scanned stays visible
+/// below it. The page shows each result; this only reports codes and buzzes.
 class InlineScanner extends StatefulWidget {
   const InlineScanner({super.key, required this.onCode, required this.onClose});
 
@@ -174,12 +173,9 @@ class InlineScanner extends StatefulWidget {
 
 class _InlineScannerState extends State<InlineScanner> {
   final _controller = MobileScannerController(detectionSpeed: DetectionSpeed.noDuplicates);
-  ScanFeedback? _feedback;
-  Timer? _clear;
 
   @override
   void dispose() {
-    _clear?.cancel();
     _controller.dispose();
     super.dispose();
   }
@@ -189,12 +185,6 @@ class _InlineScannerState extends State<InlineScanner> {
     if (value == null) return;
     final f = widget.onCode(value);
     f.ok ? HapticFeedback.mediumImpact() : HapticFeedback.vibrate();
-    if (!mounted) return;
-    setState(() => _feedback = f);
-    _clear?.cancel();
-    _clear = Timer(const Duration(seconds: 3), () {
-      if (mounted) setState(() => _feedback = null);
-    });
   }
 
   Widget _round(IconData icon, String tooltip, VoidCallback onPressed) => Material(
@@ -202,74 +192,60 @@ class _InlineScannerState extends State<InlineScanner> {
     shape: const CircleBorder(),
     child: IconButton(
       tooltip: tooltip,
+      iconSize: 18,
+      visualDensity: VisualDensity.compact,
       icon: Icon(icon, color: Colors.white),
       onPressed: onPressed,
     ),
   );
 
   @override
-  Widget build(BuildContext context) => ColoredBox(
-    color: Colors.black,
-    child: Stack(
-      fit: StackFit.expand,
-      children: [
-        MobileScanner(
-          controller: _controller,
-          onDetect: _onDetect,
-          errorBuilder: (context, error) => Center(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text(
-                error.errorCode == MobileScannerErrorCode.permissionDenied
-                    ? 'Camera permission is needed. Allow it in Settings, or close the camera and type the shipment no.'
-                    : 'Camera could not start. Close it and type the shipment no.',
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.white),
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(14),
+    child: ColoredBox(
+      color: Colors.black,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          MobileScanner(
+            controller: _controller,
+            onDetect: _onDetect,
+            errorBuilder: (context, error) => Center(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 48),
+                child: Text(
+                  error.errorCode == MobileScannerErrorCode.permissionDenied
+                      ? 'Camera permission is needed. Allow it in Settings, or close the camera and type the shipment no.'
+                      : 'Camera could not start. Close it and type the shipment no.',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white, fontSize: 12),
+                ),
               ),
             ),
           ),
-        ),
-        Center(
-          child: FractionallySizedBox(
-            widthFactor: 0.6,
-            heightFactor: 0.5,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                border: Border.all(color: _feedback?.ok == false ? AppColors.danger : Colors.white, width: 2),
-                borderRadius: BorderRadius.circular(10),
-              ),
-            ),
-          ),
-        ),
-        if (_feedback case final f?)
-          Positioned(
-            left: 8,
-            right: 104,
-            top: 8,
+          Center(
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              height: 2,
+              margin: const EdgeInsets.symmetric(horizontal: 16),
               decoration: BoxDecoration(
-                color: f.ok ? AppColors.success : AppColors.danger,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Text(
-                f.message,
-                style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700),
+                color: AppColors.danger,
+                boxShadow: [BoxShadow(color: AppColors.danger.withValues(alpha: 0.6), blurRadius: 6)],
               ),
             ),
           ),
-        Positioned(
-          top: 6,
-          right: 6,
-          child: Row(
-            children: [
-              _round(Icons.flash_on, 'Torch', _controller.toggleTorch),
-              const SizedBox(width: 6),
-              _round(Icons.close, 'Close camera', widget.onClose),
-            ],
+          Positioned(
+            top: 4,
+            right: 4,
+            child: Row(
+              children: [
+                _round(Icons.flash_on, 'Torch', _controller.toggleTorch),
+                const SizedBox(width: 4),
+                _round(Icons.close, 'Close camera', widget.onClose),
+              ],
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     ),
   );
 }
