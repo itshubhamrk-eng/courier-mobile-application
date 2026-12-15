@@ -212,6 +212,29 @@ void main() {
       expect(camera, findsNothing, reason: 'all packages in, camera closes');
     });
 
+    testWidgets('camera strip: typed shipment keeps the box ready; a one-package shipment closes the camera', (
+      t,
+    ) async {
+      await open(
+        t,
+        server(_shipment(qty: 1)),
+        '/quick-scan/in',
+        overrides: [
+          inlineScannerProvider.overrideWithValue(
+            ({required onCode, required onClose}) => const SizedBox.expand(key: Key('fake-camera')),
+          ),
+        ],
+      );
+      await t.tap(find.byTooltip('Scan'));
+      await t.pumpAndSettle();
+      await t.enterText(find.byType(TextField), 'AWB100');
+      await t.testTextInput.receiveAction(TextInputAction.done);
+      await t.pumpAndSettle();
+      expect(find.text('1 / 1'), findsOneWidget);
+      expect(find.byKey(const Key('fake-camera')), findsNothing, reason: 'all packages in');
+      expect(t.widget<TextField>(find.byType(TextField)).focusNode?.hasFocus, isTrue);
+    });
+
     testWidgets('8 of 10: popup, note, and the shortage goes with the in scan for branch staff', (t) async {
       await open(
         t,

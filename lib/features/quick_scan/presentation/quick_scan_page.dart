@@ -145,13 +145,20 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
       ScanAck.outOfRange => ScanFeedback('This shipment has only ${t.quantity} package(s)'),
     };
     setState(() => _feedback = feedback);
+    if (feedback.finished && _cameraOn) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() => _cameraOn = false);
+      });
+    }
     return feedback;
   }
 
   void _typed(String raw) {
     if (raw.trim().isEmpty || _submitting) return;
     if (_tally == null) {
-      _open(raw);
+      _open(raw).then((_) {
+        if (mounted) _inputFocus.requestFocus();
+      });
       return;
     }
     _input.clear();
@@ -172,13 +179,7 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
       setState(() => _feedback = f);
       return f;
     }
-    final f = _count(code, typed: false);
-    if (f.finished) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) setState(() => _cameraOn = false);
-      });
-    }
-    return f;
+    return _count(code, typed: false);
   }
 
   Future<bool> _confirmDiscard() async {
