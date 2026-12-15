@@ -26,7 +26,7 @@ class AuthRepository {
       'password': password,
       'rememberMe': true,
       'deviceId': deviceId,
-      'deviceName': 'Courier Pro (Android)',
+      'deviceName': 'Ambox (Android)',
     },
     parse: (d) => Session.fromLoginResponse(d! as Map<String, dynamic>),
   );

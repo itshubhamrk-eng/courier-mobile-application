@@ -99,7 +99,7 @@ class BranchHeader extends ConsumerWidget implements PreferredSizeWidget {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Text(
-                                  session?.companyName ?? 'Courier Pro',
+                                  session?.companyName ?? 'Ambox',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(

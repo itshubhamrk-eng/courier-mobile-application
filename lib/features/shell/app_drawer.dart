@@ -146,7 +146,7 @@ class AppDrawer extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _Brand(name: session?.companyName ?? 'Courier Pro', logoUrl: session?.companyLogo),
+                  _Brand(name: session?.companyName ?? 'Ambox', logoUrl: session?.companyLogo),
                   const SizedBox(height: 16),
                   Expanded(
                     child: ListView(

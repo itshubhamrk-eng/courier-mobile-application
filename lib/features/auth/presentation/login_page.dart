@@ -87,7 +87,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                         ),
                         const SizedBox(height: 16),
                         const Text(
-                          'Courier Pro',
+                          'Ambox',
                           textAlign: TextAlign.center,
                           style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: Colors.white),
                         ),
