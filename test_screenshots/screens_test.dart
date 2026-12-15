@@ -13,11 +13,13 @@ import 'package:branch_ops/core/network/auth_interceptor.dart';
 import 'package:branch_ops/core/storage/secure_store.dart';
 import 'package:branch_ops/features/auth/application/auth_controller.dart';
 import 'package:branch_ops/features/booking/application/booking_draft.dart';
+import 'package:branch_ops/features/loading_sheet/presentation/manifest_scan_widgets.dart';
 import 'package:branch_ops/router.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../test/support/fakes.dart';
@@ -638,7 +640,12 @@ class _Server {
 void main() {
   setUpAll(_loadFonts);
 
-  Future<ProviderContainer> boot(WidgetTester tester, _Server server, {double height = 844}) async {
+  Future<ProviderContainer> boot(
+    WidgetTester tester,
+    _Server server, {
+    double height = 844,
+    List<Override> extra = const [],
+  }) async {
     tester.view.physicalSize = Size(780, height * 2);
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
@@ -648,6 +655,7 @@ void main() {
       ProviderScope(
         retry: (_, _) => null,
         overrides: [
+          ...extra,
           secureStoreProvider.overrideWithValue(
             MemoryStore()..values.addAll({if (server.signedIn) 'refresh': 'saved', 'company': 'AMAZING_LOGISTICS'}),
           ),
@@ -879,6 +887,26 @@ void main() {
     await t.tap(find.text('PUN-26-1043'));
     await t.pumpAndSettle();
     await shot(t, '17_receive_thc');
+  });
+
+  testWidgets('17b receive THC continuous camera', (t) async {
+    final said = <String>[];
+    final c = await boot(
+      t,
+      _Server(),
+      extra: [
+        manifestScannerProvider.overrideWithValue((context, {required title, required onCode}) async {
+          for (final code in ['AL10041-001', 'AL10042', 'AL10042', 'AL10099']) {
+            said.add(onCode(code).message);
+          }
+        }),
+      ],
+    );
+    await go(t, c, '/receive/m-in');
+    await t.tap(find.byTooltip('Scan'));
+    await t.pumpAndSettle();
+    File('test_screenshots/screens/17b_camera_messages.txt').writeAsStringSync(said.join('\n'));
+    await shot(t, '17b_receive_thc_camera');
   });
 
   testWidgets('18 delivery runs', (t) async {
