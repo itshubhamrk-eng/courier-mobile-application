@@ -187,6 +187,11 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pump();
     expect(find.text('B2 received (2 of 3)'), findsOneWidget);
+    expect(
+      tester.widget<TextField>(find.byKey(const Key('manual-entry'))).focusNode!.hasFocus,
+      isTrue,
+      reason: 'box stays ready for the next typed code',
+    );
     expect(find.text('2 of 3 received'), findsOneWidget);
     expect(camera, findsOneWidget);
 

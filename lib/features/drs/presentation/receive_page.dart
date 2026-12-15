@@ -28,6 +28,7 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
   final _received = <String>{};
   final _scan = TextEditingController();
   final _remarks = TextEditingController();
+  final _manualFocus = FocusNode();
   bool _submitting = false;
   bool _cameraOn = false;
   ScanFeedback? _lastScan;
@@ -37,6 +38,7 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
   void dispose() {
     _scan.dispose();
     _remarks.dispose();
+    _manualFocus.dispose();
     super.dispose();
   }
 
@@ -146,10 +148,12 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
                       TextField(
                         key: const Key('manual-entry'),
                         controller: _scan,
+                        focusNode: _manualFocus,
                         textInputAction: TextInputAction.done,
                         textCapitalization: TextCapitalization.characters,
                         onSubmitted: (v) {
                           _scan.clear();
+                          _manualFocus.requestFocus();
                           if (v.trim().isEmpty) return;
                           _cameraScan(v, value);
                         },
