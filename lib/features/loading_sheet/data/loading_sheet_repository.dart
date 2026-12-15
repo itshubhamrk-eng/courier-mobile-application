@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/format.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_response.dart';
+import '../../auth/data/session.dart';
+import '../../masters/data/masters.dart';
 import '../../shipments/data/shipment_models.dart';
 
 /// A loading sheet is a courier-service manifest (`/api/v1/manifests`).
@@ -66,18 +68,6 @@ class LoadingSheet {
   );
 }
 
-/// How the destination is chosen, same three modes as the web Loading Sheet page.
-enum LoadingMode {
-  /// Send to a hub for sorting (default). Shipments not yet routed to a branch.
-  hub,
-
-  /// Send straight to a branch. Shipments not yet routed to a branch.
-  branch,
-
-  /// At a hub: send shipments onward to the next stop already set on them.
-  nextStop,
-}
-
 /// Statuses a shipment can be loaded from (`ShipmentStatus`).
 const loadableStatuses = {'BOOKED', 'READY_FOR_MANIFEST'};
 
@@ -112,22 +102,15 @@ class LoadingSheetRepository {
   Future<void> removeShipment(String manifestId, String shipmentId) =>
       _api.delete('/api/v1/manifests/$manifestId/shipments/$shipmentId', parse: (_) {});
 
-  /// Shipments at [branchId] that can go on a sheet. For [LoadingMode.nextStop]
-  /// pass [nextLocationId] to get only those headed there; for hub / branch mode
-  /// only shipments not yet routed to a delivery branch are returned.
-  Future<List<ShipmentSummary>> eligible({
-    required String branchId,
-    required LoadingMode mode,
-    String? nextLocationId,
-  }) => _api.get(
+  /// Everything waiting at [branchId] to go on a manifest, as on the web
+  /// Manifest Creation page: routed or not, the lane check happens on create.
+  Future<List<ShipmentSummary>> stock({required String branchId}) => _api.get(
     '/api/v1/shipments',
     query: {
       'currentLocationId': branchId,
       'status': loadableStatuses.toList(),
       'flowType': 'STANDARD',
-      if (mode != LoadingMode.nextStop) 'unassignedDeliveryBranch': true,
-      if (mode == LoadingMode.nextStop && nextLocationId != null) 'nextLocationId': nextLocationId,
-      'size': 100,
+      'size': 500,
       'sort': 'createdDate,asc',
     },
     parse: (d) => PageResponse.fromJson(jMap(d), ShipmentSummary.fromJson).content,
@@ -137,50 +120,66 @@ class LoadingSheetRepository {
   /// outcome of the first call.
   Future<LoadingSheet> create({
     required String branchId,
-    required String destinationId,
-    required LoadingMode mode,
+    required Branch destination,
     required List<String> shipmentIds,
-    String? remarks,
+    required String driverName,
+    required String driverMobile,
+    required String vehicleId,
+    num? hireCharge,
     List<String> outScannedShipmentIds = const [],
   }) => _api.post(
     '/api/v1/manifests',
     body: {
       'bookingBranchId': branchId,
-      'deliveryBranchId': destinationId,
+      'deliveryBranchId': destination.id,
       'deliveryMode': 'BRANCH_DELIVERY',
       'destinationCity': null,
       'shipmentIds': shipmentIds,
-      'hubTransfer': mode == LoadingMode.hub,
+      'hubTransfer': destination.isHub,
       'flowType': 'STANDARD',
-      if (remarks != null && remarks.trim().isNotEmpty) 'remarks': remarks.trim(),
+      'driverName': driverName.trim(),
+      'driverMobile': driverMobile.trim(),
+      'vehicleId': vehicleId,
+      'hireCharge': ?hireCharge,
       if (outScannedShipmentIds.isNotEmpty) 'outScannedShipmentIds': outScannedShipmentIds,
     },
     parse: (d) => LoadingSheet.fromJson(jMap(d)),
   );
 }
 
-/// Why a shipment cannot go on this sheet, or null if it can. A first check on
-/// the phone so staff get an answer right after scanning; the server checks again.
-String? loadingIneligibility(
-  ShipmentSummary s, {
-  required String branchId,
-  required LoadingMode mode,
-  String? destinationId,
-}) {
-  if (s.manifestId != null && !loadableStatuses.contains(s.status)) return 'Already on a manifest.';
-  if (!loadableStatuses.contains(s.status)) return 'Status is ${s.status.replaceAll('_', ' ').toLowerCase()}.';
-  if (s.currentLocationId != branchId) return 'Not at your branch.';
-  if (s.flowType != null && s.flowType != 'STANDARD') return 'Not a standard-flow shipment.';
-  switch (mode) {
-    case LoadingMode.hub:
-    case LoadingMode.branch:
-      if (s.nextLocationId != null || s.deliveryBranchId != null) {
-        return 'Already routed to a branch. Use Next stop.';
-      }
-    case LoadingMode.nextStop:
-      final next = s.nextLocationId ?? s.deliveryBranchId;
-      if (next == null) return 'No next stop set. Use Hub or Branch.';
-      if (destinationId != null && next != destinationId) return 'Headed to a different branch.';
-  }
+/// Where a shipment must go next (a crossing hop or its delivery branch), or
+/// null when the sender decides.
+String? fixedStop(ShipmentSummary s) => s.nextLocationId ?? s.deliveryBranchId;
+
+/// Picked shipments already routed somewhere other than [destinationId]; they
+/// block create, as on the web page. Empty until a destination is chosen.
+List<ShipmentSummary> wrongLane(Iterable<ShipmentSummary> picked, String? destinationId) {
+  if (destinationId == null) return const [];
+  return picked.where((s) {
+    final stop = fixedStop(s);
+    return stop != null && stop != destinationId;
+  }).toList();
+}
+
+/// The tag shown after a destination's name in the Delivery Vendor picker.
+String destinationKind(String? branchType) => switch (branchType) {
+  'HUB' => 'Hub',
+  'CP' => 'CP',
+  'PICKUP_DELIVERY_PARTNER' => 'Vendor',
+  _ => 'Branch',
+};
+
+final _driverMobile = RegExp(r'^[0-9+\- ]{7,20}$');
+
+/// Same rule as the web form.
+bool validDriverMobile(String v) => _driverMobile.hasMatch(v.trim());
+
+String? driverNameError(String v) {
+  if (v.trim().isEmpty) return 'Enter the driver name.';
+  if (v.trim().length > 120) return 'Up to 120 characters.';
   return null;
 }
+
+/// Who may add a hired vehicle: the backend's rule, mirrored by the web page.
+bool canAddVehicle(Session? s) =>
+    s != null && (s.roles.contains('COMPANY_ADMIN') || s.roles.contains('BRANCH_MANAGER') || s.can('VEHICLE_CREATE'));

@@ -5,20 +5,25 @@ import '../../../core/network/api_client.dart';
 import '../../../core/network/api_response.dart';
 
 class Vehicle {
-  const Vehicle({required this.id, required this.number, this.type, this.capacityKg});
+  const Vehicle({required this.id, required this.number, this.type, this.capacityKg, this.hired = false});
 
   final String id;
   final String number;
   final String? type;
   final num? capacityKg;
 
-  String get label => [number, type?.replaceAll('_', ' ').toLowerCase()].nonNulls.join(' · ');
+  /// Added on the spot (web "Hired Vehicle"), not part of the own fleet.
+  final bool hired;
+
+  String get label =>
+      [number, type?.replaceAll('_', ' ').toLowerCase()].nonNulls.join(' · ') + (hired ? ' — Hired' : '');
 
   factory Vehicle.fromJson(Map<String, dynamic> j) => Vehicle(
     id: j['id'] as String,
     number: j['vehicleNumber'] as String? ?? '',
     type: jStr(j['vehicleType']),
     capacityKg: jNum(j['capacityKg']),
+    hired: j['hired'] == true,
   );
 }
 
@@ -121,6 +126,17 @@ class ThcRepository {
     '/api/v1/vehicles',
     query: {'activeOnly': true},
     parse: (d) => jList(d).map(Vehicle.fromJson).toList()..sort((a, b) => a.number.compareTo(b.number)),
+  );
+
+  /// Web "Hired Vehicle": a vehicle added on the spot, flagged hired.
+  Future<Vehicle> addHiredVehicle({required String number, String? description}) => _api.post(
+    '/api/v1/vehicles/hired',
+    body: {
+      'vehicleNumber': number.trim(),
+      'vehicleType': 'OTHER',
+      'remarks': (description == null || description.trim().isEmpty) ? null : description.trim(),
+    },
+    parse: (d) => Vehicle.fromJson(jMap(d)),
   );
 
   /// Drivers and delivery staff. Needs a manager role or `USER_READ`

@@ -1,33 +1,13 @@
 import 'dart:async';
 
-import 'package:branch_ops/core/network/api_client.dart';
 import 'package:branch_ops/core/storage/secure_store.dart';
-import 'package:branch_ops/features/loading_sheet/data/loading_sheet_repository.dart';
 import 'package:branch_ops/features/loading_sheet/presentation/manifest_scan_widgets.dart';
-import 'package:branch_ops/features/shipments/data/shipment_models.dart';
 import 'package:branch_ops/router.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fakes.dart';
-
-ShipmentSummary _s({
-  String status = 'BOOKED',
-  String? at = 'branch-1',
-  String? next,
-  String? delivery,
-  String? manifestId,
-}) => ShipmentSummary(
-  id: 'x',
-  shipmentNumber: 'S',
-  trackingNumber: 'A',
-  status: status,
-  currentLocationId: at,
-  nextLocationId: next,
-  deliveryBranchId: delivery,
-  manifestId: manifestId,
-);
 
 Map<String, dynamic> _shipmentJson(String id, String awb, {int pkg = 1, num weight = 5}) => {
   'id': id,
@@ -42,210 +22,24 @@ Map<String, dynamic> _shipmentJson(String id, String awb, {int pkg = 1, num weig
 };
 
 void main() {
-  group('eligibility check after scan', () {
-    const b = 'branch-1';
-    test('unrouted booked shipment at this branch can go to a hub', () {
-      expect(loadingIneligibility(_s(), branchId: b, mode: LoadingMode.hub), isNull);
-    });
-    test('already on a sheet', () {
-      expect(
-        loadingIneligibility(
-          _s(status: 'MANIFEST_CREATED', manifestId: 'm1'),
-          branchId: b,
-          mode: LoadingMode.hub,
-        ),
-        'Already on a manifest.',
-      );
-    });
-    test('at another branch', () {
-      expect(
-        loadingIneligibility(
-          _s(at: 'other'),
-          branchId: b,
-          mode: LoadingMode.branch,
-        ),
-        'Not at your branch.',
-      );
-    });
-    test('routed shipment must use next stop, and match it', () {
-      expect(
-        loadingIneligibility(
-          _s(next: 'b9'),
-          branchId: b,
-          mode: LoadingMode.hub,
-        ),
-        contains('Next stop'),
-      );
-      expect(
-        loadingIneligibility(
-          _s(next: 'b9'),
-          branchId: b,
-          mode: LoadingMode.nextStop,
-          destinationId: 'b9',
-        ),
-        isNull,
-      );
-      expect(
-        loadingIneligibility(
-          _s(next: 'b9'),
-          branchId: b,
-          mode: LoadingMode.nextStop,
-          destinationId: 'b7',
-        ),
-        'Headed to a different branch.',
-      );
-    });
-  });
-
-  group('requests', () {
-    late FakeAdapter adapter;
-    late LoadingSheetRepository repo;
-    setUp(() {
-      adapter = FakeAdapter(
-        (r) async => (
-          status: 200,
-          body: ok(
-            r.method == 'POST' ? {'id': 'm1', 'manifestNumber': 'LS-1', 'status': 'CREATED'} : {'content': <Object>[]},
-          ),
-        ),
-      );
-      repo = LoadingSheetRepository(
-        ApiClient(Dio(BaseOptions(baseUrl: 'https://api.test'))..httpClientAdapter = adapter),
-      );
-    });
-
-    test('hub and branch modes ask only for unrouted shipments at this branch', () async {
-      await repo.eligible(branchId: 'branch-1', mode: LoadingMode.hub);
-      final q = adapter.requests.single.queryParameters;
-      expect(q['currentLocationId'], 'branch-1');
-      expect(q['unassignedDeliveryBranch'], true);
-      expect(q['status'], ['BOOKED', 'READY_FOR_MANIFEST']);
-    });
-
-    test('next-stop mode filters by the next location', () async {
-      await repo.eligible(branchId: 'hub-1', mode: LoadingMode.nextStop, nextLocationId: 'b9');
-      final q = adapter.requests.single.queryParameters;
-      expect(q['nextLocationId'], 'b9');
-      expect(q.containsKey('unassignedDeliveryBranch'), isFalse);
-    });
-
-    test('create sends out scanned ids only when there are some, and reads the count', () async {
-      await repo.create(
-        branchId: 'branch-1',
-        destinationId: 'hub-1',
-        mode: LoadingMode.hub,
-        shipmentIds: ['s1', 's2'],
-        outScannedShipmentIds: ['s1'],
-      );
-      await repo.create(branchId: 'branch-1', destinationId: 'hub-1', mode: LoadingMode.hub, shipmentIds: ['s1']);
-      expect((adapter.requests[0].data as Map)['outScannedShipmentIds'], ['s1']);
-      expect((adapter.requests[1].data as Map).containsKey('outScannedShipmentIds'), isFalse);
-      expect(LoadingSheet.fromJson({'id': 'm', 'outScannedCount': 2}).outScannedCount, 2);
-      expect(LoadingSheet.fromJson({'id': 'm'}).outScannedCount, isNull);
-    });
-
-    test('create marks hub transfers', () async {
-      await repo.create(branchId: 'branch-1', destinationId: 'hub-1', mode: LoadingMode.hub, shipmentIds: ['s1']);
-      final body = adapter.requests.single.data as Map<String, dynamic>;
-      expect(body['hubTransfer'], true);
-      expect(body['deliveryMode'], 'BRANCH_DELIVERY');
-      expect(body['shipmentIds'], ['s1']);
-    });
-  });
-
-  testWidgets('new sheet: assigned hub preselected, scan adds, totals, create once', (tester) async {
-    final creates = <RequestOptions>[];
-    final container = await pumpSignedInApp(tester, (r) async {
-      switch (r.path) {
-        case '/api/v1/branches/directory':
-          return (
-            status: 200,
-            body: ok({
-              'content': [
-                {
-                  'id': 'branch-1',
-                  'branchCode': 'PUN',
-                  'branchName': 'Pune',
-                  'branchType': 'BRANCH',
-                  'assignedHubId': 'hub-1',
-                },
-                {'id': 'hub-1', 'branchCode': 'HUB', 'branchName': 'Central Hub', 'branchType': 'HUB'},
-              ],
-            }),
-          );
-        case '/api/v1/shipments':
-          return (
-            status: 200,
-            body: ok({
-              'content': [
-                _shipmentJson('s1', 'AWB1', pkg: 2, weight: 10),
-                _shipmentJson('s2', 'AWB2', pkg: 1, weight: 4.5),
-              ],
-            }),
-          );
-        case '/api/v1/shipments/track/AWB9':
-          return (status: 200, body: ok({..._shipmentJson('s9', 'AWB9'), 'currentLocationId': 'elsewhere'}));
-        case '/api/v1/manifests' when r.method == 'POST':
-          creates.add(r);
-          return (
-            status: 201,
-            body: ok({'id': 'm1', 'manifestNumber': 'LS-1', 'status': 'CREATED', 'shipmentCount': 2}),
-          );
-        case '/api/v1/manifests/m1':
-          return (
-            status: 200,
-            body: ok({'id': 'm1', 'manifestNumber': 'LS-1', 'status': 'CREATED', 'shipmentCount': 2}),
-          );
-        case '/api/v1/manifests/m1/shipments':
-          return (status: 200, body: ok([_shipmentJson('s1', 'AWB1'), _shipmentJson('s2', 'AWB2')]));
-        default:
-          return (status: 200, body: ok(null));
-      }
-    });
-    unawaited(container.read(routerProvider).push('/loading-sheets/new'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Central Hub'), findsOneWidget, reason: 'assigned hub preselected');
-    expect(find.text('Eligible shipments (2)'), findsOneWidget);
-
-    await tester.enterText(find.widgetWithText(TextField, 'Scan or type shipment no. to add'), 'AWB2');
-    await tester.testTextInput.receiveAction(TextInputAction.done);
-    await tester.pumpAndSettle();
-    expect(find.text('BK-s2 added.'), findsOneWidget);
-    expect(find.text('4.5 kg'), findsWidgets);
-
-    await tester.enterText(find.widgetWithText(TextField, 'Scan or type shipment no. to add'), 'AWB9');
-    await tester.testTextInput.receiveAction(TextInputAction.done);
-    await tester.pumpAndSettle();
-    expect(find.text('AWB9 cannot be loaded: Not at your branch.'), findsOneWidget);
-
-    await tester.tap(find.text('Select all'));
-    await tester.pumpAndSettle();
-    expect(find.text('14.5 kg'), findsOneWidget, reason: 'total weight of both');
-
-    // Let the message snackbar (it floats over the action bar) time out first.
-    await tester.pump(const Duration(seconds: 5));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Create manifest'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Create'));
-    await tester.pumpAndSettle();
-
-    expect(creates, hasLength(1));
-    expect((creates.single.data as Map)['shipmentIds'], ['s1', 's2']);
-    expect(find.text('LS-1'), findsWidgets, reason: 'opens the new sheet');
-    expect(find.text('Finalize Manifest'), findsOneWidget);
-  });
-
   group('scan on manifest create', () {
     const outScan = ['HUB_OUT_SCAN'];
     const exception = ['HUB_OUT_SCAN', 'HUB_EXCEPTION_MANAGE'];
     const base = ['DASHBOARD_READ', 'SHIPMENT_READ', 'MANIFEST_CREATE', 'MANIFEST_READ'];
 
-    Future<({List<RequestOptions> creates, List<RequestOptions> shorts})> open(
+    Future<
+      ({List<RequestOptions> creates, List<RequestOptions> shorts, List<RequestOptions> hired, int Function() loads})
+    >
+    open(
       WidgetTester tester, {
       required List<String> extra,
-      required List<String> codes,
+      List<String> codes = const [],
+      List<String> roles = const ['BOOKING_OPERATOR'],
+      bool stockFails = false,
+      List<Map<String, dynamic>> vehicles = const [
+        {'id': 'v1', 'vehicleNumber': 'MH12AB1234'},
+        {'id': 'v2', 'vehicleNumber': 'MH12XY0001', 'hired': true},
+      ],
       Map<String, dynamic>? created,
       bool everyPiece = false,
       List<Map<String, dynamic>>? shipments,
@@ -256,6 +50,8 @@ void main() {
     }) async {
       final creates = <RequestOptions>[];
       final shorts = <RequestOptions>[];
+      final hired = <RequestOptions>[];
+      var stockLoads = 0;
       final container = await pumpSignedInApp(
         tester,
         (r) async {
@@ -273,17 +69,36 @@ void main() {
                       'assignedHubId': 'hub-1',
                     },
                     {'id': 'hub-1', 'branchCode': 'HUB', 'branchName': 'Central Hub', 'branchType': 'HUB'},
+                    {'id': 'b-9', 'branchCode': 'SAT', 'branchName': 'Satara', 'branchType': 'BRANCH'},
+                    {
+                      'id': 'v-1',
+                      'branchCode': 'VEN',
+                      'branchName': 'Speedy Couriers',
+                      'branchType': 'PICKUP_DELIVERY_PARTNER',
+                    },
                   ],
                 }),
               );
             case '/api/v1/shipments':
+              stockLoads++;
               if (hold != null) await hold.future;
+              if (stockFails) return (status: 500, body: errorBody('Down'));
               return (
                 status: 200,
                 body: ok({
                   'content': shipments ?? [_shipmentJson('s1', 'AWB1'), _shipmentJson('s2', 'AWB2')],
                 }),
               );
+            case '/api/v1/vehicles':
+              return (status: 200, body: ok(vehicles));
+            case '/api/v1/vehicles/hired':
+              hired.add(r);
+              return (status: 201, body: ok({'id': 'v9', 'vehicleNumber': 'MH14ZZ9999', 'hired': true}));
+            case final p when p.startsWith('/api/v1/shipments/track/'):
+              if (p.endsWith('/BK-s7')) {
+                return (status: 200, body: ok({..._shipmentJson('s7', 'AWB7'), 'status': 'DISPATCHED'}));
+              }
+              return (status: 404, body: errorBody('Not found', code: 'NOT_FOUND'));
             case '/api/v1/manifests' when r.method == 'POST':
               creates.add(r);
               if (createTimesOut) throw DioException(requestOptions: r, type: DioExceptionType.receiveTimeout);
@@ -302,6 +117,7 @@ void main() {
           }
         },
         permissions: [...base, ...extra],
+        roles: roles,
         overrides: [
           manifestScannerProvider.overrideWithValue((context, {required title, required onCode}) async {
             for (final c in codes) {
@@ -321,7 +137,7 @@ void main() {
       } else {
         await tester.pumpAndSettle();
       }
-      return (creates: creates, shorts: shorts);
+      return (creates: creates, shorts: shorts, hired: hired, loads: () => stockLoads);
     }
 
     /// The success animation keeps running behind a dialog, so settle by time, not by idle.
@@ -331,6 +147,29 @@ void main() {
       }
     }
 
+    Future<void> chooseVehicle(WidgetTester tester, String label) async {
+      await tester.ensureVisible(find.byType(DropdownButtonFormField<String>));
+      await tester.tap(find.byType(DropdownButtonFormField<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(label).last);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> fillPanel(WidgetTester tester) async {
+      await tester.ensureVisible(find.byKey(const ValueKey('driver-name')));
+      await tester.enterText(find.byKey(const ValueKey('driver-name')), 'Ramesh');
+      await tester.enterText(find.byKey(const ValueKey('driver-mobile')), '9876543210');
+      await chooseVehicle(tester, 'MH12AB1234');
+    }
+
+    Future<void> tapCreate(WidgetTester tester) async {
+      // Let message snackbars (they float over the action bar) time out first.
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('create-manifest')));
+      await tester.pumpAndSettle();
+    }
+
     Future<void> scanAndCreate(WidgetTester tester, {List<String> tick = const []}) async {
       await tester.tap(find.byTooltip('Scan'));
       await tester.pumpAndSettle();
@@ -338,8 +177,8 @@ void main() {
         await tester.tap(find.text(t));
         await tester.pumpAndSettle();
       }
-      await tester.tap(find.text('Create manifest'));
-      await tester.pumpAndSettle();
+      await fillPanel(tester);
+      await tapCreate(tester);
     }
 
     testWidgets('scanned shipment is out scanned, hand-ticked one is only loaded', (tester) async {
@@ -551,7 +390,7 @@ void main() {
       expect(find.text('Scanned'), findsOneWidget);
     });
 
-    testWidgets('camera scan button is disabled while the eligible list loads', (tester) async {
+    testWidgets('camera scan button is disabled while the stock list loads', (tester) async {
       final hold = Completer<void>();
       await open(tester, extra: outScan, codes: ['AWB1'], hold: hold);
       expect(tester.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.camera_alt_outlined)).onPressed, isNull);
@@ -561,6 +400,133 @@ void main() {
         tester.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.camera_alt_outlined)).onPressed,
         isNotNull,
       );
+    });
+
+    Map<String, dynamic> routed(String id, String awb, String to) => {
+      ..._shipmentJson(id, awb),
+      'deliveryBranchId': to,
+    };
+
+    testWidgets('opens on the stock list, typing filters, Add ticks and moves to top', (tester) async {
+      await open(
+        tester,
+        extra: const [],
+        shipments: [_shipmentJson('s1', 'AWB1'), _shipmentJson('s2', 'AWB2'), _shipmentJson('s3', 'AWB3')],
+      );
+      expect(find.text('3 waiting'), findsOneWidget);
+      expect(find.text('Select shipments first'), findsOneWidget);
+      await tester.enterText(find.byKey(const ValueKey('scan-field')), 's3');
+      await tester.pumpAndSettle();
+      expect(find.text('1 of 3 match'), findsOneWidget);
+      await tester.tap(find.text('Add'));
+      await tester.pumpAndSettle();
+      expect(find.text('BK-s3 added to manifest.'), findsOneWidget);
+      expect(find.text('3 waiting'), findsOneWidget);
+      expect(find.text('Create manifest (1)'), findsOneWidget);
+      final top = tester.getTopLeft(find.text('BK-s3')).dy;
+      expect(top, lessThan(tester.getTopLeft(find.text('BK-s1')).dy), reason: 'picked row moves to the top');
+    });
+
+    testWidgets('a code not in stock is looked up and its status explained', (tester) async {
+      await open(tester, extra: const []);
+      await tester.enterText(find.byKey(const ValueKey('scan-field')), 'BK-s7');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(find.text('BK-s7 is dispatched and not waiting here.'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('scan-field')), 'NOPE1');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(find.text('No shipment found for NOPE1.'), findsOneWidget);
+    });
+
+    testWidgets('create is blocked until driver, contact and vehicle are valid', (tester) async {
+      final r = await open(tester, extra: const []);
+      await tester.tap(find.text('BK-s1'));
+      await tester.pumpAndSettle();
+      await tapCreate(tester);
+      expect(r.creates, isEmpty);
+      expect(find.text('Enter the driver name.'), findsOneWidget);
+      expect(find.text('Enter a valid contact no. (7–20 digits).'), findsOneWidget);
+      expect(find.text('Choose a vehicle.'), findsOneWidget);
+      await tester.enterText(find.byKey(const ValueKey('driver-name')), 'Ramesh');
+      await tester.enterText(find.byKey(const ValueKey('driver-mobile')), '12345');
+      await chooseVehicle(tester, 'MH12AB1234');
+      await tapCreate(tester);
+      expect(r.creates, isEmpty, reason: 'contact no. too short');
+      expect(find.text('Create'), findsNothing, reason: 'no confirm dialog');
+    });
+
+    testWidgets('wrong lane: a shipment routed elsewhere blocks create', (tester) async {
+      await open(tester, extra: const [], shipments: [_shipmentJson('s1', 'AWB1'), routed('s2', 'AWB2', 'b-9')]);
+      expect(find.text('Next stop: Satara'), findsOneWidget);
+      await tester.tap(find.text('BK-s2'));
+      await tester.pumpAndSettle();
+      expect(find.text('BK-s2 is headed elsewhere. Untick them or choose their next stop.'), findsOneWidget);
+      expect(tester.widget<ButtonStyleButton>(find.byKey(const ValueKey('create-manifest'))).onPressed, isNull);
+      await tester.ensureVisible(find.byKey(const ValueKey('destination-field')));
+      await tester.tap(find.byKey(const ValueKey('destination-field')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextField, 'Search hub, branch or vendor'), 'sat');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Satara'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('headed elsewhere'), findsNothing);
+      expect(find.text('Satara · Branch'), findsOneWidget);
+    });
+
+    testWidgets('create posts driver and vehicle once, then reloads the list', (tester) async {
+      final r = await open(tester, extra: const []);
+      expect(find.text('Central Hub · Hub'), findsOneWidget, reason: 'own hub preselected');
+      await tester.tap(find.text('Select all'));
+      await tester.pumpAndSettle();
+      await fillPanel(tester);
+      await tapCreate(tester);
+      await tester.tap(find.text('Create'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.text('Manifest LS-1 created. Dispatch it from Manifest Dispatch.'), findsOneWidget);
+      await settleWithDialog(tester);
+      expect(r.creates, hasLength(1));
+      final body = r.creates.single.data as Map;
+      expect(body['shipmentIds'], ['s1', 's2']);
+      expect(body['deliveryBranchId'], 'hub-1');
+      expect(body['hubTransfer'], true);
+      expect(body['driverName'], 'Ramesh');
+      expect(body['driverMobile'], '9876543210');
+      expect(body['vehicleId'], 'v1');
+      expect(body.containsKey('hireCharge'), isFalse);
+      expect(r.loads(), 2, reason: 'stock reloads after create');
+    });
+
+    testWidgets('hired vehicle: added, selected, and its charge resets on vehicle change', (tester) async {
+      final r = await open(tester, extra: const [], roles: const ['BRANCH_MANAGER']);
+      await tester.ensureVisible(find.text('Hired Vehicle'));
+      await tester.tap(find.text('Hired Vehicle'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('new-vehicle-number')), 'MH14ZZ9999');
+      await tester.ensureVisible(find.text('Save vehicle'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save vehicle'));
+      await tester.pumpAndSettle();
+      expect((r.hired.single.data as Map)['vehicleType'], 'OTHER');
+      expect(find.text('MH14ZZ9999 — Hired'), findsOneWidget);
+      await tester.enterText(find.byKey(const ValueKey('hire-charge')), '1500');
+      await chooseVehicle(tester, 'MH12XY0001 — Hired');
+      expect(tester.widget<TextField>(find.byKey(const ValueKey('hire-charge'))).controller!.text, isEmpty);
+      await chooseVehicle(tester, 'MH12AB1234');
+      expect(find.byKey(const ValueKey('hire-charge')), findsNothing);
+    });
+
+    testWidgets('no Hired Vehicle link without permission', (tester) async {
+      await open(tester, extra: const []);
+      expect(find.text('Hired Vehicle'), findsNothing);
+    });
+
+    testWidgets('stock load failure offers a retry', (tester) async {
+      await open(tester, extra: const [], stockFails: true);
+      expect(find.text('Retry'), findsOneWidget);
     });
   });
 }

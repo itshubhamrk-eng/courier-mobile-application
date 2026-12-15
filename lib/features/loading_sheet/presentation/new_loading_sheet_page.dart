@@ -1,27 +1,32 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/format.dart';
 import '../../../core/network/api_exception.dart';
+import '../../../core/scan_code.dart';
+import '../../../core/storage/secure_store.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/result_animation.dart';
 import '../../../core/widgets/state_views.dart';
-import '../../../core/widgets/status_badge.dart';
+import '../../../core/widgets/ui.dart';
 import '../../auth/application/auth_controller.dart';
-import '../../../core/storage/secure_store.dart';
-import '../../quick_scan/data/quick_scan_repository.dart';
 import '../../masters/data/masters.dart';
-import '../../shipments/data/shipment_models.dart';
-import '../../shipments/data/shipment_repository.dart';
-import '../data/loading_sheet_repository.dart';
-import '../data/manifest_scan_session.dart';
+import '../../quick_scan/data/quick_scan_repository.dart';
 import '../../quick_scan/data/short_note.dart';
 import '../../quick_scan/presentation/short_note_dialog.dart';
+import '../../shipments/data/shipment_models.dart';
+import '../../shipments/data/shipment_repository.dart';
+import '../../thc/data/thc_repository.dart';
+import '../data/loading_sheet_repository.dart';
+import '../data/manifest_scan_session.dart';
+import 'manifest_panel.dart';
 import 'manifest_scan_widgets.dart';
-import '../../../core/scan_code.dart';
-import '../../../core/widgets/ui.dart';
 
+/// Manifest Create, laid out like the web Hub Operations > Manifest Creation page:
+/// everything waiting here, a scan box, and "This manifest" (Delivery Vendor,
+/// driver, vehicle). Camera scans also count as out scan (see [ManifestScanSession]).
 class NewLoadingSheetPage extends ConsumerStatefulWidget {
   const NewLoadingSheetPage({super.key});
 
@@ -30,31 +35,52 @@ class NewLoadingSheetPage extends ConsumerStatefulWidget {
 }
 
 class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
-  LoadingMode _mode = LoadingMode.hub;
-  String? _destinationId;
+  /// Waiting stock; a picked shipment moves to the top.
+  List<ShipmentSummary> _stock = const [];
   final _selected = <String>{};
+  bool _loading = true;
+  Object? _error;
+  int _generation = 0;
+
   final _scan = TextEditingController();
-  final _remarks = TextEditingController();
+  String _filter = '';
+
+  Branch? _destination;
+  final _driverName = TextEditingController();
+  final _driverMobile = TextEditingController();
+  final _hireCharge = TextEditingController();
+  String? _vehicleId;
+
+  /// Hired vehicles added here, until the vehicle list reloads with them.
+  final _addedVehicles = <Vehicle>[];
+  bool _addingVehicle = false;
+  bool _savingVehicle = false;
+  final _newVehicleNumber = TextEditingController();
+  final _newVehicleNote = TextEditingController();
+
+  /// Errors show once a create has been tried.
+  bool _tried = false;
+  bool _submitting = false;
 
   /// What was physically scanned here; only these shipments are out-scanned on create.
   ManifestScanSession _session = ManifestScanSession();
-
-  List<ShipmentSummary> _eligible = const [];
-
-  /// All loadable shipments at this branch (next-stop mode only), to offer destinations.
-  List<ShipmentSummary> _routed = const [];
-  bool _loading = false;
-  Object? _error;
-  bool _submitting = false;
-  int _generation = 0;
 
   String get _branchId => ref.read(sessionProvider)!.operatingBranchId!;
 
   @override
   void initState() {
     super.initState();
+    _loadStock();
     WidgetsBinding.instance.addPostFrameCallback((_) => _applyDefaultHub());
     _loadEveryPiece();
+  }
+
+  @override
+  void dispose() {
+    for (final c in [_scan, _driverName, _driverMobile, _hireCharge, _newVehicleNumber, _newVehicleNote]) {
+      c.dispose();
+    }
+    super.dispose();
   }
 
   Future<void> _loadEveryPiece() async {
@@ -68,139 +94,197 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
     await ref.read(secureStoreProvider).writeValue(everyPieceKey, v ? '1' : '0').catchError((_) {});
   }
 
-  /// A new selection (mode or destination changed): nothing scanned before counts any more.
-  void _resetSession() => _session = ManifestScanSession()..everyPiece = _session.everyPiece;
+  /// A branch's own hub is the usual first stop, so it starts selected.
+  Future<void> _applyDefaultHub() async {
+    final branches = await ref.read(branchNamesProvider.future).catchError((_) => <String, Branch>{});
+    final hub = branches[branches[_branchId]?.assignedHubId];
+    if (mounted && _destination == null && hub != null && hub.isHub) setState(() => _destination = hub);
+  }
+
+  /// Ticks stay on shipments that are still waiting.
+  Future<void> _loadStock() async {
+    final generation = ++_generation;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final list = await ref.read(loadingSheetRepositoryProvider).stock(branchId: _branchId);
+      if (!mounted || generation != _generation) return;
+      final ids = list.map((s) => s.id).toSet();
+      setState(() {
+        _stock = list;
+        for (final id in _selected.where((id) => !ids.contains(id)).toList()) {
+          _deselect(id);
+        }
+      });
+    } catch (e) {
+      if (mounted && generation == _generation) setState(() => _error = e);
+    } finally {
+      if (mounted && generation == _generation) setState(() => _loading = false);
+    }
+  }
 
   void _deselect(String id) {
     _selected.remove(id);
     _session.forget(id);
   }
 
-  @override
-  void dispose() {
-    _scan.dispose();
-    _remarks.dispose();
-    super.dispose();
+  List<ShipmentSummary> get _visible {
+    final q = _filter.trim().toLowerCase();
+    if (q.isEmpty) return _stock;
+    return _stock
+        .where((s) => s.shipmentNumber.toLowerCase().contains(q) || s.trackingNumber.toLowerCase().contains(q))
+        .toList();
   }
 
-  Future<void> _applyDefaultHub() async {
-    final branches = await ref.read(branchNamesProvider.future).catchError((_) => <String, Branch>{});
-    final hubId = branches[_branchId]?.assignedHubId;
-    if (!mounted) return;
-    if (_mode == LoadingMode.hub && _destinationId == null && hubId != null && branches[hubId]?.isHub == true) {
-      await _setDestination(hubId);
-    }
-  }
+  List<ShipmentSummary> get _picked => _stock.where((s) => _selected.contains(s.id)).toList();
 
-  Future<void> _setMode(LoadingMode mode) async {
+  /// Ticks [s] and moves it to the top, so the latest scan is always in view.
+  void _pick(ShipmentSummary s) {
+    final already = _selected.contains(s.id);
     setState(() {
-      _mode = mode;
-      _destinationId = null;
-      _selected.clear();
-      _resetSession();
-      _eligible = const [];
-      _routed = const [];
-      _error = null;
+      _selected.add(s.id);
+      _stock = [s, ..._stock.where((r) => r.id != s.id)];
+      _scan.clear();
+      _filter = '';
     });
-    if (mode == LoadingMode.hub) await _applyDefaultHub();
-    if (mode == LoadingMode.nextStop) await _loadRouted();
+    showSuccess(context, already ? '${s.displayNo} is already on this manifest.' : '${s.displayNo} added to manifest.');
   }
 
-  Future<void> _loadRouted() async {
-    final generation = ++_generation;
-    setState(() => _loading = true);
-    try {
-      final all = await ref
-          .read(loadingSheetRepositoryProvider)
-          .eligible(branchId: _branchId, mode: LoadingMode.nextStop);
-      if (mounted && generation == _generation) setState(() => _routed = all);
-    } catch (e) {
-      if (mounted && generation == _generation) setState(() => _error = e);
-    } finally {
-      if (mounted && generation == _generation) setState(() => _loading = false);
-    }
-  }
-
-  Future<void> _setDestination(String? id) async {
-    final generation = ++_generation;
-    setState(() {
-      _destinationId = id;
-      _selected.clear();
-      _resetSession();
-      _eligible = const [];
-      _error = null;
-      _loading = id != null;
-    });
-    if (id == null) return;
-    try {
-      final list = await ref
-          .read(loadingSheetRepositoryProvider)
-          .eligible(branchId: _branchId, mode: _mode, nextLocationId: _mode == LoadingMode.nextStop ? id : null);
-      if (mounted && generation == _generation) setState(() => _eligible = list);
-    } catch (e) {
-      if (mounted && generation == _generation) setState(() => _error = e);
-    } finally {
-      if (mounted && generation == _generation) setState(() => _loading = false);
-    }
-  }
-
-  /// Scanned or typed shipment no.: select it if eligible, otherwise say why not.
-  Future<void> _addByAwb(String raw) async {
-    final awb = raw.trim();
-    if (awb.isEmpty) return;
-    _scan.clear();
-    final local = _eligible
-        .where((s) => matchesScan(trackingNumber: s.trackingNumber, shipmentNumber: s.shipmentNumber, raw: awb))
-        .firstOrNull;
-    if (local != null) {
-      if (_selected.contains(local.id)) {
-        showSuccess(context, '${local.displayNo} is already selected.');
-      } else {
-        setState(() => _selected.add(local.id));
-        showSuccess(context, '${local.displayNo} added.');
-      }
+  /// Add / Enter: an exact shipment no. or AWB, else the only match, else say why not.
+  Future<void> _add() async {
+    final raw = _scan.text.trim();
+    if (raw.isEmpty || _loading) return;
+    final rows = _visible;
+    final hit =
+        _stock
+            .where((s) => matchesScan(trackingNumber: s.trackingNumber, shipmentNumber: s.shipmentNumber, raw: raw))
+            .firstOrNull ??
+        (rows.length == 1 ? rows.first : null);
+    if (hit != null) return _pick(hit);
+    if (rows.isNotEmpty) {
+      showWarning(context, '${rows.length} shipments match "$raw". Pick one from the list.');
       return;
     }
+    setState(() {
+      _scan.clear();
+      _filter = '';
+    });
     try {
-      final detail = await ref.read(shipmentRepositoryProvider).byAwb(awb);
+      final detail = await ref.read(shipmentRepositoryProvider).byAwb(raw);
       if (!mounted) return;
       final s = ShipmentSummary.fromJson(detail.raw);
-      final reason =
-          loadingIneligibility(s, branchId: _branchId, mode: _mode, destinationId: _destinationId) ??
-          'Not in the eligible list for this destination.';
-      showFailure(context, ApiException(ApiErrorKind.validation, '$awb cannot be loaded: $reason'));
+      final status = s.status.replaceAll('_', ' ').toLowerCase();
+      showFailure(context, ApiException(ApiErrorKind.validation, '${s.displayNo} is $status and not waiting here.'));
     } on ApiException catch (e) {
       if (!mounted) return;
       showFailure(
         context,
-        e.kind == ApiErrorKind.notFound ? ApiException(ApiErrorKind.notFound, 'No shipment found for $awb.') : e,
+        e.kind == ApiErrorKind.notFound ? ApiException(ApiErrorKind.notFound, 'No shipment found for $raw.') : e,
       );
     }
   }
 
   /// Camera stays open; each label ticks its shipment and records it as scanned.
-  Future<void> _scanAwb() => ref.read(manifestScannerProvider)(
+  Future<void> _scanCamera() => ref.read(manifestScannerProvider)(
     context,
     title: 'Scan shipments',
     onCode: (code) {
-      final feedback = _session.onCode(code, _eligible);
+      final feedback = _session.onCode(code, _stock);
       final id = _session.lastAddedId;
-      if (id != null && mounted) setState(() => _selected.add(id));
+      if (id != null && mounted) {
+        final s = _stock.firstWhere((r) => r.id == id);
+        setState(() {
+          _selected.add(id);
+          _stock = [s, ..._stock.where((r) => r.id != id)];
+        });
+      }
       return feedback;
     },
   );
 
+  List<Vehicle> _vehicles() {
+    final loaded = ref.watch(vehiclesProvider).value ?? const <Vehicle>[];
+    return [...loaded, ..._addedVehicles.where((a) => !loaded.any((v) => v.id == a.id))];
+  }
+
+  Vehicle? get _vehicle => _vehicles().where((v) => v.id == _vehicleId).firstOrNull;
+
+  void _setVehicle(String? id) => setState(() {
+    _vehicleId = id;
+    // A charge is agreed for one vehicle; it must not carry over to the next one picked.
+    _hireCharge.clear();
+  });
+
+  Future<void> _saveHiredVehicle() async {
+    final number = _newVehicleNumber.text.trim();
+    if (number.isEmpty || number.length > 30 || _savingVehicle) {
+      showWarning(context, 'Enter the vehicle no. (up to 30 characters).');
+      return;
+    }
+    setState(() => _savingVehicle = true);
+    try {
+      final v = await ref
+          .read(thcRepositoryProvider)
+          .addHiredVehicle(number: number, description: _newVehicleNote.text);
+      if (!mounted) return;
+      setState(() {
+        _addedVehicles.add(v);
+        _addingVehicle = false;
+        _newVehicleNumber.clear();
+        _newVehicleNote.clear();
+      });
+      _setVehicle(v.id);
+      showSuccess(context, 'Vehicle ${v.number} added and selected.');
+    } on ApiException catch (e) {
+      if (mounted) showFailure(context, e);
+    } finally {
+      if (mounted) setState(() => _savingVehicle = false);
+    }
+  }
+
+  String? get _driverNameError => _tried ? driverNameError(_driverName.text) : null;
+  String? get _driverMobileError =>
+      _tried && !validDriverMobile(_driverMobile.text) ? 'Enter a valid contact no. (7–20 digits).' : null;
+
+  String _wrongLaneText(List<ShipmentSummary> wrong) {
+    final numbers = wrong.map((s) => s.displayNo).toList();
+    final shown = numbers.take(3).join(', ');
+    final more = numbers.length > 3 ? ' and ${numbers.length - 3} more' : '';
+    return '$shown$more ${numbers.length == 1 ? 'is' : 'are'} headed elsewhere. Untick them or choose their next stop.';
+  }
+
+  void _afterCreate() => setState(() {
+    _selected.clear();
+    _session = ManifestScanSession()..everyPiece = _session.everyPiece;
+    _driverName.clear();
+    _driverMobile.clear();
+    _hireCharge.clear();
+    _vehicleId = null;
+    _tried = false;
+    _submitting = false;
+  });
+
   Future<void> _create() async {
-    final dest = _destinationId;
-    if (dest == null || _selected.isEmpty || _submitting) return;
-    final branches = ref.read(branchNamesProvider).value ?? const {};
-    final picked = _eligible.where((s) => _selected.contains(s.id)).toList();
+    if (_submitting) return;
+    setState(() => _tried = true);
+    final dest = _destination;
+    final vehicle = _vehicle;
+    final picked = _picked;
+    if (picked.isEmpty ||
+        dest == null ||
+        vehicle == null ||
+        driverNameError(_driverName.text) != null ||
+        !validDriverMobile(_driverMobile.text) ||
+        wrongLane(picked, dest.id).isNotEmpty) {
+      showWarning(context, 'Fill in the highlighted fields first.');
+      return;
+    }
     final ok = await confirmAction(
       context,
       title: 'Create manifest?',
-      message:
-          '${picked.length} shipments to ${branches[dest]?.label ?? 'the selected branch'}.\n'
-          'They will be reserved for this sheet.',
+      message: '${picked.length} shipments to ${dest.label}, vehicle ${vehicle.number}.',
       confirmLabel: 'Create',
     );
     if (!ok || !mounted) return;
@@ -246,14 +330,20 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
           .read(loadingSheetRepositoryProvider)
           .create(
             branchId: _branchId,
-            destinationId: dest,
-            mode: _mode,
+            destination: dest,
             shipmentIds: picked.map((s) => s.id).toList(),
-            remarks: _remarks.text,
+            driverName: _driverName.text,
+            driverMobile: _driverMobile.text,
+            vehicleId: vehicle.id,
+            hireCharge: vehicle.hired ? num.tryParse(_hireCharge.text.trim()) : null,
             outScannedShipmentIds: outIds,
           );
       if (!mounted) return;
-      showSubmitSuccess(context, '${sheet.number} is ready.', title: 'Manifest created');
+      showSubmitSuccess(
+        context,
+        'Manifest ${sheet.number} created. Dispatch it from Manifest Dispatch.',
+        title: 'Manifest created',
+      );
       // The backend out-scans all or nothing: if it did not record the out scan, a short note
       // must not be raised for a shipment that was never out scanned.
       final notRecorded = outIds.isNotEmpty && (sheet.outScannedCount ?? -1) < outIds.length;
@@ -298,7 +388,8 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
       }
       await _recoverShorts(shorts, awbOf, failed, unconfirmed);
       if (!mounted) return;
-      context.pushReplacement('/loading-sheets/${sheet.id}');
+      _afterCreate();
+      await _loadStock();
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() => _submitting = false);
@@ -326,7 +417,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
       } else {
         showSubmitFailure(context, e, title: 'Manifest not created');
         // Something changed on the server (e.g. another user loaded a shipment): refresh the list.
-        await _setDestination(dest);
+        await _loadStock();
       }
     }
   }
@@ -393,27 +484,204 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
     return _session.everyPiece && t != null && !t.complete ? 'Scanned ${t.scanned.length} of ${t.quantity}' : 'Scanned';
   }
 
+  Widget _row(ShipmentSummary s, Map<String, Branch> branches) {
+    final stop = fixedStop(s);
+    const sub = TextStyle(fontSize: 12, color: AppColors.textSecondary);
+    return PickTile(
+      key: ValueKey('row-${s.id}'),
+      selected: _selected.contains(s.id),
+      onChanged: (v) => setState(() => v ? _selected.add(s.id) : _deselect(s.id)),
+      title: s.displayNo,
+      lines: [
+        if (stop != null) Text('Next stop: ${branches[stop]?.label ?? 'another branch'}', style: sub),
+        Text(
+          [s.receiverName, s.receiverContact].nonNulls.where((v) => v.isNotEmpty).join(' · '),
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+        Text('${s.toCity ?? '–'} · ${s.packages ?? '–'} pkg · ${Fmt.kg(s.actualWeight)}', style: sub),
+        if (_session.isScanned(s.id))
+          Text(
+            _scannedLabel(s.id),
+            style: const TextStyle(fontSize: 12, color: AppColors.success, fontWeight: FontWeight.w600),
+          ),
+      ],
+    );
+  }
+
+  Widget _panel(
+    Map<String, Branch> branches,
+    AsyncValue<Map<String, Branch>> branchState,
+    List<ShipmentSummary> picked,
+  ) {
+    final vehicles = ref.watch(vehiclesProvider);
+    final list = _vehicles();
+    final vehicle = _vehicle;
+    final wrong = wrongLane(picked, _destination?.id);
+    final options = branches.values.where((b) => b.id != _branchId).toList()
+      ..sort((a, b) => a.label.compareTo(b.label));
+    final canAdd = canAddVehicle(ref.watch(sessionProvider));
+    return SectionCard(
+      title: 'This manifest',
+      icon: Icons.assignment_outlined,
+      color: AppColors.teal,
+      children: [
+        if (branchState.hasError)
+          ErrorView(error: branchState.error!, onRetry: () => ref.invalidate(branchDirectoryProvider))
+        else
+          DestinationField(
+            options: options,
+            selected: _destination,
+            onChanged: (b) => setState(() => _destination = b),
+            errorText: _tried && _destination == null ? 'Choose a hub, branch or vendor.' : null,
+          ),
+        if (wrong.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              _wrongLaneText(wrong),
+              style: const TextStyle(color: AppColors.danger, fontWeight: FontWeight.w600),
+            ),
+          ),
+        const SizedBox(height: 12),
+        TextField(
+          key: const ValueKey('driver-name'),
+          controller: _driverName,
+          maxLength: 120,
+          textCapitalization: TextCapitalization.words,
+          onChanged: (_) => _tried ? setState(() {}) : null,
+          decoration: InputDecoration(
+            labelText: 'Driver name *',
+            hintText: 'Enter driver name',
+            counterText: '',
+            errorText: _driverNameError,
+          ),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          key: const ValueKey('driver-mobile'),
+          controller: _driverMobile,
+          keyboardType: TextInputType.phone,
+          inputFormatters: [
+            FilteringTextInputFormatter.allow(RegExp(r'[0-9+\- ]')),
+            LengthLimitingTextInputFormatter(20),
+          ],
+          onChanged: (_) => _tried ? setState(() {}) : null,
+          decoration: InputDecoration(
+            labelText: 'Driver contact no. *',
+            hintText: 'e.g. 9876543210',
+            errorText: _driverMobileError,
+          ),
+        ),
+        const SizedBox(height: 12),
+        if (vehicles.hasError && list.isEmpty)
+          ErrorView(error: vehicles.error!, onRetry: () => ref.invalidate(vehiclesProvider))
+        else
+          DropdownButtonFormField<String>(
+            key: ValueKey('vehicle-${list.length}-$_vehicleId'),
+            initialValue: list.any((v) => v.id == _vehicleId) ? _vehicleId : null,
+            isExpanded: true,
+            decoration: InputDecoration(
+              labelText: 'Vehicle *',
+              hintText: vehicles.isLoading ? 'Loading vehicles…' : 'Select vehicle',
+              errorText: _tried && vehicle == null ? 'Choose a vehicle.' : null,
+            ),
+            items: [
+              for (final v in list)
+                DropdownMenuItem(
+                  value: v.id,
+                  child: Text(v.label, overflow: TextOverflow.ellipsis),
+                ),
+            ],
+            onChanged: _setVehicle,
+          ),
+        if (vehicle?.hired ?? false) ...[
+          const SizedBox(height: 12),
+          TextField(
+            key: const ValueKey('hire-charge'),
+            controller: _hireCharge,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
+            decoration: const InputDecoration(
+              labelText: 'Vehicle charge (optional)',
+              hintText: '0.00',
+              prefixText: '₹ ',
+            ),
+          ),
+        ],
+        if (canAdd && !_addingVehicle)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: () => setState(() => _addingVehicle = true),
+              child: const Text('Hired Vehicle'),
+            ),
+          ),
+        if (canAdd && _addingVehicle) ...[
+          const SizedBox(height: 12),
+          TextField(
+            key: const ValueKey('new-vehicle-number'),
+            controller: _newVehicleNumber,
+            maxLength: 30,
+            textCapitalization: TextCapitalization.characters,
+            decoration: const InputDecoration(labelText: 'Vehicle no. *', hintText: 'e.g. MH12AB1234', counterText: ''),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _newVehicleNote,
+            maxLength: 500,
+            decoration: const InputDecoration(
+              labelText: 'Description (optional)',
+              hintText: 'e.g. owner or vehicle type',
+              counterText: '',
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44)),
+                  onPressed: _savingVehicle ? null : () => setState(() => _addingVehicle = false),
+                  child: const Text('Cancel'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: FilledButton(
+                  style: FilledButton.styleFrom(minimumSize: const Size(0, 44)),
+                  onPressed: _savingVehicle ? null : _saveHiredVehicle,
+                  child: Text(_savingVehicle ? 'Saving…' : 'Save vehicle'),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final branches = ref.watch(branchNamesProvider);
-    final map = branches.value ?? const <String, Branch>{};
-    final atHub = map[ref.watch(sessionProvider)?.operatingBranchId]?.isHub ?? false;
-    final picked = _eligible.where((s) => _selected.contains(s.id)).toList();
+    final branchState = ref.watch(branchNamesProvider);
+    final branches = branchState.value ?? const <String, Branch>{};
+    final picked = _picked;
+    final visible = _visible;
     final packages = picked.fold<int>(0, (s, x) => s + (x.packages ?? 0));
-    final weight = picked.fold<num>(0, (s, x) => s + (x.chargeableWeight ?? 0));
-
-    final options = switch (_mode) {
-      LoadingMode.hub => map.values.where((b) => b.isHub && b.id != _branchId).toList(),
-      LoadingMode.branch => map.values.where((b) => b.id != _branchId).toList(),
-      LoadingMode.nextStop => {
-        for (final s in _routed)
-          if ((s.nextLocationId ?? s.deliveryBranchId) case final id? when id != _branchId)
-            id: map[id] ?? Branch(id: id, code: '', name: id),
-      }.values.toList(),
-    }..sort((a, b) => a.label.compareTo(b.label));
+    final weight = picked.any((x) => x.actualWeight == null)
+        ? null
+        : picked.fold<num>(0, (s, x) => s + x.actualWeight!);
+    final wrong = wrongLane(picked, _destination?.id);
+    final allVisibleTicked = visible.isNotEmpty && visible.every((s) => _selected.contains(s.id));
+    final waiting = _filter.trim().isEmpty ? '${_stock.length} waiting' : '${visible.length} of ${_stock.length} match';
 
     return Scaffold(
-      appBar: AppBar(flexibleSpace: const AppBarGradient(), title: const Text('Manifest Create')),
+      appBar: AppBar(
+        flexibleSpace: const AppBarGradient(),
+        title: const Text('Manifest Create'),
+        actions: [
+          IconButton(tooltip: 'Refresh', onPressed: _loading ? null : _loadStock, icon: const Icon(Icons.refresh)),
+        ],
+      ),
       body: ResponsiveBody(
         child: Column(
           children: [
@@ -421,145 +689,86 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
               child: ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
-                  SectionCard(
-                    title: 'Destination',
-                    icon: Icons.place_outlined,
-                    color: AppColors.teal,
+                  Row(
                     children: [
-                      SegmentedButton<LoadingMode>(
-                        segments: [
-                          const ButtonSegment(value: LoadingMode.hub, label: Text('To hub')),
-                          const ButtonSegment(value: LoadingMode.branch, label: Text('To branch')),
-                          if (atHub) const ButtonSegment(value: LoadingMode.nextStop, label: Text('Next stop')),
-                        ],
-                        selected: {_mode},
-                        onSelectionChanged: (s) => _setMode(s.first),
-                      ),
-                      const SizedBox(height: 14),
-                      if (branches.hasError)
-                        ErrorView(error: branches.error!, onRetry: () => ref.invalidate(branchDirectoryProvider))
-                      else
-                        DropdownButtonFormField<String>(
-                          key: ValueKey('dest-$_mode-${options.length}'),
-                          initialValue: options.any((o) => o.id == _destinationId) ? _destinationId : null,
-                          isExpanded: true,
-                          decoration: InputDecoration(
-                            labelText: _mode == LoadingMode.hub ? 'Hub' : 'Destination branch',
-                            prefixIcon: const Icon(Icons.local_shipping_outlined),
+                      Expanded(
+                        child: TextField(
+                          key: const ValueKey('scan-field'),
+                          controller: _scan,
+                          textInputAction: TextInputAction.done,
+                          onChanged: (v) => setState(() => _filter = v),
+                          onSubmitted: (_) => _add(),
+                          decoration: scanDecoration(
+                            'Scan or type shipment no.',
+                            onScan: _loading ? null : _scanCamera,
                           ),
-                          items: [
-                            for (final b in options)
-                              DropdownMenuItem(
-                                value: b.id,
-                                child: Text(b.label, overflow: TextOverflow.ellipsis),
-                              ),
-                          ],
-                          onChanged: _setDestination,
                         ),
-                      if (_mode == LoadingMode.nextStop && !_loading && _routed.isEmpty && _error == null)
-                        const Padding(
-                          padding: EdgeInsets.only(top: 8),
-                          child: Text('No shipments with a next stop are waiting here.'),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton(
+                        style: FilledButton.styleFrom(minimumSize: const Size(72, 52)),
+                        onPressed: _loading ? null : _add,
+                        child: const Text('Add'),
+                      ),
+                    ],
+                  ),
+                  if (ref.watch(quickScanAccessProvider).outScan)
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      title: const Text('Scan every piece'),
+                      subtitle: const Text('Out scan a shipment only when all its packages are scanned.'),
+                      value: _session.everyPiece,
+                      onChanged: _setEveryPiece,
+                    ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: SectionTitle(waiting, icon: Icons.inventory_2_outlined, color: AppColors.purple),
+                      ),
+                      if (visible.isNotEmpty)
+                        TextButton(
+                          onPressed: () => setState(() {
+                            if (allVisibleTicked) {
+                              for (final s in visible) {
+                                _deselect(s.id);
+                              }
+                            } else {
+                              _selected.addAll(visible.map((s) => s.id));
+                            }
+                          }),
+                          child: Text(allVisibleTicked ? 'Clear all' : 'Select all'),
                         ),
                     ],
                   ),
-                  if (_destinationId != null) ...[
-                    TextField(
-                      controller: _scan,
-                      textInputAction: TextInputAction.done,
-                      onSubmitted: _addByAwb,
-                      decoration: scanDecoration(
-                        'Scan or type shipment no. to add',
-                        onScan: _loading ? null : _scanAwb,
-                      ),
-                    ),
-                    if (ref.watch(quickScanAccessProvider).outScan)
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        dense: true,
-                        title: const Text('Scan every piece'),
-                        subtitle: const Text('Out scan a shipment only when all its packages are scanned.'),
-                        value: _session.everyPiece,
-                        onChanged: _setEveryPiece,
-                      ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: SectionTitle(
-                            'Eligible shipments (${_eligible.length})',
-                            icon: Icons.inventory_2_outlined,
-                            color: AppColors.purple,
-                          ),
-                        ),
-                        if (_eligible.isNotEmpty)
-                          TextButton(
-                            onPressed: () => setState(() {
-                              if (_selected.length == _eligible.length) {
-                                for (final id in _selected.toList()) {
-                                  _deselect(id);
-                                }
-                              } else {
-                                _selected.addAll(_eligible.map((s) => s.id));
-                              }
-                            }),
-                            child: Text(_selected.length == _eligible.length ? 'Clear all' : 'Select all'),
-                          ),
-                      ],
-                    ),
-                  ],
                   if (_loading)
                     const Padding(
                       padding: EdgeInsets.all(24),
                       child: Center(child: CircularProgressIndicator()),
                     )
                   else if (_error != null)
-                    ErrorView(
-                      error: _error!,
-                      onRetry: () => _mode == LoadingMode.nextStop && _destinationId == null
-                          ? _loadRouted()
-                          : _setDestination(_destinationId),
-                    )
-                  else if (_destinationId != null && _eligible.isEmpty)
+                    ErrorView(error: _error!, onRetry: _loadStock)
+                  else if (_stock.isEmpty)
                     const Padding(
                       padding: EdgeInsets.symmetric(vertical: 24),
                       child: Text(
-                        'No shipments are waiting to be loaded for this destination.',
+                        'Nothing waiting. Every shipment here is already on a manifest or DRS.',
+                        textAlign: TextAlign.center,
+                      ),
+                    )
+                  else if (visible.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 24),
+                      child: Text(
+                        'No waiting shipment matches "${_filter.trim()}". Press Add to check its status.',
                         textAlign: TextAlign.center,
                       ),
                     )
                   else
-                    for (final s in _eligible)
-                      PickTile(
-                        selected: _selected.contains(s.id),
-                        onChanged: (v) => setState(() => v ? _selected.add(s.id) : _deselect(s.id)),
-                        title: s.displayNo,
-                        badge: StatusBadge(s.status),
-                        lines: [
-                          RouteStrip(from: s.fromCity ?? '–', to: s.toCity ?? '–'),
-                          const SizedBox(height: 4),
-                          Text(
-                            '${s.packages ?? 0} pkg · ${Fmt.kg(s.chargeableWeight)}',
-                            style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                          ),
-                          if (_session.isScanned(s.id))
-                            Text(
-                              _scannedLabel(s.id),
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: AppColors.success,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                        ],
-                      ),
-                  if (_destinationId != null && _eligible.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: _remarks,
-                      decoration: const InputDecoration(labelText: 'Remarks (optional)'),
-                    ),
-                  ],
+                    for (final s in visible) _row(s, branches),
+                  const SizedBox(height: 8),
+                  _panel(branches, branchState, picked),
                 ],
               ),
             ),
@@ -578,12 +787,13 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
                       children: [
                         TotalChip(label: 'Shipments', value: '${picked.length}', color: AppColors.indigo),
                         TotalChip(label: 'Packages', value: '$packages', color: AppColors.purple),
-                        TotalChip(label: 'Weight', value: Fmt.kg(weight), color: AppColors.teal),
+                        TotalChip(label: 'Weight', value: weight == null ? '—' : Fmt.kg(weight), color: AppColors.teal),
                       ],
                     ),
                     const SizedBox(height: 10),
                     FilledButton.icon(
-                      onPressed: picked.isEmpty || _submitting ? null : _create,
+                      key: const ValueKey('create-manifest'),
+                      onPressed: picked.isEmpty || _submitting || wrong.isNotEmpty ? null : _create,
                       icon: _submitting
                           ? const SizedBox(
                               width: 20,
@@ -591,7 +801,13 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
                               child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
                             )
                           : const Icon(Icons.playlist_add_check),
-                      label: Text(_submitting ? 'Creating…' : 'Create manifest'),
+                      label: Text(
+                        _submitting
+                            ? 'Creating…'
+                            : picked.isEmpty
+                            ? 'Select shipments first'
+                            : 'Create manifest (${picked.length})',
+                      ),
                     ),
                   ],
                 ),

@@ -12,6 +12,7 @@ class ShipmentSummary {
     this.senderName,
     this.receiverName,
     this.chargeableWeight,
+    this.actualWeight,
     this.netAmount,
     this.packages,
     this.createdDate,
@@ -34,6 +35,7 @@ class ShipmentSummary {
   final String? senderName;
   final String? receiverName;
   final num? chargeableWeight;
+  final num? actualWeight;
   final num? netAmount;
   final int? packages;
   final DateTime? createdDate;
@@ -59,6 +61,7 @@ class ShipmentSummary {
     senderName: jStr(j['senderName']),
     receiverName: jStr(j['receiverName']),
     chargeableWeight: jNum(j['chargeableWeight']),
+    actualWeight: jNum(j['actualWeight']),
     netAmount: jNum(j['netAmount']),
     packages: jInt(j['numberOfPackages']),
     createdDate: jTime(j['createdDate']),
