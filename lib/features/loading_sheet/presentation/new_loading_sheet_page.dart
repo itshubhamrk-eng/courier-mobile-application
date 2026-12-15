@@ -9,6 +9,7 @@ import '../../../core/scan_code.dart';
 import '../../../core/storage/secure_store.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/result_animation.dart';
+import '../../../core/widgets/scanner_page.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/ui.dart';
 import '../../auth/application/auth_controller.dart';
@@ -54,6 +55,9 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
 
   final _scan = TextEditingController();
   String _filter = '';
+  bool _cameraOn = false;
+  int _cameraRun = 0;
+  ScanFeedback? _lastScan;
 
   Branch? _destination;
   final _driverName = TextEditingController();
@@ -196,23 +200,28 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
     }
   }
 
-  /// Camera stays open; each label ticks its shipment and records it as scanned.
-  Future<void> _scanCamera() => ref.read(manifestScannerProvider)(
-    context,
-    title: 'Scan shipments',
-    onCode: (code) {
-      final feedback = _session.onCode(code, _stock);
-      final id = _session.lastAddedId;
-      if (id != null && mounted) {
+  /// Each label from the camera strip ticks its shipment and records it as scanned.
+  ScanFeedback _cameraCode(String code) {
+    final feedback = _session.onCode(code, _stock);
+    final id = _session.lastAddedId;
+    if (!mounted) return feedback;
+    setState(() {
+      _lastScan = feedback;
+      if (id != null) {
         final s = _stock.firstWhere((r) => r.id == id);
-        setState(() {
-          _selected.add(id);
-          _stock = [s, ..._stock.where((r) => r.id != id)];
-        });
+        _selected.add(id);
+        _stock = [s, ..._stock.where((r) => r.id != id)];
       }
-      return feedback;
-    },
-  );
+    });
+    return feedback;
+  }
+
+  /// Opens the camera strip; tapping again starts a fresh camera.
+  void _openCamera() => setState(() {
+    _cameraOn = true;
+    _cameraRun++;
+    _lastScan = null;
+  });
 
   List<Vehicle> _vehicles() {
     final loaded = ref.watch(vehiclesProvider).value ?? const <Vehicle>[];
@@ -698,6 +707,26 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
       body: ResponsiveBody(
         child: Column(
           children: [
+            if (_cameraOn)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                child: Column(
+                  children: [
+                    SizedBox(
+                      height: (MediaQuery.sizeOf(context).height * 0.18).clamp(110.0, 170.0),
+                      child: KeyedSubtree(
+                        key: ValueKey(_cameraRun),
+                        child: ref.watch(inlineScannerProvider)(
+                          onCode: _cameraCode,
+                          onClose: () => setState(() => _cameraOn = false),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    ScanResultBar(last: _lastScan, trailing: '${_selected.length} picked'),
+                  ],
+                ),
+              ),
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.all(16),
@@ -711,7 +740,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
                           textInputAction: TextInputAction.done,
                           onChanged: (v) => setState(() => _filter = v),
                           onSubmitted: (_) => _add(),
-                          decoration: scanDecoration('Shipment no.', onScan: _loading ? null : _scanCamera),
+                          decoration: scanDecoration('Shipment no.', onScan: _loading ? null : _openCamera),
                         ),
                       ),
                       const SizedBox(width: 8),

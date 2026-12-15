@@ -855,6 +855,26 @@ void main() {
     await shot(t, '13b_new_loading_sheet_panel');
   });
 
+  testWidgets('13c new loading sheet camera strip', (t) async {
+    ScanFeedback Function(String)? feed;
+    final c = await boot(
+      t,
+      _Server(),
+      extra: [
+        inlineScannerProvider.overrideWithValue(({required onCode, required onClose}) {
+          feed = onCode;
+          return const ColoredBox(color: Color(0xFF2C2C2A), child: SizedBox.expand());
+        }),
+      ],
+    );
+    await go(t, c, '/loading-sheets/new');
+    await t.tap(find.byTooltip('Scan'));
+    await t.pumpAndSettle();
+    feed!('AL10044');
+    await t.pumpAndSettle();
+    await shot(t, '13c_new_loading_sheet_camera');
+  });
+
   testWidgets('14 loading sheet detail', (t) async {
     final c = await boot(t, _Server(), height: 1000);
     await go(t, c, '/loading-sheets/m1');

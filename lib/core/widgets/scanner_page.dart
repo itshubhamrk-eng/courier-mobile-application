@@ -249,3 +249,50 @@ class _InlineScannerState extends State<InlineScanner> {
     ),
   );
 }
+
+/// The last camera result, shown under the camera strip, with progress on the right.
+class ScanResultBar extends StatelessWidget {
+  const ScanResultBar({super.key = const Key('scan-result'), required this.last, required this.trailing});
+
+  final ScanFeedback? last;
+
+  /// Progress shown on the right, such as 2/3.
+  final String trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final f = last;
+    final (bg, fg, border, icon) = switch (f?.ok) {
+      true => (const Color(0xFFE1F5EE), const Color(0xFF085041), AppColors.success, Icons.check_circle),
+      false => (const Color(0xFFFCEBEB), const Color(0xFF791F1F), AppColors.danger, Icons.error),
+      null => (Colors.white, AppColors.textSecondary, const Color(0xFFD3D1C7), Icons.qr_code_scanner),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: bg,
+        border: Border.all(color: border),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 20, color: border),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              f?.message ?? 'Point the camera at a label',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: fg, fontWeight: FontWeight.w700),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            trailing,
+            style: TextStyle(color: fg, fontWeight: FontWeight.w800),
+          ),
+        ],
+      ),
+    );
+  }
+}

@@ -5,6 +5,7 @@ import 'package:branch_ops/features/loading_sheet/presentation/manifest_scan_wid
 import 'package:branch_ops/router.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:branch_ops/core/widgets/scanner_page.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fakes.dart';
@@ -120,11 +121,9 @@ void main() {
         permissions: [...base, ...extra],
         roles: roles,
         overrides: [
-          manifestScannerProvider.overrideWithValue((context, {required title, required onCode}) async {
-            for (final c in codes) {
-              onCode(c);
-            }
-          }),
+          inlineScannerProvider.overrideWithValue(
+            ({required onCode, required onClose}) => _FakeCamera(codes: codes, onCode: onCode, onClose: onClose),
+          ),
         ],
       );
       if (everyPiece) {
@@ -391,6 +390,26 @@ void main() {
       expect(find.text('Scanned'), findsOneWidget);
     });
 
+    testWidgets('camera is a strip above the list with the last result under it', (tester) async {
+      await open(tester, extra: outScan, codes: ['AWB1']);
+      expect(find.byKey(const Key('fake-camera')), findsNothing);
+      await tester.tap(find.byTooltip('Scan'));
+      await tester.pumpAndSettle();
+      final camera = find.byKey(const Key('fake-camera'));
+      expect(camera, findsOneWidget);
+      final screen = tester.getSize(find.byType(Scaffold).last).height;
+      expect(tester.getSize(camera).height, lessThan(screen * 0.25));
+      expect(find.byKey(const Key('scan-result')), findsOneWidget);
+      expect(
+        find.descendant(of: find.byKey(const Key('scan-result')), matching: find.textContaining('BK-s1')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('scan-field')), findsOneWidget, reason: 'typed entry stays available');
+      await tester.tap(find.byTooltip('Close camera'));
+      await tester.pumpAndSettle();
+      expect(camera, findsNothing);
+    });
+
     testWidgets('camera scan button is disabled while the stock list loads', (tester) async {
       final hold = Completer<void>();
       await open(tester, extra: outScan, codes: ['AWB1'], hold: hold);
@@ -591,4 +610,37 @@ void main() {
       expect(tester.widget<TextField>(find.byKey(const ValueKey('hire-charge'))).controller!.text, isNot('1.2.3'));
     });
   });
+}
+
+/// Stands in for the camera: reads its codes once, after it first appears.
+class _FakeCamera extends StatefulWidget {
+  const _FakeCamera({required this.codes, required this.onCode, required this.onClose});
+
+  final List<String> codes;
+  final ScanFeedback Function(String code) onCode;
+  final VoidCallback onClose;
+
+  @override
+  State<_FakeCamera> createState() => _FakeCameraState();
+}
+
+class _FakeCameraState extends State<_FakeCamera> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      for (final c in widget.codes) {
+        widget.onCode(c);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox.expand(
+    key: const Key('fake-camera'),
+    child: Align(
+      alignment: Alignment.topRight,
+      child: IconButton(tooltip: 'Close camera', icon: const Icon(Icons.close), onPressed: widget.onClose),
+    ),
+  );
 }
