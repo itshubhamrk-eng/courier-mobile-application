@@ -156,8 +156,11 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
   void _typed(String raw) {
     if (raw.trim().isEmpty || _submitting) return;
     if (_tally == null) {
+      // The box is disabled during the lookup; focus it again once it is enabled.
       _open(raw).then((_) {
-        if (mounted) _inputFocus.requestFocus();
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _inputFocus.requestFocus();
+        });
       });
       return;
     }
