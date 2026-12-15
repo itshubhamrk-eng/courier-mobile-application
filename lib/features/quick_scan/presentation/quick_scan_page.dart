@@ -20,6 +20,8 @@ import '../../shipments/data/shipment_repository.dart';
 import '../../thc/data/thc_repository.dart';
 import '../data/package_tally.dart';
 import '../data/quick_scan_repository.dart';
+import '../data/short_note.dart';
+import 'short_note_dialog.dart';
 
 enum QuickScanMode {
   inScan('In-scan', 'DISPATCHED', Icons.move_to_inbox_outlined, ResultScene.inScan),
@@ -208,10 +210,14 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
       }
       final note = await showDialog<String>(
         context: context,
-        builder: (_) => _ShortDialog(mode: _mode, tally: t),
+        builder: (_) => ShortNoteDialog(
+          tally: t,
+          title: _mode == QuickScanMode.inScan ? 'Short shipment received' : 'Short shipment out scan',
+          confirmLabel: '${_mode.label} short',
+        ),
       );
       if (note == null || !mounted) return;
-      remarks = _shortRemarks(t, note);
+      remarks = shortRemarks(t, note, verb: _mode == QuickScanMode.inScan ? 'received' : 'loaded');
     }
     setState(() => _submitting = true);
     try {
@@ -226,14 +232,6 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
-  }
-
-  /// What is stored against the shipment (server limit 500 characters).
-  String _shortRemarks(PackageTally t, String note) {
-    final verb = _mode == QuickScanMode.inScan ? 'received' : 'loaded';
-    final base = 'Short shipment $verb: ${t.scanned.length} of ${t.quantity}. Missing ${_ranges(t.missing)}.';
-    final text = note.isEmpty ? base : '$base Note: $note';
-    return text.length <= 500 ? text : text.substring(0, 500);
   }
 
   Future<void> _inScan(PackageTally t, String? remarks) async {
@@ -537,79 +535,6 @@ class _Done {
     noteSaved: noteSaved,
     noteError: noteError,
   );
-}
-
-/// 9, 10 or 3-6: compact list of package numbers.
-String _ranges(List<int> n) {
-  final out = <String>[];
-  for (var i = 0; i < n.length; i++) {
-    final start = n[i];
-    while (i + 1 < n.length && n[i + 1] == n[i] + 1) {
-      i++;
-    }
-    out.add(n[i] == start ? '$start' : '$start-${n[i]}');
-  }
-  return 'package ${out.join(', ')}';
-}
-
-class _ShortDialog extends StatefulWidget {
-  const _ShortDialog({required this.mode, required this.tally});
-
-  final QuickScanMode mode;
-  final PackageTally tally;
-
-  @override
-  State<_ShortDialog> createState() => _ShortDialogState();
-}
-
-class _ShortDialogState extends State<_ShortDialog> {
-  final _note = TextEditingController();
-
-  @override
-  void dispose() {
-    _note.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final t = widget.tally;
-    final received = widget.mode == QuickScanMode.inScan;
-    return AlertDialog(
-      icon: const Icon(Icons.warning_amber_rounded, color: AppColors.warning, size: 40),
-      title: Text(received ? 'Short shipment received' : 'Short shipment out scan'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              '${t.scanned.length} of ${t.quantity} packages scanned.',
-              style: const TextStyle(fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 4),
-            Text('Missing: ${_ranges(t.missing)}', style: const TextStyle(color: AppColors.danger)),
-            const SizedBox(height: 14),
-            TextField(
-              controller: _note,
-              maxLength: 300,
-              maxLines: 3,
-              minLines: 2,
-              decoration: const InputDecoration(labelText: 'Note', hintText: 'Why is it short?'),
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Keep scanning')),
-        FilledButton(
-          style: FilledButton.styleFrom(backgroundColor: AppColors.warning, minimumSize: const Size(0, 44)),
-          onPressed: () => Navigator.pop(context, _note.text.trim()),
-          child: Text('${widget.mode.label} short'),
-        ),
-      ],
-    );
-  }
 }
 
 class _ShipmentCard extends ConsumerWidget {

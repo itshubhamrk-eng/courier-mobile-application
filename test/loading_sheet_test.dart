@@ -353,6 +353,19 @@ void main() {
       expect(find.text('The out scan was not recorded. Out scan these shipments in Quick Scan.'), findsOneWidget);
     });
 
+    testWidgets('warns when the server recorded fewer out scans than sent', (tester) async {
+      await open(
+        tester,
+        extra: outScan,
+        codes: ['AWB1'],
+        created: {'id': 'm1', 'manifestNumber': 'LS-1', 'status': 'CREATED', 'outScannedCount': 0},
+      );
+      await scanAndCreate(tester);
+      await tester.tap(find.text('Create'));
+      await tester.pumpAndSettle();
+      expect(find.text('The out scan was not recorded. Out scan these shipments in Quick Scan.'), findsOneWidget);
+    });
+
     testWidgets('unticking a scanned row forgets it so a rescan ticks it again', (tester) async {
       await open(tester, extra: outScan, codes: ['AWB1']);
       await tester.tap(find.byTooltip('Scan'));
@@ -382,7 +395,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Short shipment out scan'), findsOneWidget);
       await tester.enterText(find.byType(TextField).last, 'damaged');
-      await tester.tap(find.text('Out scan short'));
+      await tester.tap(find.text('Out Scan short'));
       await tester.pumpAndSettle();
       expect((r.creates.single.data as Map)['outScannedShipmentIds'], ['s1']);
       expect(r.shorts, hasLength(1));

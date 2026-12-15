@@ -16,6 +16,8 @@ import '../../shipments/data/shipment_models.dart';
 import '../../shipments/data/shipment_repository.dart';
 import '../data/loading_sheet_repository.dart';
 import '../data/manifest_scan_session.dart';
+import '../../quick_scan/data/short_note.dart';
+import '../../quick_scan/presentation/short_note_dialog.dart';
 import 'manifest_scan_widgets.dart';
 import '../../../core/scan_code.dart';
 import '../../../core/widgets/ui.dart';
@@ -218,10 +220,15 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
         }
         final note = await showDialog<String>(
           context: context,
-          builder: (_) => ManifestShortDialog(tally: t),
+          builder: (_) => ShortNoteDialog(
+            tally: t,
+            title: 'Short shipment out scan',
+            confirmLabel: 'Out Scan short',
+            showAwb: true,
+          ),
         );
         if (note == null || !mounted) return; // keep scanning
-        shorts[s.id] = shortRemarks(t, note);
+        shorts[s.id] = shortRemarks(t, note, verb: 'loaded');
       }
       if (shorts.isNotEmpty) {
         final all = {...outIds, ...shorts.keys};
@@ -258,7 +265,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
       }
       if (!mounted) return;
       final notes = [
-        if (outIds.isNotEmpty && sheet.outScannedCount == null)
+        if (outIds.isNotEmpty && (sheet.outScannedCount ?? -1) < outIds.length)
           'The out scan was not recorded. Out scan these shipments in Quick Scan.',
         for (final awb in withoutOutScan) 'Not all pieces scanned: $awb goes on the manifest without out scan.',
         if (failedShorts.isNotEmpty)
@@ -274,9 +281,10 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
           context: context,
           builder: (context) => AlertDialog(
             title: const Text('Not confirmed'),
-            content: const Text(
+            content: Text(
               'The server did not answer in time. The manifest may have been created.\n\n'
-              'Check Open manifests before trying again.',
+              'Check Open manifests before trying again.'
+              '${shorts.isEmpty ? '' : '\n\nShort notes were not raised. Once you confirm the manifest, raise them in Quick Scan.'}',
             ),
             actions: [
               FilledButton(
