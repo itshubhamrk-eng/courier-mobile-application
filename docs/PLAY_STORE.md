@@ -5,8 +5,8 @@ privacy policy page; if the app starts using new data or permissions, update all
 
 | Item | Value |
 |---|---|
-| App name | Courier Pro |
-| Package | `com.softech.branch_ops` (permanent once uploaded) |
+| App name | Ambox |
+| Package | `com.amazinglpl.ambox` (permanent once uploaded; was `com.softech.branch_ops` until 2026-12-15, shared with Saarthi) |
 | Developer | OCCPL Softech Private Limited |
 | Support email | support@occplsoftech.com |
 | Phone | +91 97677 89780 |
