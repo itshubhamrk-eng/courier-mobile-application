@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../../core/theme/app_theme.dart';
 import '../../masters/data/masters.dart';
 import '../data/loading_sheet_repository.dart';
 
@@ -46,11 +45,8 @@ class DestinationField extends StatelessWidget {
         errorText: errorText,
       ),
       isEmpty: selected == null,
-      child: Text(
-        selected == null ? 'Search hub, branch or vendor…' : destinationLabel(selected!),
-        overflow: TextOverflow.ellipsis,
-        style: selected == null ? const TextStyle(color: AppColors.textSecondary) : null,
-      ),
+      // Empty: the label sits in the box on its own; text here would print over it.
+      child: Text(selected == null ? '' : destinationLabel(selected!), overflow: TextOverflow.ellipsis),
     ),
   );
 }

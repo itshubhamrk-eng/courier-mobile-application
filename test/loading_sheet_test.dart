@@ -405,6 +405,15 @@ void main() {
         findsOneWidget,
       );
       expect(find.byKey(const ValueKey('scan-field')), findsOneWidget, reason: 'typed entry stays available');
+
+      await tester.enterText(find.byKey(const ValueKey('scan-field')), 'BK-s2');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: find.byKey(const Key('scan-result')), matching: find.text('BK-s2 added to manifest.')),
+        findsOneWidget,
+        reason: 'typed result shows in the same bar as camera results',
+      );
       await tester.tap(find.byTooltip('Close camera'));
       await tester.pumpAndSettle();
       expect(camera, findsNothing);

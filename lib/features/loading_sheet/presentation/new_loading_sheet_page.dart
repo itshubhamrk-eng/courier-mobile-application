@@ -163,7 +163,20 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
       _scan.clear();
       _filter = '';
     });
-    showSuccess(context, already ? '${s.displayNo} is already on this manifest.' : '${s.displayNo} added to manifest.');
+    _tell(already ? '${s.displayNo} is already on this manifest.' : '${s.displayNo} added to manifest.', ok: true);
+  }
+
+  /// Typed results go to the result bar while the camera is open, else to a snackbar.
+  void _tell(String message, {required bool ok, bool warning = false}) {
+    if (_cameraOn) {
+      setState(() => _lastScan = ScanFeedback(message, ok: ok));
+    } else if (ok) {
+      showSuccess(context, message);
+    } else if (warning) {
+      showWarning(context, message);
+    } else {
+      showFailure(context, ApiException(ApiErrorKind.validation, message));
+    }
   }
 
   /// Add / Enter: an exact shipment no. or AWB, else the only match, else say why not.
@@ -178,7 +191,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
         (rows.length == 1 ? rows.first : null);
     if (hit != null) return _pick(hit);
     if (rows.isNotEmpty) {
-      showWarning(context, '${rows.length} shipments match "$raw". Pick one from the list.');
+      _tell('${rows.length} shipments match "$raw". Pick one from the list.', ok: false, warning: true);
       return;
     }
     setState(() {
@@ -190,13 +203,16 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
       if (!mounted) return;
       final s = ShipmentSummary.fromJson(detail.raw);
       final status = s.status.replaceAll('_', ' ').toLowerCase();
-      showFailure(context, ApiException(ApiErrorKind.validation, '${s.displayNo} is $status and not waiting here.'));
+      _tell('${s.displayNo} is $status and not waiting here.', ok: false);
     } on ApiException catch (e) {
       if (!mounted) return;
-      showFailure(
-        context,
-        e.kind == ApiErrorKind.notFound ? ApiException(ApiErrorKind.notFound, 'No shipment found for $raw.') : e,
-      );
+      if (e.kind == ApiErrorKind.notFound) {
+        _tell('No shipment found for $raw.', ok: false);
+      } else if (_cameraOn) {
+        _tell(e.message, ok: false);
+      } else {
+        showFailure(context, e);
+      }
     }
   }
 

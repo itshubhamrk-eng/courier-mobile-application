@@ -1,3 +1,5 @@
+import 'package:branch_ops/features/loading_sheet/presentation/manifest_panel.dart';
+import 'package:flutter/material.dart';
 import 'package:branch_ops/core/network/api_client.dart';
 import 'package:branch_ops/features/loading_sheet/data/loading_sheet_repository.dart';
 import 'package:branch_ops/features/masters/data/masters.dart';
@@ -137,5 +139,17 @@ void main() {
       expect(r.data, {'vehicleNumber': 'MH12', 'vehicleType': 'OTHER', 'remarks': 'Tempo'});
       expect(v.hired, isTrue);
     });
+  });
+
+  testWidgets('empty Delivery Vendor shows only its label, no text under it', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: DestinationField(options: const [], selected: null, onChanged: (_) {}),
+        ),
+      ),
+    );
+    expect(find.textContaining('Search hub'), findsNothing);
+    expect(find.text('Delivery Vendor *'), findsOneWidget);
   });
 }
