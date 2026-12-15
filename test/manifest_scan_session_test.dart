@@ -1,0 +1,84 @@
+import 'package:branch_ops/features/loading_sheet/data/manifest_scan_session.dart';
+import 'package:branch_ops/features/shipments/data/shipment_models.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+ShipmentSummary _s(String id, String awb, {int? packages = 3}) =>
+    ShipmentSummary(id: id, shipmentNumber: 'SN-$id', trackingNumber: awb, status: 'BOOKED', packages: packages);
+
+void main() {
+  final eligible = [_s('s1', 'A'), _s('s2', 'B', packages: 1)];
+
+  test('single mode: one label of a 3-piece shipment out-scans it', () {
+    final m = ManifestScanSession();
+    final fb = m.onCode('A-002', eligible);
+    expect(fb.ok, isTrue);
+    expect(m.lastAddedId, 's1');
+    expect(m.isScanned('s1'), isTrue);
+    expect(m.outScanIds({'s1'}), ['s1']);
+  });
+
+  test('single mode accepts the shipment-level code too', () {
+    final m = ManifestScanSession();
+    expect(m.onCode('A', eligible).ok, isTrue);
+    expect(m.outScanIds({'s1'}), ['s1']);
+  });
+
+  test('every piece: needs all pieces', () {
+    final m = ManifestScanSession()..everyPiece = true;
+    m.onCode('A-001', eligible);
+    m.onCode('A-002', eligible);
+    expect(m.outScanIds({'s1'}), isEmpty);
+    expect(m.incomplete({'s1'}).single.trackingNumber, 'A');
+    m.onCode('A-003', eligible);
+    expect(m.outScanIds({'s1'}), ['s1']);
+    expect(m.incomplete({'s1'}), isEmpty);
+  });
+
+  test('every piece: shipment-level code on multi-piece asks for a package label', () {
+    final m = ManifestScanSession()..everyPiece = true;
+    final fb = m.onCode('A', eligible);
+    expect(fb.ok, isFalse);
+    expect(m.lastAddedId, isNull);
+    expect(m.onCode('B', eligible).ok, isTrue);
+    expect(m.outScanIds({'s2'}), ['s2']);
+  });
+
+  test('toggling everyPiece recomputes', () {
+    final m = ManifestScanSession();
+    m.onCode('A-001', eligible);
+    expect(m.outScanIds({'s1'}), ['s1']);
+    m.everyPiece = true;
+    expect(m.outScanIds({'s1'}), isEmpty);
+    m.onCode('A-002', eligible);
+    m.onCode('A-003', eligible);
+    m.everyPiece = false;
+    expect(m.outScanIds({'s1'}), ['s1']);
+  });
+
+  test('hand-ticked, never scanned is not out-scanned; deselected scanned is not either', () {
+    final m = ManifestScanSession();
+    m.onCode('A-001', eligible);
+    expect(m.outScanIds({'s1', 's2'}), ['s1']);
+    expect(m.outScanIds({'s2'}), isEmpty);
+  });
+
+  test('not eligible and duplicates', () {
+    final m = ManifestScanSession();
+    final fb = m.onCode('ZZZ', eligible);
+    expect(fb.ok, isFalse);
+    expect(fb.message, 'ZZZ is not eligible for this manifest.');
+    m.onCode('A-001', eligible);
+    final dup = m.onCode('A-001', eligible);
+    expect(dup.ok, isFalse);
+    expect(dup.message, 'Already scanned.');
+    expect(m.lastAddedId, isNull);
+  });
+
+  test('forget clears a shipment', () {
+    final m = ManifestScanSession();
+    m.onCode('A-001', eligible);
+    m.forget('s1');
+    expect(m.isScanned('s1'), isFalse);
+    expect(m.tallyOf('s1'), isNull);
+  });
+}
