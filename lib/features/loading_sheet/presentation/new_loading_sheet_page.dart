@@ -59,7 +59,8 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
 
   Future<void> _loadEveryPiece() async {
     final v = await ref.read(secureStoreProvider).readValue(everyPieceKey).catchError((_) => null);
-    if (mounted && v == '1') setState(() => _session.everyPiece = true);
+    // The switch is hidden without HUB_OUT_SCAN, so a remembered 'on' must not apply there.
+    if (mounted && v == '1' && ref.read(quickScanAccessProvider).outScan) setState(() => _session.everyPiece = true);
   }
 
   Future<void> _setEveryPiece(bool v) async {
@@ -253,25 +254,50 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
           );
       if (!mounted) return;
       showSubmitSuccess(context, '${sheet.number} is ready.', title: 'Manifest created');
-      final failedShorts = <String>[];
-      for (final e in shorts.entries) {
-        try {
-          await ref
-              .read(quickScanRepositoryProvider)
-              .raiseShort(shipmentId: e.key, branchId: _branchId, remarks: e.value);
-        } on ApiException {
-          failedShorts.add(picked.firstWhere((s) => s.id == e.key).trackingNumber);
+      // The backend out-scans all or nothing: if it did not record the out scan, a short note
+      // must not be raised for a shipment that was never out scanned.
+      final notRecorded = outIds.isNotEmpty && (sheet.outScannedCount ?? -1) < outIds.length;
+      final awbOf = {for (final s in picked) s.id: s.trackingNumber};
+      final failed = <String>[]; // shipment ids with a definite failure
+      final unconfirmed = <String>[]; // shipment ids whose outcome is unknown
+      if (!notRecorded) {
+        for (final e in shorts.entries) {
+          try {
+            await ref
+                .read(quickScanRepositoryProvider)
+                .raiseShort(shipmentId: e.key, branchId: _branchId, remarks: e.value);
+          } on ApiException catch (err) {
+            (err.outcomeUnknown ? unconfirmed : failed).add(e.key);
+          }
         }
       }
       if (!mounted) return;
       final notes = [
-        if (outIds.isNotEmpty && (sheet.outScannedCount ?? -1) < outIds.length)
-          'The out scan was not recorded. Out scan these shipments in Quick Scan.',
+        if (notRecorded) 'The out scan was not recorded. Out scan these shipments in Quick Scan.',
+        if (notRecorded && shorts.isNotEmpty)
+          'Short shipments (${shorts.keys.map((k) => awbOf[k]).join(', ')}) must be out scanned in Quick Scan, '
+              'where the short note is recorded.',
         for (final awb in withoutOutScan) 'Not all pieces scanned: $awb goes on the manifest without out scan.',
-        if (failedShorts.isNotEmpty)
-          'The short note was not saved for ${failedShorts.join(', ')}. Raise it in Quick Scan.',
       ];
-      if (notes.isNotEmpty) showWarning(context, notes.join('\n'));
+      if (notes.isNotEmpty) {
+        await showDialog<void>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Check this manifest'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [for (final n in notes) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(n))],
+              ),
+            ),
+            actions: [FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
+          ),
+        );
+        if (!mounted) return;
+      }
+      await _recoverShorts(shorts, awbOf, failed, unconfirmed);
+      if (!mounted) return;
       context.pushReplacement('/loading-sheets/${sheet.id}');
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -284,7 +310,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
             content: Text(
               'The server did not answer in time. The manifest may have been created.\n\n'
               'Check Open manifests before trying again.'
-              '${shorts.isEmpty ? '' : '\n\nShort notes were not raised. Once you confirm the manifest, raise them in Quick Scan.'}',
+              '${shorts.isEmpty ? '' : '\n\nIf the manifest was created, the short notes were not saved. Record them from the web console: Hub Operations > Exceptions (Raise Exception).'}',
             ),
             actions: [
               FilledButton(
@@ -302,6 +328,63 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
         // Something changed on the server (e.g. another user loaded a shipment): refresh the list.
         await _setDestination(dest);
       }
+    }
+  }
+
+  /// Short notes that failed after the manifest was created: offer a retry for the definite
+  /// failures; an unconfirmed one is never retried blindly (it may have been saved).
+  Future<void> _recoverShorts(
+    Map<String, String> remarks,
+    Map<String, String> awbOf,
+    List<String> failed,
+    List<String> unconfirmed,
+  ) async {
+    var pending = [...failed];
+    final unknown = [...unconfirmed];
+    while (pending.isNotEmpty || unknown.isNotEmpty) {
+      if (!mounted) return;
+      final retry = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (context) => AlertDialog(
+          title: const Text('Short note not saved'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (pending.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    'The manifest was created, but the short note was not saved for: ${pending.map((i) => awbOf[i]).join(', ')}.',
+                  ),
+                ),
+              if (unknown.isNotEmpty)
+                Text(
+                  'Could not confirm whether the short note was saved for: ${unknown.map((i) => awbOf[i]).join(', ')}. '
+                  'Check the shipment before raising it again.',
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Close')),
+            if (pending.isNotEmpty)
+              FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Retry')),
+          ],
+        ),
+      );
+      if (retry != true || !mounted) return;
+      final still = <String>[];
+      for (final id in pending) {
+        try {
+          await ref
+              .read(quickScanRepositoryProvider)
+              .raiseShort(shipmentId: id, branchId: _branchId, remarks: remarks[id]!);
+        } on ApiException catch (err) {
+          (err.outcomeUnknown ? unknown : still).add(id);
+        }
+      }
+      pending = still;
     }
   }
 
@@ -385,7 +468,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
                       controller: _scan,
                       textInputAction: TextInputAction.done,
                       onSubmitted: _addByAwb,
-                      decoration: scanDecoration('Scan or type AWB to add', onScan: _scanAwb),
+                      decoration: scanDecoration('Scan or type AWB to add', onScan: _loading ? null : _scanAwb),
                     ),
                     if (ref.watch(quickScanAccessProvider).outScan)
                       SwitchListTile(

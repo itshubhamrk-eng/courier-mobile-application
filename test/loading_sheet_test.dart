@@ -249,6 +249,10 @@ void main() {
       Map<String, dynamic>? created,
       bool everyPiece = false,
       List<Map<String, dynamic>>? shipments,
+      // 0 = saved, 1 = definite failure, 2 = timeout; indexed by raise call number.
+      int Function(int call)? shortOutcome,
+      Completer<void>? hold,
+      bool createTimesOut = false,
     }) async {
       final creates = <RequestOptions>[];
       final shorts = <RequestOptions>[];
@@ -273,6 +277,7 @@ void main() {
                 }),
               );
             case '/api/v1/shipments':
+              if (hold != null) await hold.future;
               return (
                 status: 200,
                 body: ok({
@@ -281,12 +286,16 @@ void main() {
               );
             case '/api/v1/manifests' when r.method == 'POST':
               creates.add(r);
+              if (createTimesOut) throw DioException(requestOptions: r, type: DioExceptionType.receiveTimeout);
               return (
                 status: 201,
                 body: ok(created ?? {'id': 'm1', 'manifestNumber': 'LS-1', 'status': 'CREATED', 'outScannedCount': 1}),
               );
             case '/api/v1/hub-operations/exceptions':
+              final outcome = shortOutcome?.call(shorts.length) ?? 0;
               shorts.add(r);
+              if (outcome == 2) throw DioException(requestOptions: r, type: DioExceptionType.receiveTimeout);
+              if (outcome == 1) return (status: 409, body: errorBody('Nope'));
               return (status: 200, body: ok(null));
             default:
               return (status: 200, body: ok(null));
@@ -305,8 +314,21 @@ void main() {
         await container.read(secureStoreProvider).writeValue(everyPieceKey, '1');
       }
       unawaited(container.read(routerProvider).push('/loading-sheets/new'));
-      await tester.pumpAndSettle();
+      if (hold != null) {
+        for (var i = 0; i < 5; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+      } else {
+        await tester.pumpAndSettle();
+      }
       return (creates: creates, shorts: shorts);
+    }
+
+    /// The success animation keeps running behind a dialog, so settle by time, not by idle.
+    Future<void> settleWithDialog(WidgetTester tester) async {
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 500));
+      }
     }
 
     Future<void> scanAndCreate(WidgetTester tester, {List<String> tick = const []}) async {
@@ -324,7 +346,7 @@ void main() {
       final r = await open(tester, extra: outScan, codes: ['AWB1']);
       await scanAndCreate(tester, tick: ['AWB2']);
       await tester.tap(find.text('Create'));
-      await tester.pumpAndSettle();
+      await settleWithDialog(tester);
       final body = r.creates.single.data as Map;
       expect(body['outScannedShipmentIds'], ['s1']);
       expect(body['shipmentIds'], ['s1', 's2']);
@@ -334,7 +356,7 @@ void main() {
       final r = await open(tester, extra: const [], codes: ['AWB1']);
       await scanAndCreate(tester);
       await tester.tap(find.text('Create'));
-      await tester.pumpAndSettle();
+      await settleWithDialog(tester);
       final body = r.creates.single.data as Map;
       expect((body).containsKey('outScannedShipmentIds'), isFalse);
       expect(body['shipmentIds'], ['s1']);
@@ -349,7 +371,7 @@ void main() {
       );
       await scanAndCreate(tester);
       await tester.tap(find.text('Create'));
-      await tester.pumpAndSettle();
+      await settleWithDialog(tester);
       expect(find.text('The out scan was not recorded. Out scan these shipments in Quick Scan.'), findsOneWidget);
     });
 
@@ -362,7 +384,7 @@ void main() {
       );
       await scanAndCreate(tester);
       await tester.tap(find.text('Create'));
-      await tester.pumpAndSettle();
+      await settleWithDialog(tester);
       expect(find.text('The out scan was not recorded. Out scan these shipments in Quick Scan.'), findsOneWidget);
     });
 
@@ -392,11 +414,11 @@ void main() {
       );
       await scanAndCreate(tester);
       await tester.tap(find.text('Create'));
-      await tester.pumpAndSettle();
+      await settleWithDialog(tester);
       expect(find.text('Short shipment out scan'), findsOneWidget);
       await tester.enterText(find.byType(TextField).last, 'damaged');
       await tester.tap(find.text('Out Scan short'));
-      await tester.pumpAndSettle();
+      await settleWithDialog(tester);
       expect((r.creates.single.data as Map)['outScannedShipmentIds'], ['s1']);
       expect(r.shorts, hasLength(1));
       final b = r.shorts.single.data as Map;
@@ -415,10 +437,130 @@ void main() {
       );
       await scanAndCreate(tester);
       await tester.tap(find.text('Create'));
-      await tester.pumpAndSettle();
+      await settleWithDialog(tester);
       expect((r.creates.single.data as Map)['outScannedShipmentIds'], ['s2']);
       expect(r.shorts, isEmpty);
       expect(find.text('Not all pieces scanned: AWB1 goes on the manifest without out scan.'), findsOneWidget);
+    });
+
+    Future<void> createShort(WidgetTester tester) async {
+      await scanAndCreate(tester);
+      await tester.tap(find.text('Create'));
+      await settleWithDialog(tester);
+      await tester.enterText(find.byType(TextField).last, 'damaged');
+      await tester.tap(find.text('Out Scan short'));
+      await settleWithDialog(tester);
+    }
+
+    final created1 = <String, dynamic>{'id': 'm1', 'manifestNumber': 'LS-1', 'status': 'CREATED', 'outScannedCount': 1};
+
+    testWidgets('failed short note: dialog lists the AWB and Retry raises it again', (tester) async {
+      final r = await open(
+        tester,
+        extra: exception,
+        codes: ['AWB1-001'],
+        everyPiece: true,
+        shipments: shortShipments,
+        created: created1,
+        shortOutcome: (call) => call == 0 ? 1 : 0,
+      );
+      await createShort(tester);
+      expect(find.text('Short note not saved'), findsOneWidget);
+      expect(find.textContaining('AWB1'), findsWidgets);
+      expect(find.text('Retry'), findsOneWidget);
+      expect(find.textContaining('Quick Scan'), findsNothing);
+      await tester.tap(find.text('Retry'));
+      await settleWithDialog(tester);
+      expect(r.shorts, hasLength(2));
+      expect((r.shorts.last.data as Map)['shipmentId'], 's1');
+      expect(find.text('Short note not saved'), findsNothing);
+    });
+
+    testWidgets('short note with unknown outcome: no Retry, says to check the shipment', (tester) async {
+      final r = await open(
+        tester,
+        extra: exception,
+        codes: ['AWB1-001'],
+        everyPiece: true,
+        shipments: shortShipments,
+        created: created1,
+        shortOutcome: (_) => 2,
+      );
+      await createShort(tester);
+      expect(find.text('Short note not saved'), findsOneWidget);
+      expect(find.text('Retry'), findsNothing);
+      expect(find.textContaining('Check the shipment before raising it again'), findsOneWidget);
+      expect(find.text('Close'), findsOneWidget);
+      expect(r.shorts, hasLength(1));
+    });
+
+    testWidgets('lost create answer with shorts points to Open manifests and the web console', (tester) async {
+      final r = await open(
+        tester,
+        extra: exception,
+        codes: ['AWB1-001'],
+        everyPiece: true,
+        shipments: shortShipments,
+        createTimesOut: true,
+      );
+      await createShort(tester);
+      expect(r.creates, hasLength(1));
+      expect(find.text('Not confirmed'), findsOneWidget);
+      expect(find.textContaining('web console'), findsOneWidget);
+      expect(find.textContaining('Hub Operations > Exceptions'), findsOneWidget);
+      expect(find.textContaining('Quick Scan'), findsNothing);
+      expect(r.shorts, isEmpty);
+    });
+
+    testWidgets('old server with shorts: no short note raised, folded into the warning dialog', (tester) async {
+      final r = await open(
+        tester,
+        extra: exception,
+        codes: ['AWB1-001'],
+        everyPiece: true,
+        shipments: shortShipments,
+        created: {'id': 'm1', 'manifestNumber': 'LS-1', 'status': 'CREATED'},
+      );
+      await createShort(tester);
+      expect(r.shorts, isEmpty);
+      expect(find.text('The out scan was not recorded. Out scan these shipments in Quick Scan.'), findsOneWidget);
+      expect(find.textContaining('Short shipments (AWB1)'), findsOneWidget);
+      expect(find.text('Short note not saved'), findsNothing);
+    });
+
+    testWidgets('not-recorded warning stays until closed', (tester) async {
+      await open(
+        tester,
+        extra: outScan,
+        codes: ['AWB1'],
+        created: {'id': 'm1', 'manifestNumber': 'LS-1', 'status': 'CREATED'},
+      );
+      await scanAndCreate(tester);
+      await tester.tap(find.text('Create'));
+      await settleWithDialog(tester);
+      expect(find.text('The out scan was not recorded. Out scan these shipments in Quick Scan.'), findsOneWidget);
+      await tester.tap(find.text('Close'));
+      await settleWithDialog(tester);
+      expect(find.text('The out scan was not recorded. Out scan these shipments in Quick Scan.'), findsNothing);
+    });
+
+    testWidgets('remembered every-piece is ignored without HUB_OUT_SCAN', (tester) async {
+      await open(tester, extra: const [], codes: ['AWB1'], everyPiece: true, shipments: shortShipments);
+      await tester.tap(find.byTooltip('Scan'));
+      await tester.pumpAndSettle();
+      expect(find.text('Scanned'), findsOneWidget);
+    });
+
+    testWidgets('camera scan button is disabled while the eligible list loads', (tester) async {
+      final hold = Completer<void>();
+      await open(tester, extra: outScan, codes: ['AWB1'], hold: hold);
+      expect(tester.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.camera_alt_outlined)).onPressed, isNull);
+      hold.complete();
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.camera_alt_outlined)).onPressed,
+        isNotNull,
+      );
     });
   });
 }

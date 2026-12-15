@@ -37,7 +37,8 @@ class ManifestScanSession {
 
     final tally = _tallies.putIfAbsent(
       s.id,
-      () => PackageTally(trackingNumber: s!.trackingNumber, shipmentNumber: s.shipmentNumber, quantity: s.packages ?? 1),
+      () =>
+          PackageTally(trackingNumber: s!.trackingNumber, shipmentNumber: s.shipmentNumber, quantity: s.packages ?? 1),
     );
     final ack = tally.scan(raw);
 
