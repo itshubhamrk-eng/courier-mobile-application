@@ -23,6 +23,8 @@ class LoadingSheet {
     this.dispatchedAt,
     this.vehicleId,
     this.driverUserId,
+    this.driverName,
+    this.driverMobile,
     this.remarks,
     this.outScannedCount,
   });
@@ -42,6 +44,10 @@ class LoadingSheet {
   final DateTime? dispatchedAt;
   final String? vehicleId;
   final String? driverUserId;
+
+  /// Driver typed on Manifest Create (or Dispatch); no staff account needed.
+  final String? driverName;
+  final String? driverMobile;
   final String? remarks;
 
   /// How many shipments the server out-scanned on create; null when it did not say.
@@ -63,6 +69,8 @@ class LoadingSheet {
     dispatchedAt: jTime(j['dispatchedAt']),
     vehicleId: jStr(j['vehicleId']),
     driverUserId: jStr(j['driverUserId']),
+    driverName: jStr(j['driverName']),
+    driverMobile: jStr(j['driverMobile']),
     remarks: jStr(j['remarks']),
     outScannedCount: jInt(j['outScannedCount']),
   );

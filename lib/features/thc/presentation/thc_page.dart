@@ -11,6 +11,7 @@ import '../../../core/widgets/result_animation.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/status_badge.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../loading_sheet/data/loading_sheet_repository.dart';
 import '../../loading_sheet/presentation/loading_sheet_detail_page.dart';
 import '../../loading_sheet/presentation/loading_sheets_page.dart';
 import '../../masters/data/masters.dart';
@@ -76,12 +77,19 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
   final _form = GlobalKey<FormState>();
   final _scan = TextEditingController();
   final _otp = TextEditingController();
+  final _driverName = TextEditingController();
+  final _driverMobile = TextEditingController();
   final _amounts = {
     for (final k in ['fuel', 'advance', 'toll', 'other']) k: TextEditingController(),
   };
 
   String? _vehicleId;
+
+  /// Only when a staff member was picked; the typed name and contact are what count.
   StaffUser? _driver;
+
+  /// Driver and vehicle saved on the manifest (typed on Manifest Create) are filled in once.
+  bool _prefilled = false;
   DateTime _departure = DateTime.now();
   final _outScanned = <String>{};
   bool _scanning = false;
@@ -97,6 +105,8 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
   void dispose() {
     _scan.dispose();
     _otp.dispose();
+    _driverName.dispose();
+    _driverMobile.dispose();
     for (final c in _amounts.values) {
       c.dispose();
     }
@@ -128,9 +138,14 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
           .outScan(manifestId: widget.manifestId, hubBranchId: hubId, awbs: [onSheet.trackingNumber]);
       final r = results.firstOrNull;
       if (!mounted) return;
-      if (r != null && r.success) {
+      // Scanned out on an earlier visit or another phone: the server has it, so it counts.
+      final already = r != null && !r.success && (r.message ?? '').toLowerCase().contains('already out-scanned');
+      if (r != null && (r.success || already)) {
         setState(() => _outScanned.add(onSheet.id));
-        showSuccess(context, '${onSheet.displayNo} scanned out.');
+        showSuccess(
+          context,
+          already ? '${onSheet.displayNo} already scanned out.' : '${onSheet.displayNo} scanned out.',
+        );
       } else {
         showFailure(
           context,
@@ -153,6 +168,8 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
     if (picked != null && picked.id != _driver?.id) {
       setState(() {
         _driver = picked;
+        _driverName.text = picked.name;
+        _driverMobile.text = picked.mobile ?? '';
         _otpMasked = null;
         _otpVerified = false;
         _otp.clear();
@@ -207,10 +224,6 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
 
   Future<void> _generate(SheetWithShipments data, {required bool fromHub}) async {
     if (!_form.currentState!.validate() || _submitting) return;
-    if (_driver == null) {
-      showFailure(context, const ApiException(ApiErrorKind.validation, 'Pick the driver.'));
-      return;
-    }
     final missing = fromHub ? data.shipments.where((s) => !_outScanned.contains(s.id)).length : 0;
     final ok = await confirmAction(
       context,
@@ -230,7 +243,9 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
           .dispatch(
             manifestId: widget.manifestId,
             vehicleId: _vehicleId!,
-            driverUserId: _driver!.id,
+            driverUserId: _driver?.id,
+            driverName: _driverName.text,
+            driverMobile: _driverMobile.text,
             departureTime: _departure,
             fuelCost: _amount('fuel'),
             driverAdvance: _amount('advance'),
@@ -308,6 +323,13 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
     final branches = ref.watch(branchNamesProvider).value ?? const <String, Branch>{};
     final vehicles = ref.watch(vehiclesProvider);
     final sheet = data.sheet;
+    final vehicleList = vehicles.value;
+    if (!_prefilled && vehicleList != null) {
+      _prefilled = true;
+      _driverName.text = sheet.driverName ?? '';
+      _driverMobile.text = sheet.driverMobile ?? '';
+      if (vehicleList.any((v) => v.id == sheet.vehicleId)) _vehicleId = sheet.vehicleId;
+    }
 
     return Form(
       key: _form,
@@ -389,14 +411,34 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
                 _ => const LinearProgressIndicator(),
               },
               const SizedBox(height: 12),
-              _Inset(
-                child: ListTile(
-                  leading: const Icon(Icons.badge_outlined, color: AppColors.primary),
-                  title: Text(_driver?.name ?? 'Pick driver'),
-                  subtitle: _driver == null ? null : Text([_driver!.mobile, _driver!.designation].nonNulls.join(' · ')),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: _pickDriver,
+              TextFormField(
+                controller: _driverName,
+                textCapitalization: TextCapitalization.words,
+                maxLength: 120,
+                decoration: InputDecoration(
+                  labelText: 'Driver name *',
+                  counterText: '',
+                  prefixIcon: const Icon(Icons.badge_outlined),
+                  suffixIcon: IconButton(
+                    tooltip: 'Pick from staff',
+                    icon: const Icon(Icons.person_search_outlined),
+                    onPressed: _pickDriver,
+                  ),
                 ),
+                onChanged: (v) {
+                  if (_driver != null && v.trim() != _driver!.name) setState(() => _driver = null);
+                },
+                validator: (v) => driverNameError(v ?? ''),
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _driverMobile,
+                keyboardType: TextInputType.phone,
+                decoration: const InputDecoration(
+                  labelText: 'Driver contact no. *',
+                  prefixIcon: Icon(Icons.phone_outlined),
+                ),
+                validator: (v) => validDriverMobile(v ?? '') ? null : 'Enter a valid contact no. (7–20 digits).',
               ),
               if (_driver != null) _otpRow(),
               const SizedBox(height: 12),
@@ -531,7 +573,7 @@ class _ResultView extends ConsumerWidget {
                 _kv('Departure', Fmt.dateTime(result.departureTime)),
                 _kv('Shipments', '${result.shipmentCount ?? sheet.shipments.length}'),
                 _kv('Vehicle', vehicle ?? '–'),
-                _kv('Driver', driver == null ? '–' : [driver.name, driver.mobile].nonNulls.join(' · ')),
+                _kv('Driver', _driverLine(result.driverName ?? driver?.name, result.driverMobile ?? driver?.mobile)),
                 if (result.fuelCost != null) _kv('Fuel', Fmt.money(result.fuelCost)),
                 if (result.driverAdvance != null) _kv('Driver advance', Fmt.money(result.driverAdvance)),
                 if (result.tollAmount != null) _kv('Toll', Fmt.money(result.tollAmount)),
@@ -556,6 +598,11 @@ class _ResultView extends ConsumerWidget {
         ),
       ],
     );
+  }
+
+  static String _driverLine(String? name, String? mobile) {
+    final line = [name, mobile].nonNulls.where((s) => s.isNotEmpty).join(' · ');
+    return line.isEmpty ? '–' : line;
   }
 
   Widget _kv(String k, String v) => Padding(

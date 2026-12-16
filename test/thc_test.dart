@@ -9,7 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fakes.dart';
 
-Map<String, dynamic> _sheet({String status = 'CREATED', String from = 'branch-1'}) => {
+Map<String, dynamic> _sheet({String status = 'CREATED', String from = 'branch-1', Map<String, dynamic>? extra}) => {
   'id': 'm1',
   'manifestNumber': 'LS-1',
   'status': status,
@@ -20,6 +20,7 @@ Map<String, dynamic> _sheet({String status = 'CREATED', String from = 'branch-1'
   'totalWeight': 14.5,
   'vehicleId': status == 'CREATED' ? null : 'v1',
   'driverUserId': status == 'CREATED' ? null : 'u1',
+  ...?extra,
 };
 
 Map<String, dynamic> _ship(String id, String awb) => {
@@ -40,6 +41,8 @@ void main() {
       manifestId: 'm1',
       vehicleId: 'v1',
       driverUserId: 'u1',
+      driverName: 'Driver Dev',
+      driverMobile: '9000000001',
       departureTime: DateTime.utc(2026, 10, 24, 9, 30),
       fuelCost: 500,
     );
@@ -48,6 +51,8 @@ void main() {
     expect(adapter.requests.single.path, '/api/v1/shipment-movement/dispatch');
     expect(body['departureTime'], '2026-10-24T09:30:00.000Z');
     expect(body['fuelCost'], 500);
+    expect(body['driverName'], 'Driver Dev');
+    expect(body['driverMobile'], '9000000001');
     expect(body['tollAmount'], isNull);
     expect(r.number, 'LS-1', reason: 'Manifest No is the manifest number');
   });
@@ -57,6 +62,9 @@ void main() {
     String sheetStatus = 'CREATED',
     bool fromHub = false,
     bool timeout = false,
+    Map<String, dynamic>? sheetExtra,
+    bool useSavedDriver = false,
+    bool alreadyOutScanned = false,
   }) async {
     final dispatches = <RequestOptions>[];
     final outScans = <RequestOptions>[];
@@ -74,7 +82,7 @@ void main() {
             }),
           );
         case '/api/v1/manifests/m1':
-          return (status: 200, body: ok(_sheet(status: dispatched ? 'DISPATCHED' : sheetStatus)));
+          return (status: 200, body: ok(_sheet(status: dispatched ? 'DISPATCHED' : sheetStatus, extra: sheetExtra)));
         case '/api/v1/manifests/m1/shipments':
           return (status: 200, body: ok([_ship('s1', 'AWB1'), _ship('s2', 'AWB2')]));
         case '/api/v1/vehicles':
@@ -99,7 +107,9 @@ void main() {
           return (
             status: 200,
             body: ok([
-              {'reference': awb, 'success': true},
+              alreadyOutScanned
+                  ? {'reference': awb, 'success': false, 'message': 'Already out-scanned.'}
+                  : {'reference': awb, 'success': true},
             ]),
           );
         case '/api/v1/shipment-movement/dispatch':
@@ -113,7 +123,9 @@ void main() {
               'manifestNumber': 'LS-1',
               'status': 'DISPATCHED',
               'vehicleId': 'v1',
-              'driverUserId': 'u1',
+              'driverUserId': (r.data as Map)['driverUserId'],
+              'driverName': (r.data as Map)['driverName'],
+              'driverMobile': (r.data as Map)['driverMobile'],
               'shipmentCount': 2,
             }),
           );
@@ -141,14 +153,16 @@ void main() {
       expect(find.textContaining('Out Scan'), findsNothing);
     }
 
-    await tester.tap(find.text('Vehicle'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('MH12AB1234 · truck').last);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Pick driver'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Driver Dev'));
-    await tester.pumpAndSettle();
+    if (!useSavedDriver) {
+      await tester.tap(find.text('Vehicle'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('MH12AB1234 · truck').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Pick from staff'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Driver Dev'));
+      await tester.pumpAndSettle();
+    }
 
     // The app bar title says "Generate THC" too; target the button by its icon.
     final button = find.byIcon(Icons.receipt_long_outlined);
@@ -164,15 +178,40 @@ void main() {
   testWidgets('branch sheet: pick vehicle and driver, generate once, show THC', (tester) async {
     final dispatches = await run(tester);
     expect(dispatches, hasLength(1));
-    expect((dispatches.single.data as Map)['vehicleId'], 'v1');
+    final body = dispatches.single.data as Map;
+    expect(body['vehicleId'], 'v1');
+    expect(body['driverUserId'], 'u1');
+    expect(body['driverName'], 'Driver Dev', reason: 'picking staff fills the typed driver too');
+    expect(body['driverMobile'], '9000000001');
     expect(find.text('Manifest finalized'), findsOneWidget);
     expect(find.text('LS-1'), findsWidgets);
+  });
+
+  testWidgets('driver and vehicle typed on Manifest Create are used; no staff account needed', (tester) async {
+    final dispatches = await run(
+      tester,
+      sheetExtra: {'vehicleId': 'v1', 'driverName': 'shubham', 'driverMobile': '9767789780'},
+      useSavedDriver: true,
+    );
+    expect(dispatches, hasLength(1));
+    expect(find.text('shubham · 9767789780'), findsOneWidget, reason: 'the THC shows the typed driver');
+    final body = dispatches.single.data as Map;
+    expect(body['vehicleId'], 'v1');
+    expect(body['driverName'], 'shubham');
+    expect(body['driverMobile'], '9767789780');
+    expect(body.containsKey('driverUserId') ? body['driverUserId'] : null, isNull);
+    expect(find.text('Manifest finalized'), findsOneWidget);
   });
 
   testWidgets('hub sheet: out scan each AWB before generating', (tester) async {
     final dispatches = await run(tester, fromHub: true);
     expect(dispatches, hasLength(1));
     expect(find.text('Manifest finalized'), findsOneWidget);
+  });
+
+  testWidgets('hub sheet: a shipment already out-scanned (earlier visit) counts as scanned', (tester) async {
+    final dispatches = await run(tester, fromHub: true, alreadyOutScanned: true);
+    expect(dispatches, hasLength(1));
   });
 
   testWidgets('lost answer: reads the sheet back and shows the THC instead of retrying', (tester) async {
@@ -184,6 +223,6 @@ void main() {
   testWidgets('already dispatched sheet shows its THC, no second form', (tester) async {
     await run(tester, sheetStatus: 'DISPATCHED');
     expect(find.textContaining('already finalized'), findsOneWidget);
-    expect(find.text('Pick driver'), findsNothing);
+    expect(find.byTooltip('Pick from staff'), findsNothing);
   });
 }

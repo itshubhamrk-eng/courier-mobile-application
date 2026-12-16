@@ -53,6 +53,8 @@ class ThcResult {
     required this.status,
     this.vehicleId,
     this.driverUserId,
+    this.driverName,
+    this.driverMobile,
     this.dispatchedAt,
     this.departureTime,
     this.shipmentCount,
@@ -67,6 +69,8 @@ class ThcResult {
   final String status;
   final String? vehicleId;
   final String? driverUserId;
+  final String? driverName;
+  final String? driverMobile;
   final DateTime? dispatchedAt;
   final DateTime? departureTime;
   final int? shipmentCount;
@@ -82,6 +86,8 @@ class ThcResult {
     status: j['status'] as String? ?? '',
     vehicleId: jStr(j['vehicleId']),
     driverUserId: jStr(j['driverUserId']),
+    driverName: jStr(j['driverName']),
+    driverMobile: jStr(j['driverMobile']),
     dispatchedAt: jTime(j['dispatchedAt']),
     departureTime: jTime(j['departureTime']),
     shipmentCount: jInt(j['shipmentCount']),
@@ -174,10 +180,14 @@ class ThcRepository {
       _api.get('/api/v1/manifests/$manifestId', parse: (d) => ThcResult.fromJson(jMap(d)));
 
   /// Moves the sheet CREATED → DISPATCHED. The server refuses a second dispatch.
+  /// The driver is a typed name and contact, as on the web; [driverUserId] only
+  /// when a staff member was picked.
   Future<ThcResult> dispatch({
     required String manifestId,
     required String vehicleId,
-    required String driverUserId,
+    String? driverUserId,
+    required String driverName,
+    required String driverMobile,
     required DateTime departureTime,
     num? fuelCost,
     num? driverAdvance,
@@ -188,7 +198,9 @@ class ThcRepository {
     body: {
       'manifestId': manifestId,
       'vehicleId': vehicleId,
-      'driverUserId': driverUserId,
+      'driverUserId': ?driverUserId,
+      'driverName': driverName.trim(),
+      'driverMobile': driverMobile.trim(),
       'departureTime': departureTime.toUtc().toIso8601String(),
       'fuelCost': fuelCost,
       'driverAdvance': driverAdvance,
