@@ -91,4 +91,43 @@ void main() {
     final area = tester.getRect(find.byType(Stack).first);
     expect(tester.getRect(find.byKey(const Key('btn'))).topRight, area.topRight);
   });
+
+  testWidgets('a screen-wide button can leave its small host and is pressed by a tap', (tester) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var presses = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topCenter,
+            child: SizedBox(
+              key: const Key('strip'),
+              width: 300,
+              height: 120,
+              child: ScreenShutter(
+                spotKey: 'inline_screen',
+                initial: Alignment.center,
+                child: SizedBox(
+                  key: const Key('btn'),
+                  width: 80,
+                  height: 40,
+                  child: ElevatedButton(onPressed: () => presses++, child: const Text('Scan')),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.drag(find.text('Scan'), const Offset(0, 1000));
+    await tester.pumpAndSettle();
+    final btn = tester.getRect(find.byKey(const Key('btn')));
+    expect(btn.top, greaterThan(tester.getRect(find.byKey(const Key('strip'))).bottom), reason: 'below the strip');
+    expect(btn.bottom, 800, reason: 'clamped to the screen');
+    await tester.tap(find.text('Scan'));
+    expect(presses, 1);
+  });
 }

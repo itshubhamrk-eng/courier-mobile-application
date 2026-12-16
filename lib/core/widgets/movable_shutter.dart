@@ -106,3 +106,34 @@ class _MovableShutterState extends State<MovableShutter> {
     ),
   );
 }
+
+/// A [MovableShutter] that floats over the whole screen instead of its own small
+/// area, so the camera strip's Scan button can be dragged down to the thumb while
+/// the camera stays at the top. Shown for as long as this widget is.
+class ScreenShutter extends StatefulWidget {
+  const ScreenShutter({super.key, required this.spotKey, required this.initial, required this.child});
+
+  final String spotKey;
+
+  /// Where on the screen the button sits until it is moved.
+  final Alignment initial;
+  final Widget child;
+
+  @override
+  State<ScreenShutter> createState() => _ScreenShutterState();
+}
+
+class _ScreenShutterState extends State<ScreenShutter> {
+  final _portal = OverlayPortalController()..show();
+
+  @override
+  Widget build(BuildContext context) => OverlayPortal(
+    controller: _portal,
+    overlayChildBuilder: (context) => SafeArea(
+      child: Stack(
+        children: [MovableShutter(spotKey: widget.spotKey, initial: widget.initial, child: widget.child)],
+      ),
+    ),
+    child: const SizedBox.expand(),
+  );
+}

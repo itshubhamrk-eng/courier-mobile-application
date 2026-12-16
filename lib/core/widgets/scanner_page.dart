@@ -352,12 +352,14 @@ class _InlineScannerState extends State<InlineScanner> {
                 ),
               ),
             ),
-          MovableShutter(
-            spotKey: 'inline',
-            initial: Alignment.bottomCenter,
+          // Floats over the whole screen, so it can be dragged down to the thumb
+          // while the camera strip stays at the top.
+          ScreenShutter(
+            spotKey: 'inline_screen',
+            initial: const Alignment(0.9, 0.45),
             child: Padding(
-              padding: const EdgeInsets.all(8),
-              child: ScanShutterButton(waiting: _press.waiting, onPressed: _press.press),
+              padding: const EdgeInsets.all(12),
+              child: ScanShutterButton(waiting: _press.waiting, onPressed: _press.press, large: true),
             ),
           ),
           Positioned(
