@@ -96,7 +96,7 @@ void main() {
       expect(r.queryParameters['currentLocationId'], 'branch-1');
       expect(r.queryParameters['status'], ['BOOKED', 'READY_FOR_MANIFEST']);
       expect(r.queryParameters['flowType'], 'STANDARD');
-      expect(r.queryParameters['size'], 500);
+      expect(r.queryParameters['size'], 100, reason: 'server cap; later pages are fetched too');
       expect(r.queryParameters.containsKey('unassignedDeliveryBranch'), isFalse);
     });
 

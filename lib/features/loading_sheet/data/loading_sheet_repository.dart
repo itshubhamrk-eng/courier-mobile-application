@@ -104,16 +104,15 @@ class LoadingSheetRepository {
 
   /// Everything waiting at [branchId] to go on a manifest, as on the web
   /// Manifest Creation page: routed or not, the lane check happens on create.
-  Future<List<ShipmentSummary>> stock({required String branchId}) => _api.get(
+  Future<List<ShipmentSummary>> stock({required String branchId}) => _api.getAll(
     '/api/v1/shipments',
     query: {
       'currentLocationId': branchId,
       'status': loadableStatuses.toList(),
       'flowType': 'STANDARD',
-      'size': 500,
       'sort': 'createdDate,asc',
     },
-    parse: (d) => PageResponse.fromJson(jMap(d), ShipmentSummary.fromJson).content,
+    parseItem: ShipmentSummary.fromJson,
   );
 
   /// Not idempotent: never call twice for one selection without checking the

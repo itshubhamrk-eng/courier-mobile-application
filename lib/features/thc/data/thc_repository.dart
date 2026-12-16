@@ -2,7 +2,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/format.dart';
 import '../../../core/network/api_client.dart';
-import '../../../core/network/api_response.dart';
 
 class Vehicle {
   const Vehicle({required this.id, required this.number, this.type, this.capacityKg, this.hired = false});
@@ -141,11 +140,8 @@ class ThcRepository {
 
   /// Drivers and delivery staff. Needs a manager role or `USER_READ`
   /// (docs/API_GAPS.md G4); a 403 is shown to the user as such.
-  Future<List<StaffUser>> activeUsers() => _api.get(
-    '/api/v1/users',
-    query: {'status': 'ACTIVE', 'size': 100, 'sort': 'firstName,asc'},
-    parse: (d) => PageResponse.fromJson(jMap(d), StaffUser.fromJson).content,
-  );
+  Future<List<StaffUser>> activeUsers() =>
+      _api.getAll('/api/v1/users', query: {'status': 'ACTIVE', 'sort': 'firstName,asc'}, parseItem: StaffUser.fromJson);
 
   /// Required before dispatch when the sheet starts at a hub.
   Future<List<OutScanOutcome>> outScan({

@@ -201,7 +201,7 @@ class DrsRepository {
 
   // ---------------------------------------------------------------- DRS
 
-  Future<List<ShipmentSummary>> readyForDelivery(String branchId, DrsSource source) => _api.get(
+  Future<List<ShipmentSummary>> readyForDelivery(String branchId, DrsSource source) => _api.getAll(
     '/api/v1/shipments',
     query: switch (source) {
       DrsSource.branch => {'deliveryBranchId': branchId, 'status': 'IN_SCAN'},
@@ -210,8 +210,8 @@ class DrsRepository {
         'unassignedDeliveryBranch': true,
         'status': 'READY_FOR_MANIFEST',
       },
-    }..addAll({'size': 100, 'sort': 'createdDate,asc'}),
-    parse: (d) => PageResponse.fromJson(jMap(d), ShipmentSummary.fromJson).content,
+    }..addAll({'sort': 'createdDate,asc'}),
+    parseItem: ShipmentSummary.fromJson,
   );
 
   Future<({String maskedMobile, int expiresInMinutes})> requestOtp(String deliveryUserId) => _api.post(

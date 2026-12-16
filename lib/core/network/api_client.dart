@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../config/env.dart';
+import '../format.dart';
 import 'api_exception.dart';
 import 'api_response.dart';
 import 'auth_interceptor.dart';
@@ -43,6 +44,28 @@ class ApiClient {
 
   Future<T> get<T>(String path, {Map<String, dynamic>? query, required T Function(Object? data) parse}) =>
       _send(() => _dio.get<Object?>(path, queryParameters: query), parse);
+
+  /// Every row of a paged list. The server returns at most [pageSize] rows a
+  /// request and silently cuts a bigger `size`, so this walks the pages.
+  Future<List<T>> getAll<T>(
+    String path, {
+    Map<String, dynamic>? query,
+    required T Function(Map<String, dynamic> item) parseItem,
+    int pageSize = 100,
+    int maxPages = 50,
+  }) async {
+    final all = <T>[];
+    for (var page = 0; page < maxPages; page++) {
+      final p = await get(
+        path,
+        query: {...?query, 'page': page, 'size': pageSize},
+        parse: (d) => PageResponse.fromJson(jMap(d), parseItem),
+      );
+      all.addAll(p.content);
+      if (!p.hasNext || p.content.isEmpty) break;
+    }
+    return all;
+  }
 
   Future<T> post<T>(
     String path, {
