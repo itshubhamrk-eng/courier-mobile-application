@@ -6,6 +6,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'dart:async';
 
 import '../scan_sound.dart';
+import 'movable_shutter.dart';
 import 'scan_trigger.dart';
 import '../theme/app_theme.dart';
 import 'ui.dart';
@@ -145,22 +146,24 @@ class _ScannerPageState extends State<ScannerPage> {
             ),
           ),
         Positioned(
-          left: 0,
-          right: 0,
-          bottom: 36,
-          child: Column(
-            children: [
-              Text(
-                _press.hint ?? 'Point at the label barcode or QR code, then press Scan',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: _press.hint == null ? Colors.white : const Color(0xFFFFB4B4),
-                  fontWeight: _press.hint == null ? FontWeight.w400 : FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 14),
-              ScanShutterButton(waiting: _press.waiting, onPressed: _press.press, large: true),
-            ],
+          left: 16,
+          right: 16,
+          bottom: 110,
+          child: Text(
+            _press.hint ?? 'Point at the label barcode or QR code, then press Scan. Drag the button to move it.',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: _press.hint == null ? Colors.white : const Color(0xFFFFB4B4),
+              fontWeight: _press.hint == null ? FontWeight.w400 : FontWeight.w700,
+            ),
+          ),
+        ),
+        MovableShutter(
+          spotKey: 'full',
+          initial: Alignment.bottomCenter,
+          child: Padding(
+            padding: const EdgeInsets.all(28),
+            child: ScanShutterButton(waiting: _press.waiting, onPressed: _press.press, large: true),
           ),
         ),
       ],
@@ -349,11 +352,11 @@ class _InlineScannerState extends State<InlineScanner> {
                 ),
               ),
             ),
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 8,
-            child: Center(
+          MovableShutter(
+            spotKey: 'inline',
+            initial: Alignment.bottomCenter,
+            child: Padding(
+              padding: const EdgeInsets.all(8),
               child: ScanShutterButton(waiting: _press.waiting, onPressed: _press.press),
             ),
           ),
