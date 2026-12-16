@@ -28,9 +28,9 @@ import '../data/manifest_scan_session.dart';
 import 'manifest_panel.dart';
 import 'manifest_scan_widgets.dart';
 
-/// Manifest Create, laid out like the web Hub Operations > Manifest Creation page:
-/// everything waiting here, a scan box, and "This manifest" (Delivery Vendor,
-/// driver, vehicle). Camera scans also count as out scan (see [ManifestScanSession]).
+/// Manifest Create: "Vendor, driver and vehicle" (Delivery Vendor, driver, vehicle) first,
+/// then the scan box and everything waiting here. Camera scans also count as out scan
+/// (see [ManifestScanSession]).
 class NewLoadingSheetPage extends ConsumerStatefulWidget {
   const NewLoadingSheetPage({super.key});
 
@@ -572,7 +572,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
       ..sort((a, b) => a.label.compareTo(b.label));
     final canAdd = canAddVehicle(ref.watch(sessionProvider));
     return SectionCard(
-      title: 'This manifest',
+      title: 'Vendor, driver and vehicle',
       icon: Icons.assignment_outlined,
       color: AppColors.teal,
       children: [
@@ -760,6 +760,11 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
               child: ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
+                  // Vendor/destination, driver and vehicle first, then the shipments.
+                  _panel(branches, branchState, picked),
+                  const SizedBox(height: 16),
+                  SectionTitle('Scan shipments', icon: Icons.qr_code_scanner, color: AppColors.indigo),
+                  const SizedBox(height: 8),
                   Row(
                     children: [
                       Expanded(
@@ -839,8 +844,6 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
                     )
                   else
                     for (final s in visible) _row(s, branches),
-                  const SizedBox(height: 8),
-                  _panel(branches, branchState, picked),
                 ],
               ),
             ),

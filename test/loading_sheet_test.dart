@@ -127,6 +127,9 @@ void main() {
           ),
         ],
       );
+      // A tall phone: the details card sits above the shipment rows, which would
+      // otherwise start below the fold (pumpSignedInApp sets a 400x900 phone).
+      tester.view.physicalSize = const Size(400, 1800);
       if (everyPiece) {
         await container.read(secureStoreProvider).writeValue(everyPieceKey, '1');
       }
