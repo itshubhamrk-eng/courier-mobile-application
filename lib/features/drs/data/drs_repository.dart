@@ -132,6 +132,7 @@ class IncomingSheet {
     required this.fromBranchId,
     this.dispatchedAt,
     this.shipmentCount = 0,
+    this.toReceive,
   });
 
   final String id;
@@ -139,6 +140,18 @@ class IncomingSheet {
   final String fromBranchId;
   final DateTime? dispatchedAt;
   final int shipmentCount;
+
+  /// Shipments still DISPATCHED (not yet received); null when they could not be read.
+  final int? toReceive;
+
+  IncomingSheet withToReceive(int count) => IncomingSheet(
+    id: id,
+    number: number,
+    fromBranchId: fromBranchId,
+    dispatchedAt: dispatchedAt,
+    shipmentCount: shipmentCount,
+    toReceive: count,
+  );
 
   factory IncomingSheet.fromJson(Map<String, dynamic> j) => IncomingSheet(
     id: j['id'] as String,
@@ -167,7 +180,30 @@ class DrsRepository {
 
   // ---------------------------------------------------------------- receive
 
-  Future<List<IncomingSheet>> incoming(String branchId) => _api.get(
+  /// Dispatched manifests headed to [branchId] that still have a shipment to receive.
+  ///
+  /// In-scan leaves the manifest DISPATCHED (nothing closes it), so, as on the web
+  /// In Scan page, a manifest whose shipments are no longer DISPATCHED is dropped.
+  /// A manifest whose shipments cannot be read is kept.
+  Future<List<IncomingSheet>> incoming(String branchId) async {
+    final sheets = await _dispatchedTo(branchId);
+    final counted = await Future.wait(
+      sheets.map((s) async {
+        try {
+          final shipments = await _api.get(
+            '/api/v1/manifests/${s.id}/shipments',
+            parse: (d) => jList(d).map(ShipmentSummary.fromJson).toList(),
+          );
+          return s.withToReceive(shipments.where((x) => x.status == 'DISPATCHED').length);
+        } catch (_) {
+          return s;
+        }
+      }),
+    );
+    return counted.where((s) => s.toReceive != 0).toList();
+  }
+
+  Future<List<IncomingSheet>> _dispatchedTo(String branchId) => _api.get(
     '/api/v1/manifests',
     query: {
       'status': 'DISPATCHED',

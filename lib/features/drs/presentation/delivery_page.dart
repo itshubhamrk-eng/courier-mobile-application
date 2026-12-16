@@ -122,7 +122,10 @@ class _ReceiveTab extends ConsumerWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '${s.shipmentCount} shipments · dispatched ${Fmt.dateTime(s.dispatchedAt)}',
+                      '${switch (s.toReceive) {
+                        final n? when n < s.shipmentCount => '$n of ${s.shipmentCount} shipments to receive',
+                        _ => '${s.shipmentCount} shipments',
+                      }} · dispatched ${Fmt.dateTime(s.dispatchedAt)}',
                       style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
                     ),
                   ],

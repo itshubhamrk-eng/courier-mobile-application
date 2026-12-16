@@ -67,6 +67,49 @@ void main() {
     });
   });
 
+  testWidgets('pending in-scan hides a manifest with nothing left to receive', (tester) async {
+    Map<String, dynamic> sheet(String id, String number) => {
+      'id': id,
+      'manifestNumber': number,
+      'status': 'DISPATCHED',
+      'bookingBranchId': 'b0',
+      'shipmentCount': 2,
+    };
+    final container = await pumpSignedInApp(tester, permissions: _perms, (r) async {
+      return switch (r.path) {
+        '/api/v1/manifests' => (
+          status: 200,
+          body: ok({
+            'content': [sheet('m1', 'THC-DONE'), sheet('m2', 'THC-HALF'), sheet('m3', 'THC-ERR')],
+          }),
+        ),
+        '/api/v1/manifests/m1/shipments' => (
+          status: 200,
+          body: ok([
+            {'id': 's1', 'trackingNumber': 'AWB1', 'status': 'IN_SCAN'},
+            {'id': 's2', 'trackingNumber': 'AWB2', 'status': 'OUT_FOR_DELIVERY'},
+          ]),
+        ),
+        '/api/v1/manifests/m2/shipments' => (
+          status: 200,
+          body: ok([
+            {'id': 's3', 'trackingNumber': 'AWB3', 'status': 'IN_SCAN'},
+            {'id': 's4', 'trackingNumber': 'AWB4', 'status': 'DISPATCHED'},
+          ]),
+        ),
+        '/api/v1/manifests/m3/shipments' => (status: 500, body: {'success': false, 'message': 'boom'}),
+        _ => (status: 200, body: ok(null)),
+      };
+    });
+    container.read(routerProvider).go('/delivery');
+    await tester.pumpAndSettle();
+
+    expect(find.text('THC-DONE'), findsNothing, reason: 'every shipment already received');
+    expect(find.text('THC-HALF'), findsOneWidget);
+    expect(find.textContaining('1 of 2 shipments to receive'), findsOneWidget);
+    expect(find.text('THC-ERR'), findsOneWidget, reason: 'kept when its shipments cannot be read');
+  });
+
   testWidgets('receive: scan one of two, the other is reported missing', (tester) async {
     RequestOptions? inScan;
     final container = await pumpSignedInApp(tester, permissions: _perms, (r) async {
