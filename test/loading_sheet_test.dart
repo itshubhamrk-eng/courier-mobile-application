@@ -157,6 +157,12 @@ void main() {
     }
 
     Future<void> fillPanel(WidgetTester tester) async {
+      // Rows with a package label list are taller: scroll the page list to the form.
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('driver-name')),
+        300,
+        scrollable: find.descendant(of: find.byType(ListView).first, matching: find.byType(Scrollable)).first,
+      );
       await tester.ensureVisible(find.byKey(const ValueKey('driver-name')));
       await tester.enterText(find.byKey(const ValueKey('driver-name')), 'Ramesh');
       await tester.enterText(find.byKey(const ValueKey('driver-mobile')), '9876543210');
@@ -242,6 +248,20 @@ void main() {
     });
 
     final shortShipments = [_shipmentJson('s1', 'AWB1', pkg: 3), _shipmentJson('s2', 'AWB2')];
+
+    testWidgets('every piece: the row lists which package labels are scanned and which are not', (tester) async {
+      await open(tester, extra: exception, codes: ['AWB1-001'], everyPiece: true, shipments: shortShipments);
+      await tester.tap(find.byTooltip('Scan'));
+      await tester.pumpAndSettle();
+      final row = find.byKey(const ValueKey('row-s1'));
+      Finder inRow(Key k, String label) => find.descendant(
+        of: row,
+        matching: find.descendant(of: find.byKey(k), matching: find.text(label)),
+      );
+      expect(inRow(const Key('labels-scanned'), 'AWB1-001'), findsOneWidget);
+      expect(inRow(const Key('labels-missing'), 'AWB1-002'), findsOneWidget);
+      expect(inRow(const Key('labels-missing'), 'AWB1-003'), findsOneWidget);
+    });
 
     testWidgets('every piece: short shipment with exception permission is out scanned with a note', (tester) async {
       final r = await open(

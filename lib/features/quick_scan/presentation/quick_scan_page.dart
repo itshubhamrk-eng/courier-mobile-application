@@ -21,6 +21,7 @@ import '../../shipments/data/shipment_models.dart';
 import '../../shipments/data/shipment_repository.dart';
 import '../../thc/data/thc_repository.dart';
 import '../data/package_tally.dart';
+import 'package_label_list.dart';
 import '../data/quick_scan_repository.dart';
 import '../data/short_note.dart';
 import 'short_note_dialog.dart';
@@ -696,29 +697,7 @@ class _TallyCard extends StatelessWidget {
         ),
       ),
       const SizedBox(height: 12),
-      Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: [
-          for (var n = 1; n <= tally.quantity; n++)
-            Container(
-              width: 44,
-              height: 36,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: tally.scanned.contains(n) ? AppColors.success : AppColors.field,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Text(
-                '$n',
-                style: TextStyle(
-                  fontWeight: FontWeight.w700,
-                  color: tally.scanned.contains(n) ? Colors.white : AppColors.textSecondary,
-                ),
-              ),
-            ),
-        ],
-      ),
+      PackageLabelList(tally: tally),
       const SizedBox(height: 10),
       Text(
         tally.complete

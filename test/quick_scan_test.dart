@@ -145,6 +145,16 @@ void main() {
       expect(find.text('1 / 2'), findsOneWidget);
       expect(find.text('2 packages'), findsOneWidget);
       expect(scanTones.played, [true]);
+      expect(
+        find.descendant(of: find.byKey(const Key('labels-scanned')), matching: find.text('AWB100-001')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: find.byKey(const Key('labels-missing')), matching: find.text('AWB100-002')),
+        findsOneWidget,
+      );
+      expect(find.text('Scanned (1)'), findsOneWidget);
+      expect(find.text('Not scanned (1)'), findsOneWidget);
       await type(t, 'AWB100-001');
       expect(scanTones.played, [true, false], reason: 'same label twice buzzes');
       await type(t, 'AWB100-002');

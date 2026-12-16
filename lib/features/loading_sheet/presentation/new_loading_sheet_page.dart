@@ -16,6 +16,7 @@ import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/ui.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../masters/data/masters.dart';
+import '../../quick_scan/presentation/package_label_list.dart';
 import '../../quick_scan/data/quick_scan_repository.dart';
 import '../../quick_scan/data/short_note.dart';
 import '../../quick_scan/presentation/short_note_dialog.dart';
@@ -548,6 +549,11 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
           Text(
             _scannedLabel(s.id),
             style: const TextStyle(fontSize: 12, color: AppColors.success, fontWeight: FontWeight.w600),
+          ),
+        if (_session.everyPiece ? _session.tallyOf(s.id) : null case final t? when t.quantity > 1)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: PackageLabelList(tally: t, dense: true),
           ),
       ],
     );
