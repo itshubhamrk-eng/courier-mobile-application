@@ -3,7 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
+import 'dart:async';
+
 import '../scan_sound.dart';
+import 'scan_trigger.dart';
 import '../theme/app_theme.dart';
 import 'ui.dart';
 
@@ -53,20 +56,26 @@ class ScannerPage extends StatefulWidget {
 }
 
 class _ScannerPageState extends State<ScannerPage> {
-  final _controller = MobileScannerController(detectionSpeed: DetectionSpeed.noDuplicates);
+  // Reads all the time; a code is taken only when Scan is pressed (see ScanTrigger).
+  final _controller = MobileScannerController();
+  late final _press = _PressToScan(this, _take);
   bool _done = false;
   ScanFeedback? _feedback;
 
   @override
   void dispose() {
+    _press.dispose();
     _controller.dispose();
     super.dispose();
   }
 
   void _onDetect(BarcodeCapture capture) {
     if (_done) return;
-    final value = capture.barcodes.map((b) => b.rawValue?.trim()).nonNulls.where((v) => v.isNotEmpty).firstOrNull;
-    if (value == null) return;
+    _press.seen(capture);
+  }
+
+  void _take(String value) {
+    if (_done) return;
     if (widget.onCode case final onCode?) {
       final f = onCode(value);
       ScanSound.of(f);
@@ -135,18 +144,106 @@ class _ScannerPageState extends State<ScannerPage> {
               ),
             ),
           ),
-        const Positioned(
+        Positioned(
           left: 0,
           right: 0,
-          bottom: 40,
-          child: Text(
-            'Point the camera at the shipment label barcode or QR code',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: Colors.white),
+          bottom: 36,
+          child: Column(
+            children: [
+              Text(
+                _press.hint ?? 'Point at the label barcode or QR code, then press Scan',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: _press.hint == null ? Colors.white : const Color(0xFFFFB4B4),
+                  fontWeight: _press.hint == null ? FontWeight.w400 : FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 14),
+              ScanShutterButton(waiting: _press.waiting, onPressed: _press.press, large: true),
+            ],
           ),
         ),
       ],
     ),
+  );
+}
+
+/// Press-to-scan state shared by both camera views: feeds camera reads to a
+/// [ScanTrigger], and says so when a press found no code.
+class _PressToScan {
+  _PressToScan(this._state, this._take);
+
+  final State _state;
+  final void Function(String code) _take;
+  final _trigger = ScanTrigger();
+  Timer? _timeout;
+
+  /// "No barcode seen…" after a press that found nothing; cleared by the next press.
+  String? hint;
+
+  bool get waiting => _trigger.armed;
+
+  void seen(BarcodeCapture capture) {
+    final value = capture.barcodes.map((b) => b.rawValue?.trim()).nonNulls.where((v) => v.isNotEmpty).firstOrNull;
+    if (value == null) return;
+    final code = _trigger.seen(value, DateTime.now());
+    if (code != null) _deliver(code);
+  }
+
+  void press() {
+    hint = null;
+    final code = _trigger.press(DateTime.now());
+    if (code != null) return _deliver(code);
+    _refresh();
+    _timeout?.cancel();
+    _timeout = Timer(_trigger.wait + const Duration(milliseconds: 50), () {
+      if (!_trigger.timedOut(DateTime.now())) return;
+      ScanSound.error();
+      hint = 'No barcode seen. Hold the label inside the frame and press Scan again.';
+      _refresh();
+    });
+  }
+
+  void _deliver(String code) {
+    _timeout?.cancel();
+    _refresh();
+    _take(code);
+  }
+
+  void _refresh() {
+    if (_state.mounted) {
+      // ignore: invalid_use_of_protected_member
+      _state.setState(() {});
+    }
+  }
+
+  void dispose() => _timeout?.cancel();
+}
+
+/// The Scan button on the camera: a code is taken only when this is pressed.
+class ScanShutterButton extends StatelessWidget {
+  const ScanShutterButton({super.key, required this.waiting, required this.onPressed, this.large = false});
+
+  final bool waiting;
+  final VoidCallback onPressed;
+  final bool large;
+
+  @override
+  Widget build(BuildContext context) => FilledButton.icon(
+    key: const Key('scan-shutter'),
+    style: FilledButton.styleFrom(
+      backgroundColor: waiting ? AppColors.warning : AppColors.primary,
+      foregroundColor: Colors.white,
+      shape: const StadiumBorder(),
+      padding: large
+          ? const EdgeInsets.symmetric(horizontal: 36, vertical: 16)
+          : const EdgeInsets.symmetric(horizontal: 22, vertical: 8),
+      minimumSize: Size(large ? 180 : 120, large ? 56 : 40),
+      textStyle: TextStyle(fontSize: large ? 18 : 15, fontWeight: FontWeight.w800),
+    ),
+    onPressed: onPressed,
+    icon: Icon(waiting ? Icons.hourglass_top : Icons.qr_code_scanner, size: large ? 26 : 20),
+    label: Text(waiting ? 'Scanning…' : 'Scan'),
   );
 }
 
@@ -162,7 +259,7 @@ final inlineScannerProvider = Provider<InlineScannerBuilder>(
       ({required onCode, required onClose}) => InlineScanner(onCode: onCode, onClose: onClose),
 );
 
-/// Continuous scanner shown as a strip inside a page, so what was scanned stays visible
+/// Press-to-scan camera shown as a strip inside a page, so what was scanned stays visible
 /// below it. The page shows each result; this only reports codes and buzzes.
 class InlineScanner extends StatefulWidget {
   const InlineScanner({super.key, required this.onCode, required this.onClose});
@@ -175,20 +272,19 @@ class InlineScanner extends StatefulWidget {
 }
 
 class _InlineScannerState extends State<InlineScanner> {
-  final _controller = MobileScannerController(detectionSpeed: DetectionSpeed.noDuplicates);
+  // Reads all the time; a code is taken only when Scan is pressed (see ScanTrigger).
+  final _controller = MobileScannerController();
+  // The page's onCode decides the result and plays its sound.
+  late final _press = _PressToScan(this, (code) => widget.onCode(code));
 
   @override
   void dispose() {
+    _press.dispose();
     _controller.dispose();
     super.dispose();
   }
 
-  void _onDetect(BarcodeCapture capture) {
-    final value = capture.barcodes.map((b) => b.rawValue?.trim()).nonNulls.where((v) => v.isNotEmpty).firstOrNull;
-    if (value == null) return;
-    // The page's onCode decides the result and plays its sound.
-    widget.onCode(value);
-  }
+  void _onDetect(BarcodeCapture capture) => _press.seen(capture);
 
   Widget _round(IconData icon, String tooltip, VoidCallback onPressed) => Material(
     color: Colors.black54,
@@ -234,6 +330,31 @@ class _InlineScannerState extends State<InlineScanner> {
                 color: AppColors.danger,
                 boxShadow: [BoxShadow(color: AppColors.danger.withValues(alpha: 0.6), blurRadius: 6)],
               ),
+            ),
+          ),
+          if (_press.hint case final hint?)
+            Positioned(
+              left: 8,
+              right: 8,
+              bottom: 54,
+              child: Center(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(8)),
+                  child: Text(
+                    hint,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Color(0xFFFFB4B4), fontSize: 12, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+            ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 8,
+            child: Center(
+              child: ScanShutterButton(waiting: _press.waiting, onPressed: _press.press),
             ),
           ),
           Positioned(
@@ -283,7 +404,7 @@ class ScanResultBar extends StatelessWidget {
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              f?.message ?? 'Point the camera at a label',
+              f?.message ?? 'Point at a label and press Scan',
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(color: fg, fontWeight: FontWeight.w700),

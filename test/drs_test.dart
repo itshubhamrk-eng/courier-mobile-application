@@ -172,7 +172,7 @@ void main() {
     final h = tester.getSize(camera).height;
     expect(h, greaterThan(screen * 0.12));
     expect(h, lessThan(screen * 0.25));
-    expect(find.text('Point the camera at a label'), findsOneWidget);
+    expect(find.text('Point at a label and press Scan'), findsOneWidget);
     expect(find.text('0/3'), findsOneWidget);
     expect(find.text('B1'), findsOneWidget, reason: 'list stays visible under the camera');
 
