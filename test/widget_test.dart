@@ -38,16 +38,24 @@ void main() {
     expect(find.text('Sign in with your branch account'), findsOneWidget);
   });
 
-  testWidgets('login validates fields, then shows the server error', (tester) async {
-    await tester.pumpWidget(app(FakeAdapter((_) async => (status: 401, body: errorBody('Invalid email or password')))));
+  testWidgets('login has no company code box and signs in to the built-in company', (tester) async {
+    final sent = <Map<String, dynamic>>[];
+    await tester.pumpWidget(
+      app(
+        FakeAdapter((r) async {
+          sent.add(r.data as Map<String, dynamic>);
+          return (status: 401, body: errorBody('Invalid email or password'));
+        }),
+      ),
+    );
     await tester.pumpAndSettle();
 
+    expect(find.widgetWithText(TextFormField, 'Company code'), findsNothing);
     await tester.ensureVisible(find.text('Sign in'));
     await tester.tap(find.text('Sign in'));
     await tester.pumpAndSettle();
-    expect(find.text('Enter your company code'), findsOneWidget);
+    expect(sent, isEmpty, reason: 'empty fields are not sent');
 
-    await tester.enterText(find.widgetWithText(TextFormField, 'Company code'), 'ACME');
     await tester.enterText(find.widgetWithText(TextFormField, 'Email or mobile number'), 'a@b.test');
     await tester.enterText(find.widgetWithText(TextFormField, 'Password'), 'wrong');
     await tester.ensureVisible(find.text('Sign in'));
@@ -55,6 +63,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Invalid email or password'), findsOneWidget);
+    expect(sent.single['companyCode'], 'AMAZING_LOGISTICS');
   });
 
   testWidgets('saved session lands on the dashboard with permitted actions only', (tester) async {

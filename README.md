@@ -26,6 +26,8 @@ The app is a client only: prices, AWB numbers, statuses and every business rule 
 flutter run --dart-define=API_BASE_URL=https://<dev-server> --dart-define=APP_ENV=dev
 ```
 
+The login screen does not ask for a company code: every sign-in goes to `AMAZING_LOGISTICS`. For another company (a local test one), add `--dart-define=COMPANY_CODE=<code>`.
+
 `API_BASE_URL` is the server origin without `/api/v1`. Without it the app calls `http://10.0.2.2:8080` (a backend on
 the same computer, seen from the Android emulator). `APP_ENV=dev` logs request method, path and status only; never
 headers, bodies or tokens.

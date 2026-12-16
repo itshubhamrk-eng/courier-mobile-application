@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/config/env.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/ui.dart';
@@ -16,23 +17,13 @@ class LoginPage extends ConsumerStatefulWidget {
 
 class _LoginPageState extends ConsumerState<LoginPage> {
   final _form = GlobalKey<FormState>();
-  final _company = TextEditingController();
   final _email = TextEditingController();
   final _password = TextEditingController();
   bool _hidePassword = true;
   String? _error;
 
   @override
-  void initState() {
-    super.initState();
-    ref.read(authControllerProvider.notifier).lastCompanyCode().then((code) {
-      if (mounted && code != null && _company.text.isEmpty) _company.text = code;
-    });
-  }
-
-  @override
   void dispose() {
-    _company.dispose();
     _email.dispose();
     _password.dispose();
     super.dispose();
@@ -45,7 +36,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     try {
       await ref
           .read(authControllerProvider.notifier)
-          .login(companyCode: _company.text, emailOrMobile: _email.text, password: _password.text);
+          .login(companyCode: Env.companyCode, emailOrMobile: _email.text, password: _password.text);
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     }
@@ -118,18 +109,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                                   ),
                                 if (_error != null)
                                   _Banner(icon: Icons.error_outline, color: AppColors.danger, text: _error!),
-                                TextFormField(
-                                  controller: _company,
-                                  textCapitalization: TextCapitalization.characters,
-                                  textInputAction: TextInputAction.next,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Company code',
-                                    hintText: 'e.g. ACME_LOGISTICS',
-                                    prefixIcon: Icon(Icons.business_outlined),
-                                  ),
-                                  validator: (v) => (v == null || v.trim().isEmpty) ? 'Enter your company code' : null,
-                                ),
-                                const SizedBox(height: 14),
                                 TextFormField(
                                   controller: _email,
                                   keyboardType: TextInputType.emailAddress,

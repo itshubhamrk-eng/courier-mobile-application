@@ -95,8 +95,6 @@ class AuthController extends Notifier<AuthState> implements TokenSource {
     await _adopt(session);
   }
 
-  Future<String?> lastCompanyCode() => _store.readCompanyCode();
-
   Future<void> logout() async {
     final session = _session;
     state = const AuthSignedOut();

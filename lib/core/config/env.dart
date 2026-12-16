@@ -12,5 +12,9 @@ class Env {
   /// `dev` or `prod`. Network logging is on only in `dev`.
   static const appEnv = String.fromEnvironment('APP_ENV', defaultValue: 'dev');
 
+  /// Company every sign-in goes to; the login screen does not ask for it.
+  /// Override for a test company with --dart-define=COMPANY_CODE=...
+  static const companyCode = String.fromEnvironment('COMPANY_CODE', defaultValue: 'AMAZING_LOGISTICS');
+
   static bool get isDev => appEnv == 'dev';
 }
