@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fakes.dart';
+import 'support/scan_tones.dart';
 
 Map<String, dynamic> _sheet({String status = 'CREATED', String from = 'branch-1', Map<String, dynamic>? extra}) => {
   'id': 'm1',
@@ -145,6 +146,7 @@ void main() {
         await tester.pumpAndSettle();
       }
       expect(find.text('2 of 2 scanned on this phone'), findsOneWidget);
+      expect(scanTones.played, [true, true]);
       expect(outScans, hasLength(2));
       expect((outScans.first.data as Map)['hubBranchId'], 'branch-1');
       await tester.pump(const Duration(seconds: 5));

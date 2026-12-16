@@ -9,6 +9,7 @@ import 'package:branch_ops/core/widgets/scanner_page.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fakes.dart';
+import 'support/scan_tones.dart';
 
 Map<String, dynamic> _shipmentJson(String id, String awb, {int pkg = 1, num weight = 5}) => {
   'id': id,
@@ -405,6 +406,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.byKey(const ValueKey('scan-field')), findsOneWidget, reason: 'typed entry stays available');
+      expect(scanTones.played, [true], reason: 'camera scan beeps');
 
       await tester.enterText(find.byKey(const ValueKey('scan-field')), 'BK-s2');
       await tester.testTextInput.receiveAction(TextInputAction.done);
@@ -455,6 +457,7 @@ void main() {
       await tester.tap(find.text('Add'));
       await tester.pumpAndSettle();
       expect(find.text('BK-s3 added to manifest.'), findsOneWidget);
+      expect(scanTones.played, [true]);
       expect(find.text('3 waiting'), findsOneWidget);
       expect(find.text('Create manifest (1)'), findsOneWidget);
       final top = tester.getTopLeft(find.text('BK-s3')).dy;
@@ -473,6 +476,7 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
       expect(find.text('No shipment found for NOPE1.'), findsOneWidget);
+      expect(scanTones.played, [false, false], reason: 'not waiting here, then not found');
     });
 
     testWidgets('create is blocked until driver, contact and vehicle are valid', (tester) async {

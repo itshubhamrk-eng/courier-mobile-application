@@ -1,3 +1,5 @@
+import '../../../core/scan_sound.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -77,6 +79,7 @@ class _NewDrsPageState extends ConsumerState<NewDrsPage> {
         .where((x) => matchesScan(trackingNumber: x.trackingNumber, shipmentNumber: x.shipmentNumber, raw: awb))
         .firstOrNull;
     if (s == null) {
+      ScanSound.error();
       showFailure(
         context,
         ApiException(
@@ -86,6 +89,7 @@ class _NewDrsPageState extends ConsumerState<NewDrsPage> {
       );
       return;
     }
+    ScanSound.ok();
     setState(() => _selected.add(s.id));
     showSuccess(context, '${s.displayNo} added.');
   }

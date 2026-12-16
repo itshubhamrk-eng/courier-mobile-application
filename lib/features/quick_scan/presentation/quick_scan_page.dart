@@ -1,3 +1,5 @@
+import '../../../core/scan_sound.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -76,9 +78,12 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
     super.dispose();
   }
 
-  void _warn(String message) => _cameraOn
-      ? setState(() => _feedback = ScanFeedback(message))
-      : showFailure(context, ApiException(ApiErrorKind.validation, message));
+  void _warn(String message) {
+    ScanSound.error();
+    _cameraOn
+        ? setState(() => _feedback = ScanFeedback(message))
+        : showFailure(context, ApiException(ApiErrorKind.validation, message));
+  }
 
   // ---------------------------------------------------------------- scanning
 
@@ -110,18 +115,24 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
         _outScanMaybeSent = false;
       });
       if (_problem == null) {
-        final r = _count(code, typed: false);
+        final r = _count(code, typed: false, sound: false);
         if (!r.ok && tally.quantity > 1) {
           setState(() => _feedback = ScanFeedback('Now scan all ${tally.quantity} package labels.', ok: true));
         }
+        // Opened: the shipment code of a multi-package shipment counts as a good scan too.
+        ScanSound.play(ok: r.ok || tally.quantity > 1);
+      } else {
+        ScanSound.error();
       }
     } on ApiException catch (e) {
       if (mounted) {
         if (e.kind == ApiErrorKind.notFound) {
           _warn('No shipment found for $code.');
         } else if (_cameraOn) {
+          ScanSound.error();
           setState(() => _feedback = ScanFeedback(e.message));
         } else {
+          ScanSound.error();
           showFailure(context, e);
         }
       }
@@ -130,7 +141,7 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
     }
   }
 
-  ScanFeedback _count(String raw, {bool typed = true}) {
+  ScanFeedback _count(String raw, {bool typed = true, bool sound = true}) {
     final t = _tally!;
     final ack = t.scan(raw, typed: typed);
     final feedback = switch (ack) {
@@ -144,6 +155,7 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
       ScanAck.needsPackage => const ScanFeedback('That is the shipment code. Scan the label on each package.'),
       ScanAck.outOfRange => ScanFeedback('This shipment has only ${t.quantity} package(s)'),
     };
+    if (sound) ScanSound.of(feedback);
     setState(() => _feedback = feedback);
     if (feedback.finished && _cameraOn) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -170,15 +182,16 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
 
   /// A code from the camera strip: the first opens the shipment, the rest count its packages.
   ScanFeedback _cameraCode(String code) {
-    if (_loading || _submitting) return const ScanFeedback('Wait a moment…', ok: true);
+    if (_loading || _submitting) return const ScanFeedback('Wait a moment…', ok: true, pending: true);
     if (_tally == null) {
-      final f = ScanFeedback('Looking up $code…', ok: true);
+      final f = ScanFeedback('Looking up $code…', ok: true, pending: true);
       setState(() => _feedback = f);
       _open(code);
       return f;
     }
     if (_problem case final p?) {
       final f = ScanFeedback(p);
+      ScanSound.of(f);
       setState(() => _feedback = f);
       return f;
     }

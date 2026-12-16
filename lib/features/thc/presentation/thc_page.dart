@@ -1,3 +1,5 @@
+import '../../../core/scan_sound.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -123,10 +125,12 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
         .where((s) => matchesScan(trackingNumber: s.trackingNumber, shipmentNumber: s.shipmentNumber, raw: awb))
         .firstOrNull;
     if (onSheet == null) {
+      ScanSound.error();
       showFailure(context, ApiException(ApiErrorKind.validation, '$awb is not on this manifest.'));
       return;
     }
     if (_outScanned.contains(onSheet.id)) {
+      ScanSound.ok();
       showSuccess(context, '${onSheet.displayNo} already scanned.');
       return;
     }
@@ -141,19 +145,24 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
       // Scanned out on an earlier visit or another phone: the server has it, so it counts.
       final already = r != null && !r.success && (r.message ?? '').toLowerCase().contains('already out-scanned');
       if (r != null && (r.success || already)) {
+        ScanSound.ok();
         setState(() => _outScanned.add(onSheet.id));
         showSuccess(
           context,
           already ? '${onSheet.displayNo} already scanned out.' : '${onSheet.displayNo} scanned out.',
         );
       } else {
+        ScanSound.error();
         showFailure(
           context,
           ApiException(ApiErrorKind.validation, r?.message ?? 'Out Scan failed for ${onSheet.displayNo}.'),
         );
       }
     } on ApiException catch (e) {
-      if (mounted) showFailure(context, e);
+      if (mounted) {
+        ScanSound.error();
+        showFailure(context, e);
+      }
     } finally {
       if (mounted) setState(() => _scanning = false);
     }

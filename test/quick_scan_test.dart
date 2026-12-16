@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fakes.dart';
+import 'support/scan_tones.dart';
 
 Map<String, dynamic> _shipment({String status = 'DISPATCHED', String next = 'branch-1', int qty = 10}) => {
   'id': 's1',
@@ -143,6 +144,9 @@ void main() {
       await type(t, 'AWB100-001');
       expect(find.text('1 / 2'), findsOneWidget);
       expect(find.text('2 packages'), findsOneWidget);
+      expect(scanTones.played, [true]);
+      await type(t, 'AWB100-001');
+      expect(scanTones.played, [true, false], reason: 'same label twice buzzes');
       await type(t, 'AWB100-002');
       await submit(t, 'In-scan');
 

@@ -1,3 +1,5 @@
+import '../../../core/scan_sound.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -44,6 +46,12 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
 
   /// Marks one scanned or typed code as received and says what happened.
   ScanFeedback _receive(String raw, SheetWithShipments data) {
+    final f = _check(raw, data);
+    ScanSound.of(f);
+    return f;
+  }
+
+  ScanFeedback _check(String raw, SheetWithShipments data) {
     final code = raw.trim();
     final s = data.shipments
         .where((x) => matchesScan(trackingNumber: x.trackingNumber, shipmentNumber: x.shipmentNumber, raw: code))

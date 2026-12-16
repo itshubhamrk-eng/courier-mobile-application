@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fakes.dart';
+import 'support/scan_tones.dart';
 
 const _perms = [
   'DASHBOARD_READ',
@@ -105,6 +106,12 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
     expect(find.text('1 of 2 received'), findsOneWidget);
+    expect(scanTones.played, [true], reason: 'accepted scan beeps');
+
+    await tester.enterText(find.widgetWithText(TextField, 'Scan or type shipment no. received'), 'ZZZ9');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(scanTones.played, [true, false], reason: 'a code not on the manifest buzzes');
 
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();

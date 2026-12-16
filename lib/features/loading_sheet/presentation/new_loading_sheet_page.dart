@@ -1,3 +1,5 @@
+import '../../../core/scan_sound.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -170,6 +172,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
 
   /// Typed results go to the result bar while the camera is open, else to a snackbar.
   void _tell(String message, {required bool ok, bool warning = false}) {
+    ScanSound.play(ok: ok);
     if (_cameraOn) {
       setState(() => _lastScan = ScanFeedback(message, ok: ok));
     } else if (ok) {
@@ -213,6 +216,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
       } else if (_cameraOn) {
         _tell(e.message, ok: false);
       } else {
+        ScanSound.error();
         showFailure(context, e);
       }
     }
@@ -221,6 +225,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
   /// Each label from the camera strip ticks its shipment and records it as scanned.
   ScanFeedback _cameraCode(String code) {
     final feedback = _session.onCode(code, _stock);
+    ScanSound.of(feedback);
     final id = _session.lastAddedId;
     if (!mounted) return feedback;
     setState(() {

@@ -1,18 +1,21 @@
 import 'package:flutter/material.dart';
 
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
+import '../scan_sound.dart';
 import '../theme/app_theme.dart';
 import 'ui.dart';
 
 /// What a continuous scan did, shown over the camera.
 class ScanFeedback {
-  const ScanFeedback(this.message, {this.ok = false, this.finished = false});
+  const ScanFeedback(this.message, {this.ok = false, this.finished = false, this.pending = false});
 
   final String message;
   final bool ok;
+
+  /// Still being looked up; the result comes later, so no sound yet.
+  final bool pending;
 
   /// Nothing left to scan: the scanner closes.
   final bool finished;
@@ -66,7 +69,7 @@ class _ScannerPageState extends State<ScannerPage> {
     if (value == null) return;
     if (widget.onCode case final onCode?) {
       final f = onCode(value);
-      f.ok ? HapticFeedback.mediumImpact() : HapticFeedback.vibrate();
+      ScanSound.of(f);
       setState(() => _feedback = f);
       if (f.finished) {
         _done = true;
@@ -183,8 +186,8 @@ class _InlineScannerState extends State<InlineScanner> {
   void _onDetect(BarcodeCapture capture) {
     final value = capture.barcodes.map((b) => b.rawValue?.trim()).nonNulls.where((v) => v.isNotEmpty).firstOrNull;
     if (value == null) return;
-    final f = widget.onCode(value);
-    f.ok ? HapticFeedback.mediumImpact() : HapticFeedback.vibrate();
+    // The page's onCode decides the result and plays its sound.
+    widget.onCode(value);
   }
 
   Widget _round(IconData icon, String tooltip, VoidCallback onPressed) => Material(
