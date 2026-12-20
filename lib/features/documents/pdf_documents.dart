@@ -174,15 +174,64 @@ class LabelData {
   final String? serviceType;
 }
 
-/// Package id printed on each label: `<AWB>-001`, same scheme as the web label.
+/// Package id encoded in each label's barcode: `<AWB>-001`, same scheme as the web label.
 String packageId(String awb, int n) => '$awb-${n.toString().padLeft(3, '0')}';
+
+final _labelDateFormat = DateFormat('dd-MM-yyyy');
+
+/// Booking date as printed on a label (`02-10-2026`), like the web label.
+String labelDate(DateTime? v) => v == null ? '—' : _labelDateFormat.format(v.toLocal());
+
+int _labelCount(LabelData d) => d.packages < 1 ? 1 : d.packages;
+
+/// What label [n]'s barcode encodes: the package id hub In Scan reads.
+String labelBarcode(LabelData d, int n) => packageId(d.trackingNumber, n);
+
+/// What label [n] prints. Same layout as the web label: the shipment no. is the headline with
+/// the booking date beside it; the AWB is never printed as text (the barcode, drawn without a
+/// human-readable line, still carries the AWB-based package id). No QR code.
+typedef LabelText = ({
+  String company,
+  String service,
+  String shipmentNo,
+  String bookingDate,
+  String destination,
+  String pkg,
+  List<String> to,
+  List<String> from,
+  String weight,
+  String payment,
+});
+
+LabelText labelText(LabelData d, int n) => (
+  company: d.companyName,
+  service: d.serviceType ?? '',
+  shipmentNo: shipmentNo(d.shipmentNumber, d.trackingNumber),
+  bookingDate: labelDate(d.bookingDate),
+  destination: [d.toLabel, d.toPincode].nonNulls.join(' · '),
+  pkg: '$n/${_labelCount(d)}',
+  to: [d.receiverName ?? '', ?d.receiverAddress, if (d.receiverContact != null) 'Ph ${d.receiverContact}'],
+  from: [d.senderName ?? '', d.fromLabel ?? ''],
+  weight: 'Wt ${_kg(d.weight)}',
+  payment: d.paymentMode ?? '',
+);
+
+/// Every text printed on label [n], headings included.
+List<String> labelTexts(LabelData d, int n) {
+  final t = labelText(d, n);
+  return [
+    t.company, t.service, 'SHIPMENT NO.', t.shipmentNo, 'BOOKING DATE', t.bookingDate, 'DESTINATION', //
+    t.destination, 'PKG', t.pkg, 'TO', ...t.to, 'FROM', ...t.from, t.weight, t.payment,
+  ];
+}
 
 /// One 4×6 inch label per package.
 Future<Uint8List> buildLabels(LabelData d, pw.ThemeData theme) {
   final doc = pw.Document(theme: theme, title: 'Label ${shipmentNo(d.shipmentNumber, d.trackingNumber)}');
-  final count = d.packages < 1 ? 1 : d.packages;
+  final count = _labelCount(d);
+  const small = pw.TextStyle(fontSize: 7, color: PdfColors.grey700);
   for (var n = 1; n <= count; n++) {
-    final pkg = packageId(d.trackingNumber, n);
+    final t = labelText(d, n);
     doc.addPage(
       pw.Page(
         pageFormat: const PdfPageFormat(4 * PdfPageFormat.inch, 6 * PdfPageFormat.inch, marginAll: 10),
@@ -198,25 +247,52 @@ Future<Uint8List> buildLabels(LabelData d, pw.ThemeData theme) {
                   mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                   children: [
                     pw.Text(
-                      d.companyName,
+                      t.company,
                       style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 11),
                     ),
-                    pw.Text(d.serviceType ?? '', style: const pw.TextStyle(color: PdfColors.white, fontSize: 9)),
+                    pw.Text(t.service, style: const pw.TextStyle(color: PdfColors.white, fontSize: 9)),
                   ],
                 ),
               ),
               pw.Padding(
-                padding: const pw.EdgeInsets.fromLTRB(8, 8, 8, 2),
-                child: pw.BarcodeWidget(barcode: pw.Barcode.code128(), data: pkg, height: 60, drawText: false),
-              ),
-              pw.Center(
-                child: pw.Text(
-                  pkg,
-                  style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold, letterSpacing: 1),
+                padding: const pw.EdgeInsets.fromLTRB(8, 8, 8, 4),
+                child: pw.Row(
+                  crossAxisAlignment: pw.CrossAxisAlignment.end,
+                  children: [
+                    pw.Expanded(
+                      child: pw.Column(
+                        crossAxisAlignment: pw.CrossAxisAlignment.start,
+                        children: [
+                          pw.Text('SHIPMENT NO.', style: small),
+                          pw.Text(t.shipmentNo, style: pw.TextStyle(fontSize: 20, fontWeight: pw.FontWeight.bold)),
+                        ],
+                      ),
+                    ),
+                    pw.Column(
+                      crossAxisAlignment: pw.CrossAxisAlignment.end,
+                      children: [
+                        pw.Text('BOOKING DATE', style: small),
+                        pw.Text(t.bookingDate, style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold)),
+                      ],
+                    ),
+                  ],
                 ),
               ),
               pw.Padding(
-                padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                // Wider side margins keep a quiet zone so scanners read the bars reliably.
+                padding: const pw.EdgeInsets.fromLTRB(16, 2, 16, 8),
+                child: pw.BarcodeWidget(
+                  barcode: pw.Barcode.code128(),
+                  data: labelBarcode(d, n),
+                  height: 70,
+                  drawText: false,
+                ),
+              ),
+              pw.Container(
+                padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                decoration: const pw.BoxDecoration(
+                  border: pw.Border(top: pw.BorderSide(width: 0.8), bottom: pw.BorderSide(width: 0.8)),
+                ),
                 child: pw.Row(
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
@@ -224,39 +300,35 @@ Future<Uint8List> buildLabels(LabelData d, pw.ThemeData theme) {
                       child: pw.Column(
                         crossAxisAlignment: pw.CrossAxisAlignment.start,
                         children: [
-                          pw.Text('SHIPMENT NO.', style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey700)),
-                          pw.Text(
-                            shipmentNo(d.shipmentNumber, d.trackingNumber),
-                            style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold),
-                          ),
-                          pw.SizedBox(height: 6),
-                          pw.Text(
-                            'Package $n of $count',
-                            style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold),
-                          ),
+                          pw.Text('DESTINATION', style: small),
+                          pw.Text(t.destination, style: pw.TextStyle(fontSize: 15, fontWeight: pw.FontWeight.bold)),
                         ],
                       ),
                     ),
-                    pw.BarcodeWidget(barcode: pw.Barcode.qrCode(), data: pkg, width: 70, height: 70),
-                  ],
-                ),
-              ),
-              pw.Divider(height: 1, thickness: 0.8),
-              pw.Padding(
-                padding: const pw.EdgeInsets.all(8),
-                child: pw.Column(
-                  crossAxisAlignment: pw.CrossAxisAlignment.start,
-                  children: [
-                    pw.Text('TO', style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey700)),
-                    pw.Text(d.receiverName ?? '', style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold)),
-                    if (d.receiverAddress != null)
-                      pw.Text(d.receiverAddress!, style: const pw.TextStyle(fontSize: 9), maxLines: 3),
-                    pw.Text(
-                      [d.toLabel, d.toPincode].nonNulls.join(' · '),
-                      style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold),
+                    pw.Column(
+                      crossAxisAlignment: pw.CrossAxisAlignment.end,
+                      children: [
+                        pw.Text('PKG', style: small),
+                        pw.Text(t.pkg, style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold)),
+                      ],
                     ),
-                    if (d.receiverContact != null)
-                      pw.Text('Ph ${d.receiverContact}', style: const pw.TextStyle(fontSize: 9)),
+                  ],
+                ),
+              ),
+              pw.Padding(
+                padding: const pw.EdgeInsets.all(8),
+                child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Text('TO', style: small),
+                    for (final (i, line) in t.to.indexed)
+                      pw.Text(
+                        line,
+                        maxLines: 3,
+                        style: i == 0
+                            ? pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold)
+                            : const pw.TextStyle(fontSize: 9),
+                      ),
                   ],
                 ),
               ),
@@ -266,9 +338,8 @@ Future<Uint8List> buildLabels(LabelData d, pw.ThemeData theme) {
                 child: pw.Column(
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
-                    pw.Text('FROM', style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey700)),
-                    pw.Text(d.senderName ?? '', style: const pw.TextStyle(fontSize: 10)),
-                    pw.Text(d.fromLabel ?? '', style: const pw.TextStyle(fontSize: 9)),
+                    pw.Text('FROM', style: small),
+                    for (final line in t.from) pw.Text(line, style: const pw.TextStyle(fontSize: 9)),
                   ],
                 ),
               ),
@@ -279,9 +350,8 @@ Future<Uint8List> buildLabels(LabelData d, pw.ThemeData theme) {
                 child: pw.Row(
                   mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                   children: [
-                    pw.Text('Wt ${_kg(d.weight)}', style: const pw.TextStyle(fontSize: 9)),
-                    pw.Text(d.paymentMode ?? '', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
-                    pw.Text(_d(d.bookingDate), style: const pw.TextStyle(fontSize: 9)),
+                    pw.Text(t.weight, style: const pw.TextStyle(fontSize: 9)),
+                    pw.Text(t.payment, style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
                   ],
                 ),
               ),

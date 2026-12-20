@@ -39,6 +39,32 @@ void main() {
     expect(pages(pdf), 3);
   });
 
+  test('label prints the shipment no. and booking date, never the AWB as text', () {
+    final d = LabelData(
+      companyName: 'Test Couriers',
+      trackingNumber: 'AL10041',
+      shipmentNumber: 'PUN-000020',
+      packages: 3,
+      bookingDate: DateTime(2026, 10, 2),
+      receiverName: 'Sai Medicals',
+      toLabel: 'Satara',
+    );
+    final texts = labelTexts(d, 2);
+    expect(texts, contains('PUN-000020'));
+    expect(texts, contains('02-10-2026'));
+    expect(texts, contains('2/3'));
+    for (final t in texts) {
+      expect(t, isNot(contains('AL10041')));
+    }
+    // The barcode still carries the package id that In Scan reads.
+    expect(labelBarcode(d, 2), 'AL10041-002');
+  });
+
+  test('label date is dd-mm-yyyy, a dash when unknown', () {
+    expect(labelDate(DateTime(2026, 1, 9)), '09-01-2026');
+    expect(labelDate(null), '—');
+  });
+
   test('manifest, THC, DRS and POD render', () async {
     const rows = [
       SheetRow(
