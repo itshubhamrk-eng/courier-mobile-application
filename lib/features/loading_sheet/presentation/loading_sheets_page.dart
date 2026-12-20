@@ -9,6 +9,7 @@ import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/status_badge.dart';
 import '../../../core/widgets/ui.dart';
 import '../../auth/application/auth_controller.dart';
+import 'new_loading_sheet_page.dart';
 import '../../masters/data/masters.dart';
 import '../data/loading_sheet_repository.dart';
 import '../../shell/branch_header.dart';
@@ -40,7 +41,7 @@ class LoadingSheetsPage extends ConsumerWidget {
                   ref.invalidate(loadingSheetsProvider);
                 },
                 icon: const Icon(Icons.add),
-                label: const Text('Manifest Create'),
+                label: Text(manifestCreateLabel(ref.watch(sessionProvider))),
               )
             : null,
         body: ResponsiveBody(

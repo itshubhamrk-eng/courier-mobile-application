@@ -9,6 +9,7 @@ import '../../../core/widgets/stat_card.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/ui.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../loading_sheet/presentation/new_loading_sheet_page.dart';
 import '../../masters/data/masters.dart';
 import '../data/dashboard_repository.dart';
 import '../../shell/branch_header.dart';
@@ -74,7 +75,12 @@ class _Body extends ConsumerWidget {
       if (scan.outScan)
         const _QuickAction('Quick Out Scan', Icons.outbox_outlined, '/quick-scan/out', AppColors.orange),
       if (can(Permissions.manifestCreate))
-        const _QuickAction('Manifest Create', Icons.playlist_add_outlined, '/loading-sheets/new', AppColors.indigo),
+        _QuickAction(
+          manifestCreateLabel(ref.watch(sessionProvider)),
+          Icons.playlist_add_outlined,
+          '/loading-sheets/new',
+          AppColors.indigo,
+        ),
       if (can(Permissions.manifestDispatch))
         const _QuickAction('Manifest Finalize', Icons.local_shipping_outlined, '/thc', AppColors.teal),
       if (can(Permissions.deliveryAssign))

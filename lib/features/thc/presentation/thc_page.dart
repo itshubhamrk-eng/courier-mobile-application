@@ -26,13 +26,16 @@ import '../../../core/widgets/ui.dart';
 
 /// Generate THC. Without [manifestId] it first lists the branch's open loading sheets.
 class ThcPage extends ConsumerWidget {
-  const ThcPage({super.key, this.manifestId});
+  const ThcPage({super.key, this.manifestId, this.justDispatched = false});
 
   final String? manifestId;
 
+  /// Opened by Manifest & Dispatch right after it dispatched this sheet.
+  final bool justDispatched;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (manifestId != null) return _ThcForm(manifestId: manifestId!);
+    if (manifestId != null) return _ThcForm(manifestId: manifestId!, justDispatched: justDispatched);
     final open = ref.watch(loadingSheetsProvider('CREATED'));
     return Scaffold(
       appBar: AppBar(flexibleSpace: const AppBarGradient(), title: const Text('Manifest Finalize')),
@@ -67,9 +70,10 @@ class ThcPage extends ConsumerWidget {
 }
 
 class _ThcForm extends ConsumerStatefulWidget {
-  const _ThcForm({required this.manifestId});
+  const _ThcForm({required this.manifestId, required this.justDispatched});
 
   final String manifestId;
+  final bool justDispatched;
 
   @override
   ConsumerState<_ThcForm> createState() => _ThcFormState();
@@ -316,7 +320,10 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
       body: ResponsiveBody(
         child: switch (data) {
           AsyncData(:final value) when _result != null => _ResultView(result: _result!, sheet: value),
-          AsyncData(:final value) when !value.sheet.isOpen => _AlreadyDispatched(manifestId: widget.manifestId),
+          AsyncData(:final value) when !value.sheet.isOpen => _AlreadyDispatched(
+            manifestId: widget.manifestId,
+            justDispatched: widget.justDispatched,
+          ),
           AsyncData(:final value) => _formBody(value, fromHub: branches[value.sheet.bookingBranchId]?.isHub ?? false),
           AsyncError(:final error) => ErrorView(
             error: error,
@@ -636,9 +643,10 @@ final _thcOfSheetProvider = FutureProvider.autoDispose.family<ThcResult, String>
 
 /// Opened for a sheet that already has a THC: show it instead of a second form.
 class _AlreadyDispatched extends ConsumerWidget {
-  const _AlreadyDispatched({required this.manifestId});
+  const _AlreadyDispatched({required this.manifestId, required this.justDispatched});
 
   final String manifestId;
+  final bool justDispatched;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -651,7 +659,11 @@ class _AlreadyDispatched extends ConsumerWidget {
             width: double.infinity,
             color: AppColors.primaryLight,
             padding: const EdgeInsets.all(12),
-            child: const Text('This manifest is already finalized. It cannot be finalized again.'),
+            child: Text(
+              justDispatched
+                  ? 'Dispatched. Print or share the THC below.'
+                  : 'This manifest is already finalized. It cannot be finalized again.',
+            ),
           ),
           Expanded(
             child: _ResultView(result: value, sheet: detail),

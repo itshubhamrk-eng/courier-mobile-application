@@ -811,7 +811,11 @@ void main() {
       await t.tap(find.text(no));
       await t.pumpAndSettle();
     }
-    await t.ensureVisible(find.byKey(const ValueKey('driver-name')));
+    await t.scrollUntilVisible(
+      find.byKey(const ValueKey('driver-name')),
+      -200,
+      scrollable: find.byType(Scrollable).first,
+    );
     await t.enterText(find.byKey(const ValueKey('driver-name')), 'Sunil Pawar');
     await t.enterText(find.byKey(const ValueKey('driver-mobile')), '9881200456');
     await t.ensureVisible(find.byType(DropdownButtonFormField<String>));

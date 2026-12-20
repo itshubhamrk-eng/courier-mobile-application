@@ -7,6 +7,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:branch_ops/core/widgets/scanner_page.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 
 import 'support/fakes.dart';
 import 'support/scan_tones.dart';
@@ -30,7 +31,14 @@ void main() {
     const base = ['DASHBOARD_READ', 'SHIPMENT_READ', 'MANIFEST_CREATE', 'MANIFEST_READ'];
 
     Future<
-      ({List<RequestOptions> creates, List<RequestOptions> shorts, List<RequestOptions> hired, int Function() loads})
+      ({
+        List<RequestOptions> creates,
+        List<RequestOptions> shorts,
+        List<RequestOptions> hired,
+        List<RequestOptions> dispatches,
+        int Function() loads,
+        String Function() location,
+      })
     >
     open(
       WidgetTester tester, {
@@ -50,7 +58,10 @@ void main() {
       int Function(int call)? shortOutcome,
       Completer<void>? hold,
       bool createTimesOut = false,
+      // HTTP status for the dispatch call; 0 = no answer (timeout).
+      int dispatchStatus = 200,
     }) async {
+      final dispatches = <RequestOptions>[];
       final creates = <RequestOptions>[];
       final shorts = <RequestOptions>[];
       final hired = <RequestOptions>[];
@@ -109,6 +120,14 @@ void main() {
                 status: 201,
                 body: ok(created ?? {'id': 'm1', 'manifestNumber': 'LS-1', 'status': 'CREATED', 'outScannedCount': 1}),
               );
+            case '/api/v1/shipment-movement/dispatch':
+              dispatches.add(r);
+              if (dispatchStatus == 0) throw DioException(requestOptions: r, type: DioExceptionType.receiveTimeout);
+              if (dispatchStatus != 200) return (status: dispatchStatus, body: errorBody('Out scan pending for AWB1'));
+              return (
+                status: 200,
+                body: ok({'manifestId': 'm1', 'manifestNumber': 'LS-1', 'status': 'DISPATCHED', 'vehicleId': 'v1'}),
+              );
             case '/api/v1/hub-operations/exceptions':
               final outcome = shortOutcome?.call(shorts.length) ?? 0;
               shorts.add(r);
@@ -141,7 +160,20 @@ void main() {
       } else {
         await tester.pumpAndSettle();
       }
-      return (creates: creates, shorts: shorts, hired: hired, loads: () => stockLoads);
+      final router = container.read(routerProvider);
+      return (
+        creates: creates,
+        shorts: shorts,
+        hired: hired,
+        dispatches: dispatches,
+        loads: () => stockLoads,
+        location: () {
+          // A pushed page is the last match; the list's own uri stays on the page below.
+          final routes = router.routerDelegate.currentConfiguration;
+          final last = routes.last;
+          return (last is ImperativeRouteMatch ? last.matches.uri : routes.uri).toString();
+        },
+      );
     }
 
     /// The success animation keeps running behind a dialog, so settle by time, not by idle.
@@ -547,7 +579,7 @@ void main() {
       await tester.tap(find.text('Create'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 600));
-      expect(find.text('Manifest LS-1 created. Dispatch it from Manifest Dispatch.'), findsOneWidget);
+      expect(find.text('Manifest LS-1 created. Dispatch it from Manifest Finalize.'), findsOneWidget);
       await settleWithDialog(tester);
       expect(r.creates, hasLength(1));
       final body = r.creates.single.data as Map;
@@ -559,6 +591,96 @@ void main() {
       expect(body['vehicleId'], 'v1');
       expect(body.containsKey('hireCharge'), isFalse);
       expect(r.loads(), 2, reason: 'stock reloads after create');
+    });
+
+    group('with MANIFEST_DISPATCH', () {
+      const dispatch = ['MANIFEST_DISPATCH'];
+
+      testWidgets('Create and dispatch creates, then dispatches with the trip details, then opens the THC', (
+        tester,
+      ) async {
+        final r = await open(tester, extra: dispatch);
+        expect(find.text('Manifest & Dispatch'), findsOneWidget, reason: 'screen title');
+        await tester.tap(find.text('BK-s1'));
+        await tester.pumpAndSettle();
+        await fillPanel(tester);
+        await tester.ensureVisible(find.text('Trip details (optional)'));
+        await tester.tap(find.text('Trip details (optional)'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.byKey(const ValueKey('trip-fuel')));
+        await tester.enterText(find.byKey(const ValueKey('trip-fuel')), '500.75');
+        await tester.enterText(find.byKey(const ValueKey('trip-toll')), '120');
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+        expect(find.text('Create and dispatch (1)'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('create-dispatch')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Create and dispatch'));
+        await settleWithDialog(tester);
+        expect(r.creates, hasLength(1));
+        expect(r.dispatches, hasLength(1));
+        final body = r.dispatches.single.data as Map;
+        expect(body['manifestId'], 'm1');
+        expect(body['vehicleId'], 'v1');
+        expect(body['driverName'], 'Ramesh');
+        expect(body['driverMobile'], '9876543210');
+        expect(body['fuelCost'], 500.75);
+        expect(body['tollAmount'], 120);
+        expect(body['driverAdvance'], isNull);
+        expect(body['departureTime'], isNotNull);
+        expect(r.location(), '/thc?manifestId=m1&done=1');
+      });
+
+      testWidgets('Save only creates without dispatching', (tester) async {
+        final r = await open(tester, extra: dispatch);
+        await tester.tap(find.text('BK-s1'));
+        await tester.pumpAndSettle();
+        await fillPanel(tester);
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('create-manifest')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Create'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(find.text('Manifest LS-1 created. Dispatch it from Manifest Finalize.'), findsOneWidget);
+        await settleWithDialog(tester);
+        expect(r.creates, hasLength(1));
+        expect(r.dispatches, isEmpty);
+        expect(r.location(), '/loading-sheets/new');
+      });
+
+      for (final (name, status, says) in [
+        ('refused', 409, 'Out scan pending for AWB1'),
+        ('not answered', 0, 'The server did not answer'),
+      ]) {
+        testWidgets('dispatch $name: manifest kept, dialog opens Manifest Finalize', (tester) async {
+          final r = await open(tester, extra: dispatch, dispatchStatus: status);
+          await tester.tap(find.text('BK-s1'));
+          await tester.pumpAndSettle();
+          await fillPanel(tester);
+          await tester.pump(const Duration(seconds: 5));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const ValueKey('create-dispatch')));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Create and dispatch'));
+          await settleWithDialog(tester);
+          expect(r.creates, hasLength(1));
+          expect(find.text('Manifest LS-1 created, not dispatched'), findsOneWidget);
+          expect(find.textContaining(says), findsOneWidget);
+          await tester.tap(find.text('Open Manifest Finalize'));
+          await tester.pumpAndSettle();
+          expect(r.location(), '/thc?manifestId=m1');
+        });
+      }
+    });
+
+    testWidgets('without MANIFEST_DISPATCH: one Create button, no trip details', (tester) async {
+      await open(tester, extra: const []);
+      expect(find.text('Manifest Create'), findsOneWidget);
+      expect(find.text('Trip details (optional)'), findsNothing);
+      expect(find.byKey(const ValueKey('create-dispatch')), findsNothing);
+      expect(find.text('Select shipments first'), findsOneWidget);
     });
 
     testWidgets('hired vehicle: added, selected, and its charge resets on vehicle change', (tester) async {

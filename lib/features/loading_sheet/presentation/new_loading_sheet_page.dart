@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/auth/permissions.dart';
 import '../../../core/format.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/scan_code.dart';
@@ -15,6 +16,7 @@ import '../../../core/widgets/scanner_page.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/ui.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../auth/data/session.dart';
 import '../../masters/data/masters.dart';
 import '../../quick_scan/presentation/package_label_list.dart';
 import '../../quick_scan/data/quick_scan_repository.dart';
@@ -25,12 +27,30 @@ import '../../shipments/data/shipment_repository.dart';
 import '../../thc/data/thc_repository.dart';
 import '../data/loading_sheet_repository.dart';
 import '../data/manifest_scan_session.dart';
+import 'loading_sheets_page.dart';
 import 'manifest_panel.dart';
 import 'manifest_scan_widgets.dart';
 
+/// Staff who may dispatch make the list and send the truck on one screen, named for both.
+String manifestCreateLabel(Session? session) =>
+    (session?.can(Permissions.manifestDispatch) ?? false) ? 'Manifest & Dispatch' : 'Manifest Create';
+
+/// What Create and dispatch sends once the manifest exists; read before the form is cleared.
+typedef _Trip = ({
+  String vehicleId,
+  String driverName,
+  String driverMobile,
+  DateTime? departure,
+  num? fuel,
+  num? advance,
+  num? toll,
+  num? other,
+});
+
 /// Manifest Create: "Vendor, driver and vehicle" (Delivery Vendor, driver, vehicle) first,
 /// then the scan box and everything waiting here. Camera scans also count as out scan
-/// (see [ManifestScanSession]).
+/// (see [ManifestScanSession]). With MANIFEST_DISPATCH it is Manifest & Dispatch: optional
+/// trip details and Create and dispatch, which dispatches right after the create.
 class NewLoadingSheetPage extends ConsumerStatefulWidget {
   const NewLoadingSheetPage({super.key});
 
@@ -76,6 +96,12 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
   final _newVehicleNumber = TextEditingController();
   final _newVehicleNote = TextEditingController();
 
+  /// Trip details for Create and dispatch; a null departure means the moment it is sent.
+  DateTime? _departure;
+  final _trip = {
+    for (final k in ['fuel', 'advance', 'toll', 'other']) k: TextEditingController(),
+  };
+
   /// Errors show once a create has been tried.
   bool _tried = false;
   bool _submitting = false;
@@ -95,7 +121,15 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
 
   @override
   void dispose() {
-    for (final c in [_scan, _driverName, _driverMobile, _hireCharge, _newVehicleNumber, _newVehicleNote]) {
+    for (final c in [
+      _scan,
+      _driverName,
+      _driverMobile,
+      _hireCharge,
+      _newVehicleNumber,
+      _newVehicleNote,
+      ..._trip.values,
+    ]) {
       c.dispose();
     }
     _scanFocus.dispose();
@@ -308,11 +342,84 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
     _driverMobile.clear();
     _hireCharge.clear();
     _vehicleId = null;
+    _departure = null;
+    for (final c in _trip.values) {
+      c.clear();
+    }
     _tried = false;
     _submitting = false;
   });
 
-  Future<void> _create() async {
+  num? _tripAmount(String k) => num.tryParse(_trip[k]!.text.trim());
+
+  Future<void> _pickDeparture() async {
+    final now = DateTime.now();
+    final date = await showDatePicker(
+      context: context,
+      initialDate: _departure ?? now,
+      firstDate: now.subtract(const Duration(days: 7)),
+      lastDate: now.add(const Duration(days: 7)),
+    );
+    if (date == null || !mounted) return;
+    final time = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(_departure ?? now));
+    if (time == null || !mounted) return;
+    setState(() => _departure = DateTime(date.year, date.month, date.day, time.hour, time.minute));
+  }
+
+  /// The manifest exists; send the truck. A refusal or a lost answer leaves the manifest
+  /// created and hands over to Manifest Finalize, which out-scans, retries or shows the THC.
+  Future<void> _dispatch(LoadingSheet sheet, _Trip trip) async {
+    setState(() => _submitting = true);
+    try {
+      await ref
+          .read(thcRepositoryProvider)
+          .dispatch(
+            manifestId: sheet.id,
+            vehicleId: trip.vehicleId,
+            driverName: trip.driverName,
+            driverMobile: trip.driverMobile,
+            departureTime: trip.departure ?? DateTime.now(),
+            fuelCost: trip.fuel,
+            driverAdvance: trip.advance,
+            tollAmount: trip.toll,
+            otherAmount: trip.other,
+          );
+      if (!mounted) return;
+      ref.invalidate(loadingSheetsProvider);
+      showSubmitSuccess(context, 'Manifest ${sheet.number} created and dispatched.', title: 'Dispatched');
+      context.pushReplacement('/thc?manifestId=${sheet.id}&done=1');
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      ref.invalidate(loadingSheetsProvider);
+      final open = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (context) => AlertDialog(
+          title: Text('Manifest ${sheet.number} created, not dispatched'),
+          content: Text(
+            e.outcomeUnknown
+                ? 'The server did not answer in time, so the dispatch may have gone through. '
+                      'Manifest Finalize shows whether it did.'
+                : '${e.message.isEmpty ? 'The dispatch was refused.' : e.message}\n\n'
+                      'The manifest is saved. Fix this on Manifest Finalize and dispatch from there.',
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Stay here')),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Open Manifest Finalize')),
+          ],
+        ),
+      );
+      if (!mounted) return;
+      if (open == true) {
+        context.pushReplacement('/thc?manifestId=${sheet.id}');
+      } else {
+        await _loadStock();
+      }
+    }
+  }
+
+  Future<void> _create({bool dispatch = false}) async {
     if (_submitting) return;
     setState(() => _tried = true);
     final dest = _destination;
@@ -329,9 +436,12 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
     }
     final ok = await confirmAction(
       context,
-      title: 'Create manifest?',
-      message: '${picked.length} shipments to ${dest.label}, vehicle ${vehicle.number}.',
-      confirmLabel: 'Create',
+      title: dispatch ? 'Create and dispatch?' : 'Create manifest?',
+      message: [
+        '${picked.length} shipments to ${dest.label}, vehicle ${vehicle.number}.',
+        if (dispatch) 'The truck is dispatched right after. This cannot be undone from the app.',
+      ].join('\n\n'),
+      confirmLabel: dispatch ? 'Create and dispatch' : 'Create',
     );
     if (!ok || !mounted) return;
 
@@ -370,6 +480,16 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
       }
     }
 
+    final _Trip trip = (
+      vehicleId: vehicle.id,
+      driverName: _driverName.text,
+      driverMobile: _driverMobile.text,
+      departure: _departure,
+      fuel: _tripAmount('fuel'),
+      advance: _tripAmount('advance'),
+      toll: _tripAmount('toll'),
+      other: _tripAmount('other'),
+    );
     setState(() => _submitting = true);
     try {
       final sheet = await ref
@@ -385,11 +505,13 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
             outScannedShipmentIds: outIds,
           );
       if (!mounted) return;
-      showSubmitSuccess(
-        context,
-        'Manifest ${sheet.number} created. Dispatch it from Manifest Dispatch.',
-        title: 'Manifest created',
-      );
+      if (!dispatch) {
+        showSubmitSuccess(
+          context,
+          'Manifest ${sheet.number} created. Dispatch it from Manifest Finalize.',
+          title: 'Manifest created',
+        );
+      }
       // The backend out-scans all or nothing: if it did not record the out scan, a short note
       // must not be raised for a shipment that was never out scanned.
       final notRecorded = outIds.isNotEmpty && (sheet.outScannedCount ?? -1) < outIds.length;
@@ -435,6 +557,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
       await _recoverShorts(shorts, awbOf, failed, unconfirmed);
       if (!mounted) return;
       _afterCreate();
+      if (dispatch) return await _dispatch(sheet, trip);
       await _loadStock();
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -711,8 +834,55 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
     );
   }
 
+  Widget _money(String key, String label) => TextField(
+    key: ValueKey('trip-$key'),
+    controller: _trip[key],
+    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+    inputFormatters: [_moneyFormatter],
+    decoration: InputDecoration(labelText: label, prefixText: '₹ '),
+  );
+
+  /// Folded away: most trucks go with no expenses typed and leave now.
+  Widget _tripDetails() => Card(
+    margin: EdgeInsets.zero,
+    clipBehavior: Clip.antiAlias,
+    child: ExpansionTile(
+      leading: const Icon(Icons.payments_outlined, color: AppColors.orange),
+      title: const Text('Trip details (optional)', style: TextStyle(fontWeight: FontWeight.w700)),
+      subtitle: const Text('Departure time and trip expenses', style: TextStyle(fontSize: 12)),
+      childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+      children: [
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.schedule, color: AppColors.primary),
+          title: const Text('Departure'),
+          subtitle: Text(_departure == null ? 'When dispatched' : Fmt.dateTime(_departure)),
+          trailing: const Icon(Icons.edit_calendar_outlined),
+          onTap: _pickDeparture,
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(child: _money('fuel', 'Fuel')),
+            const SizedBox(width: 12),
+            Expanded(child: _money('advance', 'Driver advance')),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(child: _money('toll', 'Toll')),
+            const SizedBox(width: 12),
+            Expanded(child: _money('other', 'Other')),
+          ],
+        ),
+      ],
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
+    final canDispatch = ref.watch(sessionProvider)?.can(Permissions.manifestDispatch) ?? false;
     final branchState = ref.watch(branchNamesProvider);
     final branches = branchState.value ?? const <String, Branch>{};
     final picked = _picked;
@@ -728,7 +898,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
     return Scaffold(
       appBar: AppBar(
         flexibleSpace: const AppBarGradient(),
-        title: const Text('Manifest Create'),
+        title: Text(manifestCreateLabel(ref.watch(sessionProvider))),
         actions: [
           IconButton(tooltip: 'Refresh', onPressed: _loading ? null : _loadStock, icon: const Icon(Icons.refresh)),
         ],
@@ -762,6 +932,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
                 children: [
                   // Vendor/destination, driver and vehicle first, then the shipments.
                   _panel(branches, branchState, picked),
+                  if (canDispatch) ...[const SizedBox(height: 12), _tripDetails()],
                   const SizedBox(height: 16),
                   SectionTitle('Scan shipments', icon: Icons.qr_code_scanner, color: AppColors.indigo),
                   const SizedBox(height: 8),
@@ -866,24 +1037,51 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
                       ],
                     ),
                     const SizedBox(height: 10),
-                    FilledButton.icon(
-                      key: const ValueKey('create-manifest'),
-                      onPressed: picked.isEmpty || _submitting || wrong.isNotEmpty ? null : _create,
-                      icon: _submitting
-                          ? const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
-                            )
-                          : const Icon(Icons.playlist_add_check),
-                      label: Text(
-                        _submitting
-                            ? 'Creating…'
-                            : picked.isEmpty
-                            ? 'Select shipments first'
-                            : 'Create manifest (${picked.length})',
+                    if (canDispatch) ...[
+                      FilledButton.icon(
+                        key: const ValueKey('create-dispatch'),
+                        onPressed: picked.isEmpty || _submitting || wrong.isNotEmpty
+                            ? null
+                            : () => _create(dispatch: true),
+                        icon: _submitting
+                            ? const SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
+                              )
+                            : const Icon(Icons.local_shipping_outlined),
+                        label: Text(
+                          _submitting
+                              ? 'Working…'
+                              : picked.isEmpty
+                              ? 'Select shipments first'
+                              : 'Create and dispatch (${picked.length})',
+                        ),
                       ),
-                    ),
+                      TextButton(
+                        key: const ValueKey('create-manifest'),
+                        onPressed: picked.isEmpty || _submitting || wrong.isNotEmpty ? null : _create,
+                        child: const Text('Save only, dispatch later'),
+                      ),
+                    ] else
+                      FilledButton.icon(
+                        key: const ValueKey('create-manifest'),
+                        onPressed: picked.isEmpty || _submitting || wrong.isNotEmpty ? null : _create,
+                        icon: _submitting
+                            ? const SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
+                              )
+                            : const Icon(Icons.playlist_add_check),
+                        label: Text(
+                          _submitting
+                              ? 'Creating…'
+                              : picked.isEmpty
+                              ? 'Select shipments first'
+                              : 'Create manifest (${picked.length})',
+                        ),
+                      ),
                   ],
                 ),
               ),
