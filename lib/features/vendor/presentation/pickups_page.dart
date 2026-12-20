@@ -140,13 +140,12 @@ class _PickupCardState extends ConsumerState<PickupCard> {
           (_) => BookingDraft(
             pickupId: _p.id,
             pickupNo: _p.number,
-            senderName: _p.contactName,
-            senderContact: _p.contactMobile
-                .replaceAll(RegExp(r'\D'), '')
-                .replaceFirst(RegExp(r'^(91|0)(?=\d{10}$)'), ''),
-            senderAddress: [_p.address, _p.city].nonNulls.where((s) => s.isNotEmpty).join(', '),
-            pickupPincode: _p.pincode,
-            items: [ItemDraft(quantity: _p.actualParcels ?? _p.expectedParcels, weight: _p.actualWeightKg)],
+            consignorName: _p.contactName,
+            consignorMobile: BookingDraft.cleanPhone(_p.contactMobile),
+            consignorAddress: [_p.address, _p.city].nonNulls.where((s) => s.isNotEmpty).join(', '),
+            senderPincode: _p.pincode,
+            pieces: '${_p.actualParcels ?? _p.expectedParcels}',
+            weightGrams: _p.actualWeightKg == null ? '' : '${(_p.actualWeightKg! * 1000).round()}',
           ),
         );
     context.push('/bookings/new');

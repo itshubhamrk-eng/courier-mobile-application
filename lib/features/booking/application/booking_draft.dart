@@ -1,291 +1,245 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/format.dart';
 import '../../auth/application/auth_controller.dart';
+import 'gst_rules.dart';
 
-class ItemDraft {
-  const ItemDraft({
-    this.name = 'Package',
-    this.quantity = 1,
-    this.weight,
-    this.length,
-    this.width,
-    this.height,
-    this.declaredValue,
-  });
-
-  final String name;
-  final int quantity;
-
-  /// Total actual weight of this row in kg (all pieces), as the server reads it.
-  final num? weight;
-  final num? length;
-  final num? width;
-  final num? height;
-  final num? declaredValue;
-
-  bool get hasDimensions => length != null && width != null && height != null;
-
-  Map<String, dynamic> toJson() => {
-    'itemName': name.trim().isEmpty ? 'Package' : name.trim(),
-    'quantity': quantity,
-    'weight': weight,
-    'lengthCm': length,
-    'widthCm': width,
-    'heightCm': height,
-    'declaredValue': declaredValue,
-    'fragile': false,
-    'dangerousGoods': false,
-  };
+/// Fields a lock keeps for the next parcel (the web's lock icons).
+enum BookingLock {
+  client,
+  consignor,
+  senderPincode,
+  parcelType,
+  pieces,
+  weight,
+  consignee,
+  receiverPincode,
+  address,
+  phone,
+  declared,
+  invoice,
 }
 
-/// Everything typed into the booking form. Kept in a provider so leaving the
-/// screen does not lose it; cleared after a successful booking.
+/// The Batch fields: locked when the screen opens.
+const batchLocks = {BookingLock.client, BookingLock.consignor, BookingLock.senderPincode, BookingLock.parcelType};
+
+enum ParcelType { document, parcel }
+
+const _keep = Object();
+
+/// Quick Booking's form: the Batch (kept for every parcel) and This parcel, with
+/// what each lock keeps. Numbers are kept as typed text; weight is in grams.
 class BookingDraft {
   const BookingDraft({
+    this.clientId,
+    this.clientName = '',
+    this.paymentModeId,
+    this.consignorName = '',
+    this.consignorMobile = '',
+    this.consignorAddress = '',
+    this.senderPincode = '',
+    this.parcelType = ParcelType.parcel,
+    this.shipmentNo = '',
+    this.pieces = '1',
+    this.weightGrams = '',
+    this.consigneeName = '',
+    this.receiverPincode = '',
+    this.areaId,
+    this.address = '',
+    this.phone = '',
+    this.declared = '',
+    this.invoices = const [InvoiceLine()],
+    EwayInput? eway,
+    this.serviceTypeId,
+    this.locks = batchLocks,
     this.pickupId,
     this.pickupNo,
-    this.businessCustomerId,
-    this.businessCustomerName,
-    this.manualShipmentNumber = '',
-    this.senderName = '',
-    this.senderContact = '',
-    this.senderAddress = '',
-    this.receiverName = '',
-    this.receiverContact = '',
-    this.receiverAddress = '',
-    this.pickupPincode = '',
-    this.deliveryPincode = '',
-    this.destinationAreaId,
-    this.destinationAreaLabel,
-    this.deliveryType = 'DOOR',
-    this.items = const [ItemDraft()],
-    this.numberOfPackages,
-    this.invoiceValue,
-    this.ewayInvoiceNumber = '',
-    this.ewayInvoiceDate,
-    this.ewayConsignorGstin = '',
-    this.ewayConsigneeGstin = '',
-    this.serviceTypeId,
-    this.paymentModeId,
-    this.remarks = '',
-    this.otherCharges,
-    this.doorDeliveryCharge,
-    this.odaChargeOverride,
-    this.appointmentDelivery = false,
-    this.appointmentDate,
-    this.appointmentTimeSlot = '',
-    this.appointmentDeliveryCharge,
-    this.insuranceApplicable = false,
-  });
+    // ignore: prefer_initializing_formals -- a named parameter cannot be private.
+  }) : _eway = eway;
 
-  /// Set when booking a vendor's collected pickup: the new shipment is linked back to it.
+  final String? clientId;
+  final String clientName;
+
+  /// From the client's default; with no client, the PAID / TO_PAY choice.
+  final String? paymentModeId;
+  final String consignorName;
+  final String consignorMobile;
+  final String consignorAddress;
+  final String senderPincode;
+  final ParcelType parcelType;
+
+  final String shipmentNo;
+  final String pieces;
+  final String weightGrams;
+  final String consigneeName;
+  final String receiverPincode;
+
+  /// Primary area of the receiver pincode, used for freight.
+  final String? areaId;
+  final String address;
+  final String phone;
+  final String declared;
+  final List<InvoiceLine> invoices;
+  final EwayInput? _eway;
+  final String? serviceTypeId;
+  final Set<BookingLock> locks;
+
+  /// Set when booking a vendor pickup; the shipment is linked back to it.
   final String? pickupId;
   final String? pickupNo;
-  final String? businessCustomerId;
-  final String? businessCustomerName;
 
-  /// Typed shipment number (web: "Shipment No. (optional)"); blank = server auto-generates.
-  final String manualShipmentNumber;
-  final String senderName;
-  final String senderContact;
-  final String senderAddress;
-  final String receiverName;
-  final String receiverContact;
-  final String receiverAddress;
-  final String pickupPincode;
-  final String deliveryPincode;
-  final String? destinationAreaId;
-  final String? destinationAreaLabel;
-  final String deliveryType;
-  final List<ItemDraft> items;
+  EwayInput get eway => _eway ?? EwayInput(invoiceDate: _today());
 
-  /// Box / carton count; defaults to the item quantity total.
-  final int? numberOfPackages;
-  final num? invoiceValue;
-  final String ewayInvoiceNumber;
-  final DateTime? ewayInvoiceDate;
-  final String ewayConsignorGstin;
-  final String ewayConsigneeGstin;
-  final String? serviceTypeId;
-  final String? paymentModeId;
-  final String remarks;
-
-  // Extra charges typed on the Charges step, as on the web booking form. The
-  // server validates and prices them (e.g. other charges below a business
-  // customer's zone charges are refused).
-  final num? otherCharges;
-
-  /// Door delivery only.
-  final num? doorDeliveryCharge;
-
-  /// Replaces the ODA charge District Level Freight finds; null = server's.
-  final num? odaChargeOverride;
-  final bool appointmentDelivery;
-  final DateTime? appointmentDate;
-  final String appointmentTimeSlot;
-  final num? appointmentDeliveryCharge;
-
-  /// Insurance / FOV: the server adds 2% of the invoice value.
-  final bool insuranceApplicable;
-
-  bool get hasExtraCharges =>
-      (otherCharges ?? 0) > 0 ||
-      odaChargeOverride != null ||
-      (deliveryType == 'DOOR' && (doorDeliveryCharge ?? 0) > 0) ||
-      appointmentDelivery ||
-      insuranceApplicable;
-
-  int get totalQuantity => items.fold(0, (s, i) => s + i.quantity);
-
-  /// Two or more package rows: the package count and invoice value are worked out
-  /// from the rows (total quantity, sum of declared values) and not typed.
-  bool get multiPackage => items.length > 1;
-  int get packageCount => multiPackage ? totalQuantity : (numberOfPackages ?? totalQuantity);
-  num get totalActualWeight => items.fold<num>(0, (s, i) => s + (i.weight ?? 0));
-  num? get declaredValue {
-    final values = items.map((i) => i.declaredValue).nonNulls;
-    return values.isEmpty ? null : values.fold<num>(0, (s, v) => s + v);
+  static DateTime _today() {
+    final n = DateTime.now();
+    return DateTime(n.year, n.month, n.day);
   }
 
-  num? get invoiceAmount => multiPackage ? declaredValue : invoiceValue;
+  num get weightKg => (num.tryParse(weightGrams.trim()) ?? 0) / 1000;
+  int get piecesCount => int.tryParse(pieces.trim()) ?? 0;
+  num? get declaredValue => num.tryParse(declared.trim());
 
-  bool ewayBillNeeded(num? threshold) => threshold != null && (invoiceAmount ?? 0) >= threshold;
+  bool isLocked(BookingLock k) => locks.contains(k);
+  bool get allBatchLocked => locks.containsAll(batchLocks);
 
-  /// Chargeable weight for the fallback rate estimate on servers without
-  /// `POST /shipments/preview`, using the server's own rule
-  /// (`ShipmentServiceImpl.summariseWeight`): per item L×W×H/5000 × quantity,
-  /// max(actual, volumetric, company minimum), 3 dp. Estimate input only.
-  num estimateChargeableWeight(num? minimumKg) {
-    double r3(double v) => (v * 1000).roundToDouble() / 1000;
-    final actual = r3(totalActualWeight.toDouble());
-    var volumetric = 0.0;
-    for (final i in items) {
-      if (i.hasDimensions) volumetric += r3(i.length! * i.width! * i.height! / 5000) * i.quantity;
-    }
-    volumetric = r3(volumetric);
-    var chargeable = actual > volumetric ? actual : volumetric;
-    if (minimumKg != null && minimumKg > chargeable) chargeable = minimumKg.toDouble();
-    return chargeable;
+  BookingDraft toggleLock(BookingLock k) => copyWith(locks: isLocked(k) ? ({...locks}..remove(k)) : {...locks, k});
+
+  BookingDraft toggleAllBatch() =>
+      copyWith(locks: allBatchLocked ? ({...locks}..removeAll(batchLocks)) : {...locks, ...batchLocks});
+
+  /// Digits only, a leading 91 / 0 dropped when that leaves 10, at most 10.
+  static String cleanPhone(String raw) {
+    var d = raw.replaceAll(RegExp(r'\D'), '');
+    if (d.length > 10 && d.startsWith('91') && d.length == 12) d = d.substring(2);
+    if (d.length == 11 && d.startsWith('0')) d = d.substring(1);
+    return d.length > 10 ? d.substring(0, 10) : d;
   }
 
-  Map<String, dynamic> toCreateRequest(String branchId) {
-    String? t(String s) => s.trim().isEmpty ? null : s.trim();
+  /// The form for the next parcel: every unlocked field cleared. The shipment number and the
+  /// E-Way Bill number / HSN belong to one parcel and always clear; GSTINs follow their party's lock.
+  BookingDraft afterBooking() {
+    bool keep(BookingLock k) => isLocked(k);
+    final e = eway;
+    final keepClient = keep(BookingLock.client);
+    return BookingDraft(
+      clientId: keepClient ? clientId : null,
+      clientName: keepClient ? clientName : '',
+      paymentModeId: keepClient ? paymentModeId : null,
+      consignorMobile: keepClient ? consignorMobile : '',
+      consignorAddress: keepClient ? consignorAddress : '',
+      consignorName: keep(BookingLock.consignor) ? consignorName : '',
+      senderPincode: keep(BookingLock.senderPincode) ? senderPincode : '',
+      parcelType: keep(BookingLock.parcelType) ? parcelType : ParcelType.parcel,
+      pieces: keep(BookingLock.pieces) ? pieces : '1',
+      weightGrams: keep(BookingLock.weight) ? weightGrams : '',
+      consigneeName: keep(BookingLock.consignee) ? consigneeName : '',
+      receiverPincode: keep(BookingLock.receiverPincode) ? receiverPincode : '',
+      areaId: keep(BookingLock.receiverPincode) ? areaId : null,
+      address: keep(BookingLock.address) ? address : '',
+      phone: keep(BookingLock.phone) ? phone : '',
+      declared: keep(BookingLock.declared) ? declared : '',
+      invoices: keep(BookingLock.invoice) ? invoices : const [InvoiceLine()],
+      eway: EwayInput(
+        invoiceDate: keep(BookingLock.invoice) ? e.invoiceDate : _today(),
+        consignorGstin: keepClient ? e.consignorGstin : '',
+        consigneeGstin: keep(BookingLock.consignee) ? e.consigneeGstin : '',
+      ),
+      serviceTypeId: serviceTypeId,
+      locks: locks,
+    );
+  }
+
+  /// `POST /shipments` body, as the web Quick Booking sends it.
+  Map<String, dynamic> toCreateRequest(String branchId, {required num? ewayThreshold}) {
+    final declared = declaredValue;
+    final hsn = eway.hsnCode.trim();
+    final isDoc = parcelType == ParcelType.document;
+    final required = ewayBillRequired(declared, ewayThreshold);
     return {
       'bookingBranchId': branchId,
-      'manualShipmentNumber': t(manualShipmentNumber),
-      'pickupPincode': pickupPincode.trim(),
-      'deliveryPincode': deliveryPincode.trim(),
-      'destinationAreaId': destinationAreaId,
-      'senderName': senderName.trim(),
-      'senderContact': senderContact.trim(),
-      'senderAddress': senderAddress.trim(),
-      'receiverName': receiverName.trim(),
-      'receiverContact': receiverContact.trim(),
-      'receiverAddress': receiverAddress.trim(),
+      'manualShipmentNumber': shipmentNo.trim().isEmpty ? null : shipmentNo.trim(),
+      'pickupPincode': senderPincode.trim(),
+      'deliveryPincode': receiverPincode.trim(),
+      'destinationAreaId': areaId,
+      'senderName': consignorName.trim(),
+      'senderAddress': consignorAddress.trim().isEmpty ? consignorName.trim() : consignorAddress.trim(),
+      'senderContact': consignorMobile.trim().isEmpty ? phone.trim() : consignorMobile.trim(),
+      'receiverName': consigneeName.trim(),
+      'receiverAddress': address.trim(),
+      'receiverContact': phone.trim(),
       'serviceTypeId': serviceTypeId,
       'paymentModeId': paymentModeId,
-      'deliveryType': deliveryType,
-      'numberOfPackages': packageCount,
-      'declaredValue': declaredValue,
-      'invoiceValue': invoiceAmount,
-      'items': items.map((i) => i.toJson()).toList(),
-      'businessCustomerId': businessCustomerId,
-      'remarks': t(remarks),
-      'otherCharges': otherCharges,
-      'odaCharge': odaChargeOverride,
-      'doorDeliveryCharge': deliveryType == 'DOOR' ? doorDeliveryCharge : null,
-      'appointmentDelivery': appointmentDelivery,
-      'appointmentDate': appointmentDelivery && appointmentDate != null ? Fmt.apiDate(appointmentDate!) : null,
-      'appointmentTimeSlot': appointmentDelivery ? t(appointmentTimeSlot) : null,
-      'appointmentDeliveryCharge': appointmentDelivery ? appointmentDeliveryCharge : null,
-      'insuranceApplicable': insuranceApplicable,
-      if (t(ewayInvoiceNumber) != null)
-        'ewayBill': {
-          'invoiceNumber': ewayInvoiceNumber.trim(),
-          'invoiceDate': Fmt.apiDate(ewayInvoiceDate ?? DateTime.now()),
-          'documentType': 'INVOICE',
-          'consignorGstin': t(ewayConsignorGstin),
-          'consigneeGstin': t(ewayConsigneeGstin),
+      'shipmentType': isDoc ? 'DOCUMENT' : 'NON_DOCUMENT',
+      'declaredValue': declared,
+      'invoiceValue': declared,
+      'numberOfPackages': piecesCount,
+      'items': [
+        {
+          'itemName': isDoc ? 'Document' : 'Parcel',
+          'quantity': piecesCount,
+          'weight': weightKg,
+          'declaredValue': declared,
+          'hsnCode': hsn.isEmpty ? null : hsn,
+          'quantityUnit': hsn.isEmpty ? null : 'NOS',
         },
+      ],
+      'gst': gstBlock(invoices, eway),
+      'ewayBill': ewayBillBlock(required, invoices, eway),
+      'businessCustomerId': clientId,
+      'invoiceNumber': invoiceNumberText(invoices),
+      'deliveryType': 'DOOR',
+      if (pickupId != null) 'pickupId': pickupId,
     };
   }
 
   BookingDraft copyWith({
+    Object? clientId = _keep,
+    String? clientName,
+    Object? paymentModeId = _keep,
+    String? consignorName,
+    String? consignorMobile,
+    String? consignorAddress,
+    String? senderPincode,
+    ParcelType? parcelType,
+    String? shipmentNo,
+    String? pieces,
+    String? weightGrams,
+    String? consigneeName,
+    String? receiverPincode,
+    Object? areaId = _keep,
+    String? address,
+    String? phone,
+    String? declared,
+    List<InvoiceLine>? invoices,
+    EwayInput? eway,
+    Object? serviceTypeId = _keep,
+    Set<BookingLock>? locks,
     Object? pickupId = _keep,
     Object? pickupNo = _keep,
-    Object? businessCustomerId = _keep,
-    Object? businessCustomerName = _keep,
-    String? manualShipmentNumber,
-    String? senderName,
-    String? senderContact,
-    String? senderAddress,
-    String? receiverName,
-    String? receiverContact,
-    String? receiverAddress,
-    String? pickupPincode,
-    String? deliveryPincode,
-    Object? destinationAreaId = _keep,
-    Object? destinationAreaLabel = _keep,
-    String? deliveryType,
-    List<ItemDraft>? items,
-    Object? numberOfPackages = _keep,
-    Object? invoiceValue = _keep,
-    String? ewayInvoiceNumber,
-    Object? ewayInvoiceDate = _keep,
-    String? ewayConsignorGstin,
-    String? ewayConsigneeGstin,
-    Object? serviceTypeId = _keep,
-    Object? paymentModeId = _keep,
-    String? remarks,
-    Object? otherCharges = _keep,
-    Object? doorDeliveryCharge = _keep,
-    Object? odaChargeOverride = _keep,
-    bool? appointmentDelivery,
-    Object? appointmentDate = _keep,
-    String? appointmentTimeSlot,
-    Object? appointmentDeliveryCharge = _keep,
-    bool? insuranceApplicable,
   }) => BookingDraft(
+    clientId: clientId == _keep ? this.clientId : clientId as String?,
+    clientName: clientName ?? this.clientName,
+    paymentModeId: paymentModeId == _keep ? this.paymentModeId : paymentModeId as String?,
+    consignorName: consignorName ?? this.consignorName,
+    consignorMobile: consignorMobile ?? this.consignorMobile,
+    consignorAddress: consignorAddress ?? this.consignorAddress,
+    senderPincode: senderPincode ?? this.senderPincode,
+    parcelType: parcelType ?? this.parcelType,
+    shipmentNo: shipmentNo ?? this.shipmentNo,
+    pieces: pieces ?? this.pieces,
+    weightGrams: weightGrams ?? this.weightGrams,
+    consigneeName: consigneeName ?? this.consigneeName,
+    receiverPincode: receiverPincode ?? this.receiverPincode,
+    areaId: areaId == _keep ? this.areaId : areaId as String?,
+    address: address ?? this.address,
+    phone: phone ?? this.phone,
+    declared: declared ?? this.declared,
+    invoices: invoices ?? this.invoices,
+    eway: eway ?? _eway,
+    serviceTypeId: serviceTypeId == _keep ? this.serviceTypeId : serviceTypeId as String?,
+    locks: locks ?? this.locks,
     pickupId: pickupId == _keep ? this.pickupId : pickupId as String?,
     pickupNo: pickupNo == _keep ? this.pickupNo : pickupNo as String?,
-    businessCustomerId: businessCustomerId == _keep ? this.businessCustomerId : businessCustomerId as String?,
-    businessCustomerName: businessCustomerName == _keep ? this.businessCustomerName : businessCustomerName as String?,
-    manualShipmentNumber: manualShipmentNumber ?? this.manualShipmentNumber,
-    senderName: senderName ?? this.senderName,
-    senderContact: senderContact ?? this.senderContact,
-    senderAddress: senderAddress ?? this.senderAddress,
-    receiverName: receiverName ?? this.receiverName,
-    receiverContact: receiverContact ?? this.receiverContact,
-    receiverAddress: receiverAddress ?? this.receiverAddress,
-    pickupPincode: pickupPincode ?? this.pickupPincode,
-    deliveryPincode: deliveryPincode ?? this.deliveryPincode,
-    destinationAreaId: destinationAreaId == _keep ? this.destinationAreaId : destinationAreaId as String?,
-    destinationAreaLabel: destinationAreaLabel == _keep ? this.destinationAreaLabel : destinationAreaLabel as String?,
-    deliveryType: deliveryType ?? this.deliveryType,
-    items: items ?? this.items,
-    numberOfPackages: numberOfPackages == _keep ? this.numberOfPackages : numberOfPackages as int?,
-    invoiceValue: invoiceValue == _keep ? this.invoiceValue : invoiceValue as num?,
-    ewayInvoiceNumber: ewayInvoiceNumber ?? this.ewayInvoiceNumber,
-    ewayInvoiceDate: ewayInvoiceDate == _keep ? this.ewayInvoiceDate : ewayInvoiceDate as DateTime?,
-    ewayConsignorGstin: ewayConsignorGstin ?? this.ewayConsignorGstin,
-    ewayConsigneeGstin: ewayConsigneeGstin ?? this.ewayConsigneeGstin,
-    serviceTypeId: serviceTypeId == _keep ? this.serviceTypeId : serviceTypeId as String?,
-    paymentModeId: paymentModeId == _keep ? this.paymentModeId : paymentModeId as String?,
-    remarks: remarks ?? this.remarks,
-    otherCharges: otherCharges == _keep ? this.otherCharges : otherCharges as num?,
-    doorDeliveryCharge: doorDeliveryCharge == _keep ? this.doorDeliveryCharge : doorDeliveryCharge as num?,
-    odaChargeOverride: odaChargeOverride == _keep ? this.odaChargeOverride : odaChargeOverride as num?,
-    appointmentDelivery: appointmentDelivery ?? this.appointmentDelivery,
-    appointmentDate: appointmentDate == _keep ? this.appointmentDate : appointmentDate as DateTime?,
-    appointmentTimeSlot: appointmentTimeSlot ?? this.appointmentTimeSlot,
-    appointmentDeliveryCharge: appointmentDeliveryCharge == _keep
-        ? this.appointmentDeliveryCharge
-        : appointmentDeliveryCharge as num?,
-    insuranceApplicable: insuranceApplicable ?? this.insuranceApplicable,
   );
-
-  static const _keep = Object();
 }
 
 final bookingDraftProvider = NotifierProvider<BookingDraftController, BookingDraft>(BookingDraftController.new);
