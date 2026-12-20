@@ -806,6 +806,8 @@ void main() {
 
   Future<void> fillManifest(WidgetTester t) async {
     for (final no in ['PUN-26-1041', 'PUN-26-1042', 'PUN-26-1044']) {
+      // The list builds lazily: at phone height the lower rows exist only once scrolled to.
+      await t.scrollUntilVisible(find.text(no), 200, scrollable: find.byType(Scrollable).first);
       await t.tap(find.text(no));
       await t.pumpAndSettle();
     }
@@ -872,7 +874,7 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('MH12 RT 4471 · tempo').last);
     await t.pumpAndSettle();
-    await t.tap(find.text('Pick driver'));
+    await t.tap(find.byTooltip('Pick from staff'));
     await t.pumpAndSettle();
     await t.tap(find.text('Rahul Pawar'));
     await t.pumpAndSettle();
