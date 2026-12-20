@@ -707,63 +707,30 @@ void main() {
     await shot(t, '04_bookings_list');
   });
 
-  const draft = BookingDraft(
-    senderName: 'Shree Ganesh Traders',
-    senderContact: '9822012345',
-    senderAddress: '12 Laxmi Road, Pune',
-    receiverName: 'Sai Medicals',
-    receiverContact: '9890011122',
-    receiverAddress: 'Shop 4, Powai Naka, Satara',
-    pickupPincode: '411005',
-    deliveryPincode: '415001',
-    items: [
-      ItemDraft(
-        name: 'Medicine cartons',
-        quantity: 2,
-        weight: 12.5,
-        length: 40,
-        width: 30,
-        height: 30,
-        declaredValue: 8500,
-      ),
-    ],
-    invoiceValue: 8500,
-    serviceTypeId: 'svc-std',
-    paymentModeId: 'paid',
-  );
-
-  for (final (step, name) in [
-    (0, '05_booking_shipment'),
-    (1, '06_booking_charges'),
-    (2, '07_booking_parties'),
-    (3, '08_booking_summary'),
-  ]) {
-    testWidgets(name, (t) async {
-      final c = await boot(t, _Server(), height: step == 0 ? 1700 : (step == 3 ? 1600 : (step == 1 ? 1500 : 1000)));
-      c.read(bookingDraftProvider.notifier).update((_) => draft);
-      await go(t, c, '/bookings/new');
-      for (var i = 0; i < step; i++) {
-        await t.tap(find.text('Next'));
-        await t.pumpAndSettle();
-      }
-      await shot(t, name);
-    });
-  }
-
-  testWidgets('05b booking two packages', (t) async {
-    final c = await boot(t, _Server(), height: 2300);
+  testWidgets('05 quick booking', (t) async {
+    final c = await boot(t, _Server(), height: 1500);
     c
         .read(bookingDraftProvider.notifier)
         .update(
-          (_) => draft.copyWith(
-            items: [
-              draft.items.first,
-              const ItemDraft(name: 'Syrup boxes', quantity: 3, weight: 9, declaredValue: 4200),
-            ],
+          (_) => const BookingDraft(
+            consignorName: 'Shree Ganesh Traders',
+            consignorAddress: '12 Laxmi Road, Pune',
+            senderPincode: '411005',
+            paymentModeId: 'paid',
+            pieces: '2',
+            weightGrams: '1500',
+            consigneeName: 'Sai Medicals',
+            receiverPincode: '415001',
+            phone: '9890011122',
+            address: 'Shop 4, Powai Naka, Satara',
+            declared: '8500',
+            serviceTypeId: 'svc-std',
           ),
         );
     await go(t, c, '/bookings/new');
-    await shot(t, '05b_booking_two_packages');
+    await t.pump(const Duration(milliseconds: 600));
+    await t.pumpAndSettle();
+    await shot(t, '05_quick_booking');
   });
 
   testWidgets('26 quick in-scan', (t) async {

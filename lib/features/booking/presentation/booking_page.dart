@@ -1,32 +1,35 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 
+import '../../../core/auth/permissions.dart';
 import '../../../core/format.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/widgets/ui.dart';
 import '../../../core/widgets/result_animation.dart';
+import '../../../core/widgets/scanner_page.dart';
 import '../../../core/widgets/state_views.dart';
+import '../../../core/widgets/ui.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../documents/document_page.dart';
 import '../../masters/data/masters.dart';
-import '../application/booking_draft.dart';
-import '../data/booking_repository.dart';
-import '../data/party_text.dart';
-import 'photo_details.dart';
 import '../../shell/branch_header.dart';
 import '../../shipments/data/shipment_models.dart';
 import '../../vendor/data/vendor_repository.dart';
+import '../application/booking_draft.dart';
+import '../application/gst_rules.dart';
+import '../data/booking_repository.dart';
+import 'quick_fields.dart';
 
-/// Destination and packages first (one step) so charges show early; sender and
-/// receiver after that, then a summary to confirm.
-const _steps = ['Shipment', 'Charges', 'Parties', 'Summary'];
-const _stepShipment = 0, _stepCharges = 1, _stepParties = 2, _stepSummary = 3;
+final _sixDigits = RegExp(r'^\d{6}$');
+final _digits = [FilteringTextInputFormatter.digitsOnly];
 
+/// Quick Booking (web `/shipments/quick`): one scroll, a Batch kept for every parcel and This parcel,
+/// a lock per field, the server's price for each active service, Book / Book and print.
 class BookingPage extends ConsumerStatefulWidget {
   const BookingPage({super.key});
 
@@ -34,1053 +37,419 @@ class BookingPage extends ConsumerStatefulWidget {
   ConsumerState<BookingPage> createState() => _BookingPageState();
 }
 
+/// The text fields, in the order the keyboard and "Required" walk them.
+enum _F {
+  client,
+  consignor,
+  senderPincode,
+  consignorAddress,
+  shipmentNo,
+  pieces,
+  weight,
+  consignee,
+  receiverPincode,
+  phone,
+  address,
+  declared,
+  ewayNo,
+  hsn,
+  consignorGstin,
+  consigneeGstin,
+}
+
 class _BookingPageState extends ConsumerState<BookingPage> {
-  final _forms = List.generate(_steps.length, (_) => GlobalKey<FormState>());
+  final _text = {for (final f in _F.values) f: TextEditingController()};
+  final _focus = {for (final f in _F.values) f: FocusNode()};
+  final _invoiceNo = <TextEditingController>[];
+  final _invoiceValue = <TextEditingController>[];
+  final _gstKey = GlobalKey();
 
-  /// Second form on the Shipment step (packages); validated with the destination form.
-  final _packagesForm = GlobalKey<FormState>();
-  final _controllers = <String, TextEditingController>{};
-  int _step = 0;
+  int _booked = 0;
+  bool _submitting = false;
 
-  BookingDraft get _draft => ref.read(bookingDraftProvider);
-  void _update(BookingDraft Function(BookingDraft d) change) => ref.read(bookingDraftProvider.notifier).update(change);
+  /// Shown under Sender Pincode after picking a client with no pincode on file.
+  String? _senderWarning;
 
-  /// A controller bound to one draft field: starts from the draft, writes back on every edit.
-  TextEditingController _ctl(String key, String initial, void Function(String v) write) =>
-      _controllers.putIfAbsent(key, () {
-        final c = TextEditingController(text: initial);
-        c.addListener(() => write(c.text));
-        return c;
-      });
+  /// Areas of the receiver pincode: null = not looked up, empty = none in the master.
+  List<PincodeArea>? _areas;
+  String? _areasPin;
+
+  // Pricing: only the latest round counts.
+  Timer? _debounce;
+  int _round = 0;
+  String? _wantedKey;
+  String? _pricesKey;
+  List<ServicePrice>? _prices;
+  ({String key, Future<List<ServicePrice>?> future})? _inflight;
+
+  BookingDraft get _d => ref.read(bookingDraftProvider);
+
+  void _set(BookingDraft Function(BookingDraft d) change) => ref.read(bookingDraftProvider.notifier).update(change);
 
   @override
   void initState() {
     super.initState();
-    // Pickup pincode defaults to the branch's own pincode.
+    _syncFromDraft(_d);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (_draft.pickupPincode.isNotEmpty) return;
-      final branchId = ref.read(sessionProvider)?.operatingBranchId;
-      final branches = await ref.read(branchNamesProvider.future).catchError((_) => <String, Branch>{});
-      final pin = branches[branchId]?.postalCode;
-      if (pin != null && mounted && _draft.pickupPincode.isEmpty) _controllers['pickupPincode']?.text = pin;
+      if (!mounted) return;
+      _schedulePricing(_d);
+      if (_d.receiverPincode.isNotEmpty) unawaited(_lookupAreas(_d.receiverPincode, keepArea: true));
+      await _defaultSenderPincode();
     });
   }
 
   @override
   void dispose() {
-    for (final c in _controllers.values) {
+    _debounce?.cancel();
+    for (final c in [..._text.values, ..._invoiceNo, ..._invoiceValue]) {
       c.dispose();
     }
+    for (final f in _focus.values) {
+      f.dispose();
+    }
     super.dispose();
   }
 
-  void _next() {
-    final valid = _forms[_step].currentState?.validate() ?? true;
-    final packagesValid = _step != _stepShipment || (_packagesForm.currentState?.validate() ?? true);
-    if (!valid || !packagesValid) return;
-    if (_step == _stepCharges && (_draft.serviceTypeId == null || _draft.paymentModeId == null)) {
-      showFailure(context, const ApiException(ApiErrorKind.validation, 'Choose service type and payment mode.'));
-      return;
-    }
-    if (_step == _stepShipment &&
-        _draft.destinationAreaId == null &&
-        ref.read(_areasProvider(_draft.deliveryPincode)).value?.isNotEmpty == true) {
-      showFailure(context, const ApiException(ApiErrorKind.validation, 'Pick the destination area.'));
-      return;
-    }
-    FocusScope.of(context).unfocus();
-    setState(() => _step++);
-  }
-
-  Future<bool> _confirmDiscard() async {
-    final ok = await confirmAction(
-      context,
-      title: 'Leave booking?',
-      message: 'What you entered is kept. Continue later from Book Shipment.',
-      confirmLabel: 'Leave',
-    );
-    return ok;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    ref.watch(bookingDraftProvider);
-    return PopScope(
-      canPop: _step == 0,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) setState(() => _step--);
-      },
-      child: Scaffold(
-        appBar: AppBar(
-          flexibleSpace: const AppBarGradient(),
-          title: const Text('Book Shipment'),
-          leading: IconButton(
-            icon: const Icon(Icons.close),
-            tooltip: 'Close',
-            onPressed: () async {
-              if (await _confirmDiscard() && context.mounted) context.pop();
-            },
-          ),
-          actions: [
-            TextButton(
-              onPressed: () async {
-                final ok = await confirmAction(
-                  context,
-                  title: 'Clear form?',
-                  message: 'Everything entered for this booking will be removed.',
-                  confirmLabel: 'Clear',
-                );
-                if (!ok || !mounted) return;
-                ref.read(bookingDraftProvider.notifier).reset();
-                ref.invalidate(branchWalletProvider);
-                for (final c in _controllers.values) {
-                  c.dispose();
-                }
-                setState(() {
-                  _controllers.clear();
-                  _step = 0;
-                });
-              },
-              child: const Text('Clear', style: TextStyle(color: Colors.white)),
-            ),
-          ],
-        ),
-        body: ResponsiveBody(
-          child: Column(
-            children: [
-              _StepHeader(step: _step),
-              Expanded(
-                child: IndexedStack(
-                  index: _step,
-                  children: [
-                    _scroll(
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          if (_draft.pickupNo case final no?)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 14),
-                              child: InfoBanner(
-                                icon: Icons.inventory_2_outlined,
-                                text: 'Booking pickup $no. It is marked booked once this shipment is created.',
-                              ),
-                            ),
-                          _businessCustomerPicker(),
-                          const SizedBox(height: 14),
-                          _shipmentNumberCard(),
-                          const SizedBox(height: 14),
-                          _photoCard(),
-                          const SizedBox(height: 14),
-                          SectionCard(
-                            title: 'Destination',
-                            icon: Icons.place_outlined,
-                            color: AppColors.danger,
-                            children: [_destinationStep()],
-                          ),
-                          const Padding(
-                            padding: EdgeInsets.only(bottom: 12, left: 4),
-                            child: SectionTitle('Packages', icon: Icons.inventory_2_outlined, color: AppColors.purple),
-                          ),
-                          _packagesStep(),
-                        ],
-                      ),
-                    ),
-                    const _ChargesStep(),
-                    _scroll(_partiesStep()),
-                    _SummaryStep(onEdit: (s) => setState(() => _step = s)),
-                  ],
-                ),
-              ),
-              if (_step < _stepSummary)
-                SafeArea(
-                  top: false,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                    child: Row(
-                      children: [
-                        if (_step > 0) ...[
-                          Expanded(
-                            child: OutlinedButton(
-                              style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-                              onPressed: () => setState(() => _step--),
-                              child: const Text('Back'),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                        ],
-                        Expanded(
-                          flex: 2,
-                          child: FilledButton(onPressed: _next, child: const Text('Next')),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _scroll(Widget child) => SingleChildScrollView(padding: const EdgeInsets.all(16), child: child);
-
-  // ---------------------------------------------------------------- step 1
-
-  /// First on the shipment step, optional: a business customer changes the rates (customer zone
-  /// pricing) and the default payment mode, and prefills the sender.
-  Widget _businessCustomerPicker() => _BusinessCustomerPicker(
-    selectedName: _draft.businessCustomerName,
-    onPicked: (detail) {
-      _update((x) => x.copyWith(businessCustomerId: detail?.id, businessCustomerName: detail?.name));
-      if (detail == null) return;
-      _controllers['senderName']?.text = detail.name;
-      if (detail.mobile != null) _controllers['senderContact']?.text = detail.mobile!;
-      final address = detail.pickupAddresses.firstOrNull ?? detail.billingAddress;
-      if (address != null) _controllers['senderAddress']?.text = address;
-      _applyCustomerPaymentMode(detail.defaultPaymentMode);
-    },
-  );
-
-  /// Web "Shipment No. (optional)": a typed number (e.g. a pre-printed docket) is used as
-  /// it is; left blank, the server generates one. The server refuses a number already in use.
-  Widget _shipmentNumberCard() => SectionCard(
-    title: 'Shipment No.',
-    icon: Icons.confirmation_number_outlined,
-    color: AppColors.indigo,
-    children: [
-      TextField(
-        key: const ValueKey('manualShipmentNumber'),
-        controller: _ctl(
-          'manualShipmentNumber',
-          _draft.manualShipmentNumber,
-          (v) => _update((x) => x.copyWith(manualShipmentNumber: v)),
-        ),
-        decoration: const InputDecoration(
-          labelText: 'Shipment No. (optional)',
-          hintText: 'Leave blank to auto-generate',
-          helperText: 'Blank: generated automatically when booked',
-          prefixIcon: Icon(Icons.edit_outlined),
-        ),
-        textCapitalization: TextCapitalization.characters,
-        inputFormatters: [LengthLimitingTextInputFormatter(30)],
-      ),
-    ],
-  );
-
-  /// On the first step too, because the photo also gives the pincode asked for here.
-  Widget _photoCard() => SectionCard(
-    title: 'Fill from photo (optional)',
-    icon: Icons.document_scanner_outlined,
-    color: AppColors.indigo,
-    children: [
-      const Text(
-        'Photograph a label, bill or visiting card. Check the details before using them.',
-        style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
-      ),
-      const SizedBox(height: 10),
-      Row(
-        children: [
-          for (final side in PartySide.values) ...[
-            if (side == PartySide.receiver) const SizedBox(width: 10),
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: () => _fillFromPhoto(side),
-                icon: const Icon(Icons.photo_camera_outlined),
-                label: Text(side.label),
-              ),
-            ),
-          ],
-        ],
-      ),
-    ],
-  );
-
-  Widget _photoButton(PartySide side) => TextButton.icon(
-    onPressed: () => _fillFromPhoto(side),
-    icon: const Icon(Icons.photo_camera_outlined, size: 18),
-    label: const Text('From photo'),
-  );
-
-  Future<void> _fillFromPhoto(PartySide side) async {
-    final read = await readPartyPhoto(context, ref, side);
-    if (read == null || !mounted) return;
-    final found = read.parties;
-    // A photo with both a From and a To part fills both, each after its own check.
-    final other = side == PartySide.sender ? PartySide.receiver : PartySide.sender;
-    for (final s in [side, if (found.has(other)) other]) {
-      final edited = await showPartyReview(
-        context,
-        s,
-        found.of(s),
-        current: _currentParty(s),
-        rawText: found.rawText,
-        photo: read.photo,
-      );
-      if (!mounted) return;
-      if (edited != null) _applyParty(s, edited);
-    }
-  }
-
-  PartyDetails _currentParty(PartySide side) {
-    final d = _draft;
-    return side == PartySide.sender
-        ? PartyDetails(name: d.senderName, contact: d.senderContact, address: d.senderAddress, pincode: d.pickupPincode)
-        : PartyDetails(
-            name: d.receiverName,
-            contact: d.receiverContact,
-            address: d.receiverAddress,
-            pincode: d.deliveryPincode,
-          );
-  }
-
-  void _applyParty(PartySide side, PartyDetails p) {
-    final prefix = side == PartySide.sender ? 'sender' : 'receiver';
-    final pinKey = side == PartySide.sender ? 'pickupPincode' : 'deliveryPincode';
-    final pinChanged = p.pincode != _currentParty(side).pincode;
-    _controllers['${prefix}Name']?.text = p.name;
-    _controllers['${prefix}Contact']?.text = p.contact;
-    _controllers['${prefix}Address']?.text = p.address;
-    if (!pinChanged) return;
-    _controllers[pinKey]?.text = p.pincode;
-    // A new pincode changes the delivery area and the price: both are chosen on the earlier steps.
-    if (_step != _stepShipment) {
-      setState(() => _step = _stepShipment);
-      showSuccess(context, 'Pincode changed. Check the destination area and charges again.');
-    }
-  }
-
-  Widget _partiesStep() {
-    final d = _draft;
-    return Form(
-      key: _forms[_stepParties],
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SectionCard(
-            title: 'Sender (consignor)',
-            icon: Icons.north_east,
-            color: AppColors.indigo,
-            trailing: _photoButton(PartySide.sender),
-            children: [
-              _PartyFields(
-                prefix: 'sender',
-                name: _ctl('senderName', d.senderName, (v) => _update((x) => x.copyWith(senderName: v))),
-                contact: _ctl('senderContact', d.senderContact, (v) => _update((x) => x.copyWith(senderContact: v))),
-                address: _ctl('senderAddress', d.senderAddress, (v) => _update((x) => x.copyWith(senderAddress: v))),
-              ),
-            ],
-          ),
-          SectionCard(
-            title: 'Receiver (consignee)',
-            icon: Icons.south_west,
-            color: AppColors.green,
-            trailing: _photoButton(PartySide.receiver),
-            children: [
-              _PartyFields(
-                prefix: 'receiver',
-                name: _ctl('receiverName', d.receiverName, (v) => _update((x) => x.copyWith(receiverName: v))),
-                contact: _ctl(
-                  'receiverContact',
-                  d.receiverContact,
-                  (v) => _update((x) => x.copyWith(receiverContact: v)),
-                ),
-                address: _ctl(
-                  'receiverAddress',
-                  d.receiverAddress,
-                  (v) => _update((x) => x.copyWith(receiverAddress: v)),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// Same mapping as the web booking screen: CREDIT → TBB, TOPAY → TOPAY/TO_PAY, PAID → PAID.
-  Future<void> _applyCustomerPaymentMode(String? customerMode) async {
-    final codes = const {
-      'CREDIT': ['TBB'],
-      'TOPAY': ['TOPAY', 'TO_PAY'],
-      'PAID': ['PAID'],
-    }[customerMode];
-    if (codes == null) return;
-    final modes = await ref.read(paymentModesProvider.future).catchError((_) => <Option>[]);
-    final match = modes.where((m) => codes.contains(m.code.toUpperCase())).firstOrNull;
-    if (match != null) _update((x) => x.copyWith(paymentModeId: match.id));
-  }
-
-  // ---------------------------------------------------------------- step 2
-
-  Widget _destinationStep() {
-    final d = _draft;
-    final pincode = d.deliveryPincode;
-    final areas = _isPincode(pincode) ? ref.watch(_areasProvider(pincode)) : null;
-
-    return Form(
-      key: _forms[_stepShipment],
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          TextFormField(
-            controller: _ctl('pickupPincode', d.pickupPincode, (v) => _update((x) => x.copyWith(pickupPincode: v))),
-            decoration: const InputDecoration(labelText: 'Pickup pincode', prefixIcon: Icon(Icons.store_outlined)),
-            keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(6)],
-            validator: (v) => _isPincode(v ?? '') ? null : 'Enter a 6-digit pincode',
-          ),
-          const SizedBox(height: 14),
-          TextFormField(
-            controller: _ctl(
-              'deliveryPincode',
-              d.deliveryPincode,
-              (v) => _update(
-                (x) => x.deliveryPincode == v
-                    ? x
-                    : x.copyWith(deliveryPincode: v, destinationAreaId: null, destinationAreaLabel: null),
-              ),
-            ),
-            decoration: const InputDecoration(labelText: 'Destination pincode', prefixIcon: Icon(Icons.place_outlined)),
-            keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(6)],
-            validator: (v) {
-              if (!_isPincode(v ?? '')) return 'Enter a 6-digit pincode';
-              if (areas is AsyncData<List<PincodeArea>> && areas.value.isEmpty) {
-                return 'This pincode is not serviceable';
-              }
-              return null;
-            },
-          ),
-          const SizedBox(height: 14),
-          if (areas != null)
-            switch (areas) {
-              AsyncData(:final value) when value.isEmpty => const Text(
-                'No delivery area found for this pincode. Check the pincode or contact your administrator.',
-                style: TextStyle(color: AppColors.danger),
-              ),
-              AsyncData(:final value) => _AreaPicker(
-                areas: value,
-                selected: d.destinationAreaId,
-                onChanged: (a) =>
-                    _update((x) => x.copyWith(destinationAreaId: a.areaId, destinationAreaLabel: a.label)),
-              ),
-              AsyncError(:final error) => ErrorView(
-                error: error,
-                onRetry: () => ref.invalidate(_areasProvider(pincode)),
-              ),
-              _ => const LinearProgressIndicator(),
-            },
-          const _Section('Delivery type'),
-          SegmentedButton<String>(
-            segments: const [
-              ButtonSegment(value: 'DOOR', label: Text('Door delivery'), icon: Icon(Icons.home_outlined)),
-              ButtonSegment(value: 'OFFICE', label: Text('Office collect'), icon: Icon(Icons.store_outlined)),
-            ],
-            selected: {d.deliveryType},
-            onSelectionChanged: (s) => _update((x) => x.copyWith(deliveryType: s.first)),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ---------------------------------------------------------------- step 3
-
-  Widget _packagesStep() {
-    final d = _draft;
-    final settings = ref.watch(bookingSettingsProvider).value;
-    final needsEway = d.ewayBillNeeded(settings?.ewayBillThreshold);
-
-    return Form(
-      key: _packagesForm,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (var i = 0; i < d.items.length; i++)
-            _ItemCard(
-              key: ValueKey('item-$i-${d.items.length}'),
-              index: i,
-              item: d.items[i],
-              canRemove: d.items.length > 1,
-              onChanged: (item) => _update((x) => x.copyWith(items: [...x.items]..[i] = item)),
-              onRemove: () => _update((x) => x.copyWith(items: [...x.items]..removeAt(i))),
-            ),
-          OutlinedButton.icon(
-            onPressed: () => _update((x) => x.copyWith(items: [...x.items, const ItemDraft()])),
-            icon: const Icon(Icons.add),
-            label: const Text('Add another package'),
-          ),
-          const SizedBox(height: 14),
-          SectionCard(
-            title: 'Totals',
-            icon: Icons.calculate_outlined,
-            color: AppColors.teal,
-            children: [
-              if (d.multiPackage) ...[
-                _ComputedField(
-                  label: 'Number of packages (boxes)',
-                  value: '${d.packageCount}',
-                  note: 'Total quantity of all packages',
-                ),
-                const SizedBox(height: 14),
-                _ComputedField(
-                  label: 'Invoice value (₹)',
-                  value: d.invoiceAmount == null ? '' : Fmt.money(d.invoiceAmount),
-                  note: 'Sum of the declared values',
-                ),
-              ] else ...[
-                _NumberField(
-                  label: 'Number of packages (boxes)',
-                  initial: d.numberOfPackages,
-                  hint: '${d.totalQuantity}',
-                  integer: true,
-                  onChanged: (v) => _update((x) => x.copyWith(numberOfPackages: v?.toInt())),
-                ),
-                const SizedBox(height: 14),
-                _NumberField(
-                  label: 'Invoice value (₹)',
-                  initial: d.invoiceValue,
-                  onChanged: (v) => _update((x) => x.copyWith(invoiceValue: v)),
-                ),
-              ],
-              if (needsEway) ...[
-                const _Section('E-Way Bill'),
-                Text(
-                  'Required: invoice value is ₹${settings!.ewayBillThreshold} or more.',
-                  style: const TextStyle(color: AppColors.warning),
-                ),
-                const SizedBox(height: 8),
-                TextFormField(
-                  controller: _ctl(
-                    'ewayInvoiceNumber',
-                    d.ewayInvoiceNumber,
-                    (v) => _update((x) => x.copyWith(ewayInvoiceNumber: v)),
-                  ),
-                  decoration: const InputDecoration(labelText: 'Invoice number'),
-                  validator: (v) => (v ?? '').trim().isEmpty ? 'Invoice number is required for the E-Way Bill' : null,
-                ),
-                const SizedBox(height: 10),
-                TextFormField(
-                  controller: _ctl(
-                    'ewayConsignorGstin',
-                    d.ewayConsignorGstin,
-                    (v) => _update((x) => x.copyWith(ewayConsignorGstin: v)),
-                  ),
-                  textCapitalization: TextCapitalization.characters,
-                  decoration: const InputDecoration(labelText: 'Consignor GSTIN (optional)'),
-                ),
-                const SizedBox(height: 10),
-                TextFormField(
-                  controller: _ctl(
-                    'ewayConsigneeGstin',
-                    d.ewayConsigneeGstin,
-                    (v) => _update((x) => x.copyWith(ewayConsigneeGstin: v)),
-                  ),
-                  textCapitalization: TextCapitalization.characters,
-                  decoration: const InputDecoration(labelText: 'Consignee GSTIN (optional)'),
-                ),
-              ],
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: _ctl('remarks', d.remarks, (v) => _update((x) => x.copyWith(remarks: v))),
-                decoration: const InputDecoration(labelText: 'Remarks (optional)'),
-                maxLines: 2,
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  static bool _isPincode(String v) => RegExp(r'^\d{6}$').hasMatch(v.trim());
-}
-
-final _areasProvider = FutureProvider.autoDispose.family<List<PincodeArea>, String>(
-  (ref, pincode) => ref.watch(mastersRepositoryProvider).pincodeAreas(pincode),
-);
-
-// ------------------------------------------------------------------ review
-
-/// One server price check shared by the charges and summary steps. Keyed by the
-/// booking body with placeholder sender / receiver (pricing never reads them), so
-/// typing names on the parties step does not re-price.
-class _PreviewArgs {
-  _PreviewArgs(this.draft, this.branchId, this.minimumKg) : key = jsonEncode(previewBody(draft, branchId));
-
-  final BookingDraft draft;
-  final String branchId;
-  final num? minimumKg;
-  final String key;
-
-  @override
-  bool operator ==(Object other) => other is _PreviewArgs && other.key == key;
-
-  @override
-  int get hashCode => key.hashCode;
-}
-
-final _previewProvider = FutureProvider.autoDispose.family<BookingPreview, _PreviewArgs>(
-  (ref, a) =>
-      ref.watch(bookingRepositoryProvider).preview(a.draft, branchId: a.branchId, minimumChargeableKg: a.minimumKg),
-);
-
-_PreviewArgs? _previewArgs(WidgetRef ref, BookingDraft d) {
-  final branchId = ref.read(sessionProvider)?.operatingBranchId;
-  if (branchId == null || d.serviceTypeId == null || d.paymentModeId == null) return null;
-  return _PreviewArgs(d, branchId, ref.watch(bookingSettingsProvider).value?.minimumChargeableKg);
-}
-
-/// Step 3: service, payment mode, optional business customer, and the server's charges.
-class _ChargesStep extends ConsumerWidget {
-  const _ChargesStep();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final d = ref.watch(bookingDraftProvider);
-    final args = _previewArgs(ref, d);
-    _selectDefaults(ref, d);
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        SectionCard(
-          title: 'Service & payment',
-          icon: Icons.tune,
-          color: AppColors.indigo,
-          children: [
-            _OptionDropdown(
-              label: 'Service type',
-              options: ref.watch(serviceTypesProvider),
-              value: d.serviceTypeId,
-              onRetry: () => ref.invalidate(serviceTypesProvider),
-              onChanged: (v) => ref.read(bookingDraftProvider.notifier).update((x) => x.copyWith(serviceTypeId: v)),
-            ),
-            const SizedBox(height: 12),
-            _OptionDropdown(
-              label: 'Payment mode',
-              options: ref.watch(paymentModesProvider),
-              value: d.paymentModeId,
-              onRetry: () => ref.invalidate(paymentModesProvider),
-              onChanged: (v) => ref.read(bookingDraftProvider.notifier).update((x) => x.copyWith(paymentModeId: v)),
-            ),
-          ],
-        ),
-        const SizedBox(height: 16),
-        if (args == null)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 12),
-            child: Text('Choose service type and payment mode to see charges.'),
-          )
-        else
-          _PreviewCard(args: args, draft: d),
-        const SizedBox(height: 4),
-        const _ExtraCharges(),
-        const SizedBox(height: 24),
-      ],
-    );
-  }
-}
-
-/// Same defaults as the web booking form: the first service type, and the
-/// PAID payment mode (else the first one). Only fills an empty choice.
-void _selectDefaults(WidgetRef ref, BookingDraft d) {
-  final services = ref.watch(serviceTypesProvider).value;
-  final payments = ref.watch(paymentModesProvider).value;
-  final service = d.serviceTypeId == null ? services?.firstOrNull?.id : null;
-  final payment = d.paymentModeId == null
-      ? (payments?.where((m) => m.code.toUpperCase() == 'PAID').firstOrNull ?? payments?.firstOrNull)?.id
-      : null;
-  if (service == null && payment == null) return;
-  WidgetsBinding.instance.addPostFrameCallback((_) {
-    ref
-        .read(bookingDraftProvider.notifier)
-        .update(
-          (x) => x.copyWith(serviceTypeId: x.serviceTypeId ?? service, paymentModeId: x.paymentModeId ?? payment),
-        );
-  });
-}
-
-/// Charges from the server for [args] as a bill, with wallet / E-Way Bill warnings.
-class _PreviewCard extends ConsumerWidget {
-  const _PreviewCard({required this.args, required this.draft, this.onEdit, this.showNet = true});
-
-  final _PreviewArgs args;
-  final BookingDraft draft;
-  final VoidCallback? onEdit;
-
-  /// False on the summary, where the net amount sits in the confirm bar.
-  final bool showNet;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) => switch (ref.watch(_previewProvider(args))) {
-    AsyncData(value: final p) => Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (p.walletSufficient == false)
-          _Warning(
-            'Branch wallet is short for this booking'
-            '${p.walletAvailable != null ? ' (available ${Fmt.money(p.walletAvailable)})' : ''}. '
-            'Booking will be refused until the wallet is topped up.',
-          ),
-        if (p.ewayBillRequired && draft.ewayInvoiceNumber.trim().isEmpty)
-          _Warning('An E-Way Bill is required for this invoice value. Add it on the Shipment step.'),
-        _Invoice(preview: p, onEdit: onEdit, showNet: showNet, extrasPending: !p.exact && draft.hasExtraCharges),
-      ],
-    ),
-    AsyncError(:final error) => ErrorView(error: error, onRetry: () => ref.invalidate(_previewProvider(args))),
-    _ => const Padding(
-      padding: EdgeInsets.all(24),
-      child: Center(child: CircularProgressIndicator()),
-    ),
-  };
-}
-
-/// Bill layout: charge lines, then GST / discount / round off, then the net amount.
-/// Every figure is the server's; nothing is added up here.
-class _Invoice extends StatelessWidget {
-  const _Invoice({required this.preview, this.onEdit, this.showNet = true, this.extrasPending = false});
-
-  final BookingPreview preview;
-  final VoidCallback? onEdit;
-  final bool showNet;
-
-  /// Extra charges were entered but the estimate endpoints cannot price them.
-  final bool extrasPending;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = preview;
-    const amountStyle = TextStyle(fontWeight: FontWeight.w600, fontFeatures: [FontFeature.tabularFigures()]);
-    Widget row(String label, num amount, {TextStyle? style}) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
-      child: Row(
-        children: [
-          Expanded(child: Text(label, style: style)),
-          Text(Fmt.money(amount), style: style ?? amountStyle),
-        ],
-      ),
-    );
-    final meta = [
-      if (p.destinationCity != null) p.destinationCity!,
-      'Chargeable ${Fmt.kg(p.chargeableWeight)}',
-      if (p.ratePerKg != null) '${Fmt.money(p.ratePerKg)}/kg',
-      if (p.slab != null) 'Slab ${p.slab}',
-    ].join(' · ');
-
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                const Expanded(
-                  child: Text('Charges', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: (p.exact ? AppColors.success : AppColors.warning).withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    p.exact ? 'Server price' : 'Estimate',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: p.exact ? AppColors.success : AppColors.warning,
-                    ),
-                  ),
-                ),
-                if (onEdit != null) TextButton(onPressed: onEdit, child: const Text('Edit')),
-              ],
-            ),
-            Text(meta, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
-            const SizedBox(height: 10),
-            const Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'DESCRIPTION',
-                    style: TextStyle(fontSize: 11, letterSpacing: 0.6, color: AppColors.textSecondary),
-                  ),
-                ),
-                Text('AMOUNT', style: TextStyle(fontSize: 11, letterSpacing: 0.6, color: AppColors.textSecondary)),
-              ],
-            ),
-            const Divider(height: 12),
-            for (final l in p.charges.lines) row(l.label, l.amount),
-            if (p.charges.adjustments.isNotEmpty) ...[
-              const Divider(height: 14),
-              for (final l in p.charges.adjustments)
-                row(l.label, l.amount, style: const TextStyle(color: AppColors.textSecondary)),
-            ],
-            if (showNet) const Divider(height: 18, thickness: 1.4, color: AppColors.textPrimary),
-            if (!showNet)
-              const SizedBox.shrink()
-            else if (p.exact && p.charges.netAmount != null)
-              row(
-                'Net amount',
-                p.charges.netAmount!,
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
-                  fontFeatures: [FontFeature.tabularFigures()],
-                ),
-              )
-            else
-              const Text(
-                'Net amount: calculated by the server when you book.',
-                style: TextStyle(fontWeight: FontWeight.w700),
-              ),
-            const SizedBox(height: 8),
-            Text(
-              extrasPending
-                  ? 'Additional charges you entered are added by the server when you book.'
-                  : p.exact
-                  ? 'Priced by the server exactly as booking will price it.'
-                  : 'Estimate from the server\'s current rates; final GST and total are set at booking.',
-              style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Extra charges and options, as on the web booking form. Typed amounts are
-/// sent after a short pause so the server is not asked on every keystroke.
-class _ExtraCharges extends ConsumerWidget {
-  const _ExtraCharges();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final d = ref.watch(bookingDraftProvider);
-    final defaultAppointment = ref.watch(bookingSettingsProvider).value?.defaultAppointmentCharge;
-    // ODA the server applies for this destination (shown, editable, in the ODA box).
-    final args = _previewArgs(ref, d);
-    final serverOda = args == null
-        ? null
-        : ref.watch(_previewProvider(args)).value?.charges.lines.where((l) => l.label == 'ODA').firstOrNull?.amount;
-    void update(BookingDraft Function(BookingDraft x) f) => ref.read(bookingDraftProvider.notifier).update(f);
-
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const SectionTitle('Additional charges', icon: Icons.add_card_outlined, color: AppColors.pink),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: _DebouncedMoney(
-                    label: 'Other (₹)',
-                    value: d.otherCharges,
-                    onChanged: (v) => update((x) => x.copyWith(otherCharges: v)),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: _DebouncedMoney(
-                    label: 'ODA (₹)',
-                    hint: 'As per rate',
-                    value: d.odaChargeOverride,
-                    // Until edited, show the ODA the server applies; editing it overrides.
-                    serverValue: d.odaChargeOverride == null ? serverOda : null,
-                    onChanged: (v) => update((x) => x.copyWith(odaChargeOverride: v)),
-                  ),
-                ),
-              ],
-            ),
-            if (d.deliveryType == 'DOOR') ...[
-              const SizedBox(height: 10),
-              _DebouncedMoney(
-                label: 'Door delivery charge (₹)',
-                value: d.doorDeliveryCharge,
-                onChanged: (v) => update((x) => x.copyWith(doorDeliveryCharge: v)),
-              ),
-            ],
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              value: d.insuranceApplicable,
-              onChanged: (v) => update((x) => x.copyWith(insuranceApplicable: v)),
-              title: const Text('Insurance / FOV'),
-              subtitle: const Text('2% of invoice value, added by the server'),
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              value: d.appointmentDelivery,
-              onChanged: (v) => update(
-                (x) => x.copyWith(
-                  appointmentDelivery: v,
-                  appointmentDeliveryCharge: v ? (x.appointmentDeliveryCharge ?? defaultAppointment) : null,
-                  appointmentDate: v ? x.appointmentDate : null,
-                  appointmentTimeSlot: v ? x.appointmentTimeSlot : '',
-                ),
-              ),
-              title: const Text('Appointment delivery'),
-            ),
-            if (d.appointmentDelivery) ...[
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () async {
-                        final now = DateTime.now();
-                        final picked = await showDatePicker(
-                          context: context,
-                          initialDate: d.appointmentDate ?? now.add(const Duration(days: 1)),
-                          firstDate: now,
-                          lastDate: now.add(const Duration(days: 60)),
-                        );
-                        if (picked != null) update((x) => x.copyWith(appointmentDate: picked));
-                      },
-                      icon: const Icon(Icons.event),
-                      label: Text(d.appointmentDate == null ? 'Pick date' : Fmt.date(d.appointmentDate)),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _DebouncedMoney(
-                      label: 'Charge (₹)',
-                      value: d.appointmentDeliveryCharge,
-                      onChanged: (v) => update((x) => x.copyWith(appointmentDeliveryCharge: v)),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              TextFormField(
-                initialValue: d.appointmentTimeSlot,
-                decoration: const InputDecoration(labelText: 'Time slot (e.g. 10 AM – 1 PM)'),
-                onChanged: (v) => update((x) => x.copyWith(appointmentTimeSlot: v)),
-              ),
-              const SizedBox(height: 8),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Money field that reports its value 700 ms after typing stops (each value re-prices).
-class _DebouncedMoney extends StatefulWidget {
-  const _DebouncedMoney({
-    required this.label,
-    required this.value,
-    required this.onChanged,
-    this.hint,
-    this.serverValue,
-  });
-
-  final String label;
-  final String? hint;
-  final num? value;
-
-  /// Shown in the box (editable) while the user has not typed their own amount.
-  final num? serverValue;
-  final void Function(num? v) onChanged;
-
-  @override
-  State<_DebouncedMoney> createState() => _DebouncedMoneyState();
-}
-
-class _DebouncedMoneyState extends State<_DebouncedMoney> {
-  late final _ctl = TextEditingController(
-    text: switch (widget.value ?? widget.serverValue) {
-      final v? => _plain(v),
-      null => '',
-    },
-  );
-  Timer? _timer;
-
-  /// True once the user typed here; from then on the server value no longer fills the box.
-  bool _edited = false;
-
-  @override
-  void didUpdateWidget(_DebouncedMoney old) {
-    super.didUpdateWidget(old);
-    final server = widget.serverValue;
-    if (!_edited && widget.value == null && server != old.serverValue) {
-      _ctl.text = server == null ? '' : _plain(server);
-    }
-  }
-
-  static String _plain(num v) => v % 1 == 0 ? v.toInt().toString() : v.toString();
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    _ctl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => TextField(
-    controller: _ctl,
-    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-    inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[\d.]'))],
-    decoration: InputDecoration(labelText: widget.label, hintText: widget.hint),
-    onChanged: (v) {
-      _edited = true;
-      _timer?.cancel();
-      _timer = Timer(const Duration(milliseconds: 700), () => widget.onChanged(num.tryParse(v.trim())));
-    },
-  );
-}
-
-/// Step 5: everything entered, the server's charges, then confirm.
-class _SummaryStep extends ConsumerStatefulWidget {
-  const _SummaryStep({required this.onEdit});
-
-  final void Function(int step) onEdit;
-
-  @override
-  ConsumerState<_SummaryStep> createState() => _SummaryStepState();
-}
-
-class _SummaryStepState extends ConsumerState<_SummaryStep> {
-  /// True while the create request is in flight; blocks a second submit.
-  bool _submitting = false;
-
-  Future<void> _book() async {
-    final d = ref.read(bookingDraftProvider);
+  /// Sender Pincode starts as the operating branch's pincode, as before.
+  Future<void> _defaultSenderPincode() async {
+    if (_d.senderPincode.isNotEmpty) return;
     final branchId = ref.read(sessionProvider)?.operatingBranchId;
     if (branchId == null) return;
-    final ok = await confirmAction(
-      context,
-      title: 'Confirm booking?',
-      message:
-          '${d.packageCount} package(s) to ${d.destinationAreaLabel ?? d.deliveryPincode}.\n'
-          'The server calculates the final amount and generates the shipment number.',
-      confirmLabel: 'Book',
-    );
-    if (!ok || !mounted || _submitting) return;
-    setState(() => _submitting = true);
     try {
-      final shipment = await ref.read(bookingRepositoryProvider).create(d, branchId: branchId);
-      if (d.pickupId case final pickupId?) await _linkPickup(pickupId, d.pickupNo, shipment);
-      ref.read(bookingDraftProvider.notifier).reset();
-      ref.invalidate(branchWalletProvider);
-      if (mounted) context.pushReplacement('/bookings/done/${shipment.id}');
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      setState(() => _submitting = false);
-      if (e.outcomeUnknown) {
-        await _unknownOutcome();
-      } else {
-        showSubmitFailure(context, e, title: 'Booking failed');
+      final pin = (await ref.read(branchNamesProvider.future))[branchId]?.postalCode;
+      if (!mounted || pin == null || !_sixDigits.hasMatch(pin) || _d.senderPincode.isNotEmpty) return;
+      _set((d) => d.copyWith(senderPincode: pin));
+      _syncFromDraft(_d);
+    } on Object {
+      // Typed by hand then.
+    }
+  }
+
+  /// Puts the draft's values into the boxes (after a prefill, a pick or a booking).
+  void _syncFromDraft(BookingDraft d) {
+    void put(_F f, String v) {
+      if (_text[f]!.text != v) _text[f]!.text = v;
+    }
+
+    put(_F.client, d.clientName);
+    put(_F.consignor, d.consignorName);
+    put(_F.senderPincode, d.senderPincode);
+    put(_F.consignorAddress, d.consignorAddress);
+    put(_F.shipmentNo, d.shipmentNo);
+    put(_F.pieces, d.pieces);
+    put(_F.weight, d.weightGrams);
+    put(_F.consignee, d.consigneeName);
+    put(_F.receiverPincode, d.receiverPincode);
+    // While typing, the box keeps "+91 98765 43210" as typed; elsewhere it shows the 10 digits.
+    if (!_focus[_F.phone]!.hasFocus || BookingDraft.cleanPhone(_text[_F.phone]!.text) != d.phone) {
+      put(_F.phone, d.phone);
+    }
+    put(_F.address, d.address);
+    put(_F.declared, d.declared);
+    put(_F.ewayNo, d.eway.ewayBillNumber);
+    put(_F.hsn, d.eway.hsnCode);
+    put(_F.consignorGstin, d.eway.consignorGstin);
+    put(_F.consigneeGstin, d.eway.consigneeGstin);
+    while (_invoiceNo.length < d.invoices.length) {
+      _invoiceNo.add(TextEditingController());
+      _invoiceValue.add(TextEditingController());
+    }
+    while (_invoiceNo.length > d.invoices.length) {
+      _invoiceNo.removeLast().dispose();
+      _invoiceValue.removeLast().dispose();
+    }
+    for (var i = 0; i < d.invoices.length; i++) {
+      if (_invoiceNo[i].text != d.invoices[i].no) _invoiceNo[i].text = d.invoices[i].no;
+      if (_invoiceValue[i].text != d.invoices[i].value) _invoiceValue[i].text = d.invoices[i].value;
+    }
+  }
+
+  // ---------------------------------------------------------------- pricing
+
+  /// What the price depends on; null until the inputs can be priced.
+  static String? _priceKey(BookingDraft d) {
+    if (!_sixDigits.hasMatch(d.senderPincode) || !_sixDigits.hasMatch(d.receiverPincode)) return null;
+    if (d.piecesCount < 1 || d.weightKg <= 0) return null;
+    return [
+      d.senderPincode,
+      d.receiverPincode,
+      d.areaId,
+      d.piecesCount,
+      d.weightGrams,
+      d.declared,
+      d.parcelType,
+      d.clientId,
+      d.paymentModeId,
+    ].join('|');
+  }
+
+  void _schedulePricing(BookingDraft d) {
+    final key = _priceKey(d);
+    if (key == _wantedKey) return;
+    _wantedKey = key;
+    _debounce?.cancel();
+    if (key == null) {
+      _round++;
+      setState(() {
+        _prices = null;
+        _pricesKey = null;
+      });
+      return;
+    }
+    if (key == _pricesKey) return;
+    setState(() {});
+    _debounce = Timer(const Duration(milliseconds: 500), () => _runPricing(key));
+  }
+
+  Future<List<ServicePrice>?> _runPricing(String key) {
+    if (_inflight case (key: final k, future: final f) when k == key) return f;
+    final round = ++_round;
+    final future = () async {
+      final branchId = ref.read(sessionProvider)?.operatingBranchId;
+      if (branchId == null) return null;
+      final services = await ref.read(serviceTypesProvider.future);
+      final threshold = await _threshold();
+      final prices = await ref
+          .read(bookingRepositoryProvider)
+          .priceServices(_d, branchId: branchId, services: services, ewayThreshold: threshold);
+      if (mounted && round == _round) {
+        setState(() {
+          _prices = prices;
+          _pricesKey = key;
+        });
+        _chooseService(prices);
       }
+      return prices;
+    }();
+    _inflight = (key: key, future: future);
+    return future.whenComplete(() {
+      if (_inflight?.future == future) _inflight = null;
+    });
+  }
+
+  Future<num?> _threshold() async {
+    try {
+      return (await ref.read(bookingSettingsProvider.future)).ewayBillThreshold;
+    } on Object {
+      return null;
+    }
+  }
+
+  /// Keeps the chosen service while it is priced, else the first priced one (one active: that one).
+  void _chooseService(List<ServicePrice> prices) {
+    bool usable(ServicePrice p) => p.net != null || !p.exact;
+    final current = prices.where((p) => p.service.id == _d.serviceTypeId).firstOrNull;
+    if (current != null && usable(current)) return;
+    final pick = prices.where(usable).firstOrNull ?? prices.firstOrNull;
+    if (pick != null) _set((d) => d.copyWith(serviceTypeId: pick.service.id));
+  }
+
+  /// The prices for the form as it is now, pricing at once if they are stale.
+  Future<List<ServicePrice>?> _currentPrices() {
+    final key = _priceKey(_d);
+    if (key == null) return Future.value();
+    if (key == _pricesKey) return Future.value(_prices);
+    _debounce?.cancel();
+    _wantedKey = key;
+    return _runPricing(key);
+  }
+
+  // ---------------------------------------------------------------- lookups
+
+  Future<void> _lookupAreas(String pin, {bool keepArea = false}) async {
+    _areasPin = pin;
+    if (!_sixDigits.hasMatch(pin)) {
+      setState(() => _areas = null);
+      if (!keepArea) _set((d) => d.copyWith(areaId: null));
+      return;
+    }
+    List<PincodeArea> areas;
+    try {
+      areas = await ref.read(mastersRepositoryProvider).pincodeAreas(pin);
+    } on ApiException {
+      areas = const [];
+    }
+    if (!mounted || _areasPin != pin) return;
+    setState(() => _areas = areas);
+    final area = areas.where((a) => a.primary).firstOrNull ?? areas.firstOrNull;
+    if (!keepArea || _d.areaId == null) _set((d) => d.copyWith(areaId: area?.areaId));
+  }
+
+  Future<void> _pickClient(CustomerHit hit) async {
+    FocusScope.of(context).unfocus();
+    final repo = ref.read(bookingRepositoryProvider);
+    try {
+      final c = await repo.customer(hit.id);
+      final fill = c.consignorFill();
+      final pin = await repo.resolvePincode(fill);
+      final modes = await ref.read(paymentModesProvider.future);
+      if (!mounted) return;
+      _set(
+        (d) => d.copyWith(
+          clientId: c.id,
+          clientName: c.name,
+          paymentModeId: paymentModeIdFor(c.defaultPaymentMode ?? 'CREDIT', modes),
+          consignorName: fill.name,
+          consignorMobile: BookingDraft.cleanPhone(fill.phone),
+          consignorAddress: fill.address,
+          senderPincode: pin ?? d.senderPincode,
+          eway: d.eway.consignorGstin.isEmpty && fill.gstin != null
+              ? d.eway.copyWith(consignorGstin: fill.gstin)
+              : d.eway,
+        ),
+      );
+      setState(
+        () => _senderWarning = pin == null ? 'No pincode on file for ${c.name} — check the Sender Pincode.' : null,
+      );
+      _syncFromDraft(_d);
+    } on ApiException catch (e) {
+      if (mounted) showFailure(context, e);
+    }
+  }
+
+  Future<void> _pickConsignee(CustomerHit hit) async {
+    FocusScope.of(context).unfocus();
+    final repo = ref.read(bookingRepositoryProvider);
+    try {
+      final c = await repo.customer(hit.id);
+      final fill = c.consigneeFill();
+      final pin = await repo.resolvePincode(fill);
+      if (!mounted) return;
+      _set(
+        (d) => d.copyWith(
+          consigneeName: fill.name,
+          address: fill.address.isEmpty ? d.address : fill.address,
+          phone: fill.phone.isEmpty ? d.phone : BookingDraft.cleanPhone(fill.phone),
+          receiverPincode: pin ?? d.receiverPincode,
+          eway: d.eway.consigneeGstin.isEmpty && fill.gstin != null
+              ? d.eway.copyWith(consigneeGstin: fill.gstin)
+              : d.eway,
+        ),
+      );
+      _syncFromDraft(_d);
+      if (pin != null) await _lookupAreas(pin);
+    } on ApiException catch (e) {
+      if (mounted) showFailure(context, e);
+    }
+  }
+
+  // ---------------------------------------------------------------- book
+
+  /// Required fields not filled, in form order, with the box to focus.
+  List<(String, _F?)> _missing(BookingDraft d) => [
+    if (d.consignorName.trim().isEmpty) ('Consignor Name', _F.consignor),
+    if (d.clientId == null && d.paymentModeId == null) ('Payment Mode', null),
+    if (!_sixDigits.hasMatch(d.senderPincode)) ('Sender Pincode', _F.senderPincode),
+    if (d.piecesCount < 1) ('Pieces', _F.pieces),
+    if (d.weightKg <= 0) ('Weight', _F.weight),
+    if (d.consigneeName.trim().isEmpty) ('Consignee Name', _F.consignee),
+    if (!_sixDigits.hasMatch(d.receiverPincode)) ('Receiver Pincode', _F.receiverPincode),
+    if (d.address.trim().isEmpty) ('Address', _F.address),
+    if (d.phone.length != 10) ('Phone', _F.phone),
+    if (d.declaredValue == null || d.declaredValue! < 0) ('Declared Value', _F.declared),
+  ];
+
+  Future<void> _book({required bool print}) async {
+    if (_submitting) return;
+    _submitting = true;
+    setState(() {});
+    try {
+      await _bookNow(print: print);
     } finally {
       if (mounted) setState(() => _submitting = false);
+      _submitting = false;
+    }
+  }
+
+  Future<void> _bookNow({required bool print}) async {
+    final branchId = ref.read(sessionProvider)?.operatingBranchId;
+    if (branchId == null) return;
+    final missing = _missing(_d);
+    if (missing.isNotEmpty) {
+      showWarning(context, 'Required: ${missing.map((m) => m.$1).join(', ')}.');
+      final first = missing.map((m) => m.$2).nonNulls.firstOrNull;
+      if (first != null) _focus[first]!.requestFocus();
+      return;
+    }
+    final threshold = await _threshold();
+    if (!mounted) return;
+    final d0 = _d;
+    if (_gstReason(d0, threshold) != null) {
+      final reasonBox = _gstKey.currentContext;
+      if (reasonBox != null && reasonBox.mounted) unawaited(Scrollable.ensureVisible(reasonBox));
+      return;
+    }
+    final prices = await _currentPrices();
+    if (!mounted) return;
+    final chosen = prices?.where((p) => p.service.id == _d.serviceTypeId).firstOrNull;
+    if (chosen?.error case final error?) {
+      showWarning(context, error);
+      return;
+    }
+    final d = _d;
+    if (d.serviceTypeId == null) {
+      showWarning(context, 'Could not price this service.');
+      return;
+    }
+    final ShipmentDetail shipment;
+    try {
+      shipment = await ref.read(bookingRepositoryProvider).create(d, branchId: branchId, ewayThreshold: threshold);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      if (e.outcomeUnknown) {
+        // Not awaited: the buttons stop spinning while the warning is up.
+        unawaited(_unknownOutcome());
+      } else {
+        showSubmitFailure(context, _bookError(e), title: 'Booking failed');
+      }
+      return;
+    }
+    if (d.pickupId case final pickupId?) await _linkPickup(pickupId, d.pickupNo, shipment);
+    ref.invalidate(branchWalletProvider);
+    if (!mounted) return;
+    _set((d) => d.afterBooking());
+    _syncFromDraft(_d);
+    setState(() {
+      _booked++;
+      _senderWarning = null;
+      if (_areasPin != _d.receiverPincode) {
+        _areas = null;
+        _areasPin = null;
+      }
+    });
+    _focusFirstEmpty();
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text('${shipment.shipmentNumber} booked'),
+          action: SnackBarAction(
+            label: 'Reprint',
+            onPressed: () => openShipmentCopy(context, ref, shipment.id, shipment.shipmentNumber),
+          ),
+        ),
+      );
+    if (print) unawaited(openShipmentCopy(context, ref, shipment.id, shipment.shipmentNumber));
+  }
+
+  ApiException _bookError(ApiException e) {
+    final wallet = '${e.errorCode ?? ''} ${e.message}'.toLowerCase().contains('wallet');
+    if (wallet) {
+      return ApiException(e.kind, 'Insufficient wallet balance — recharge the wallet or use another payment mode.');
+    }
+    final fields = e.fieldErrors.map((f) => f.message).nonNulls.join(' ');
+    if (fields.isNotEmpty) return ApiException(e.kind, fields);
+    if (e.message.isNotEmpty && (e.statusCode ?? 500) < 500) return e;
+    return ApiException(e.kind, 'Could not book this shipment.');
+  }
+
+  void _focusFirstEmpty() {
+    for (final f in [_F.consignor, _F.shipmentNo, _F.weight, _F.consignee, _F.receiverPincode, _F.phone]) {
+      if (_text[f]!.text.isEmpty) {
+        _focus[f]!.requestFocus();
+        return;
+      }
     }
   }
 
@@ -1130,1023 +499,711 @@ class _SummaryStepState extends ConsumerState<_SummaryStep> {
     ),
   );
 
-  @override
-  Widget build(BuildContext context) {
+  static String? _gstReason(BookingDraft d, num? threshold) => quickGstReason(
+    required: ewayBillRequired(d.declaredValue, threshold),
+    invoices: d.invoices,
+    declared: d.declaredValue,
+    eway: d.eway,
+  );
+
+  // ---------------------------------------------------------------- build
+
+  QuickField _field(
+    _F f,
+    String label, {
+    BookingLock? lock,
+    bool required = false,
+    TextInputType? keyboard,
+    List<TextInputFormatter>? formatters,
+    int? maxLength,
+    int maxLines = 1,
+    String? hint,
+    String? helper,
+    Color? helperColor,
+    Widget? trailing,
+    TextInputAction action = TextInputAction.next,
+    ValueChanged<String>? onSubmitted,
+    required ValueChanged<String> onChanged,
+  }) {
     final d = ref.watch(bookingDraftProvider);
-    final args = _previewArgs(ref, d);
-    final preview = args == null ? null : ref.watch(_previewProvider(args)).value;
-    final services = ref.watch(serviceTypesProvider).value ?? const <Option>[];
-    final payments = ref.watch(paymentModesProvider).value ?? const <Option>[];
-    String? label(List<Option> list, String? id) => list.where((o) => o.id == id).firstOrNull?.label;
-
-    final route = _RouteCard(
-      draft: d,
-      service: label(services, d.serviceTypeId),
-      payment: label(payments, d.paymentModeId),
-      onEdit: () => widget.onEdit(_stepShipment),
-      onEditService: () => widget.onEdit(_stepCharges),
-    );
-    final parties = _PartiesCard(draft: d, onEdit: () => widget.onEdit(_stepParties));
-    final packages = _PackagesCard(draft: d, preview: preview, onEdit: () => widget.onEdit(_stepShipment));
-    final charges = args == null
-        ? const SizedBox.shrink()
-        : _PreviewCard(args: args, draft: d, showNet: false, onEdit: () => widget.onEdit(_stepCharges));
-    final net = preview != null && preview.exact ? preview.charges.netAmount : null;
-
-    return Column(
-      children: [
-        Expanded(
-          child: LayoutBuilder(
-            builder: (context, c) => SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-              child: c.maxWidth >= 720
-                  ? Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [route, parties, packages],
-                          ),
-                        ),
-                        const SizedBox(width: 16),
-                        Expanded(child: charges),
-                      ],
-                    )
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [route, parties, packages, charges],
-                    ),
-            ),
-          ),
-        ),
-        _ConfirmBar(net: net, submitting: _submitting, onConfirm: _submitting || args == null ? null : _book),
-      ],
+    return QuickField(
+      key: ValueKey('qb-${f.name}'),
+      label: label,
+      controller: _text[f]!,
+      focusNode: _focus[f],
+      required: required,
+      locked: lock == null ? null : d.isLocked(lock),
+      lockKey: lock == null ? null : ValueKey('lock-${lock.name}'),
+      onLock: lock == null ? null : () => _set((d) => d.toggleLock(lock)),
+      keyboardType: keyboard,
+      inputFormatters: formatters,
+      maxLength: maxLength,
+      maxLines: maxLines,
+      hint: hint,
+      helper: helper,
+      helperColor: helperColor,
+      trailing: trailing,
+      textInputAction: action,
+      onSubmitted: onSubmitted,
+      onChanged: onChanged,
     );
   }
-}
-
-// ------------------------------------------------------------------ widgets
-
-class _Warning extends StatelessWidget {
-  const _Warning(this.text);
-
-  final String text;
 
   @override
-  Widget build(BuildContext context) => Card(
-    color: AppColors.warning.withValues(alpha: 0.08),
-    margin: const EdgeInsets.only(bottom: 12),
-    child: ListTile(
-      leading: const Icon(Icons.warning_amber_rounded, color: AppColors.warning),
-      title: Text(text, style: const TextStyle(fontSize: 14)),
-    ),
-  );
-}
+  Widget build(BuildContext context) {
+    ref.listen(bookingDraftProvider, (_, d) => _schedulePricing(d));
+    final d = ref.watch(bookingDraftProvider);
+    final canBook = ref.watch(sessionProvider)?.can(Permissions.shipmentCreate) ?? false;
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: AppBar(
+        title: const Text('Quick booking'),
+        actions: [
+          if (_booked > 0)
+            Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: Chip(
+                label: Text('$_booked booked'),
+                backgroundColor: AppColors.success.withValues(alpha: 0.12),
+                labelStyle: const TextStyle(color: AppColors.success, fontWeight: FontWeight.w600, fontSize: 12),
+                side: BorderSide.none,
+                visualDensity: VisualDensity.compact,
+              ),
+            ),
+        ],
+      ),
+      body: ResponsiveBody(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (d.pickupNo != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    'Booking pickup ${d.pickupNo} — the shipment is linked to it.',
+                    style: const TextStyle(color: AppColors.info, fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              _batch(d),
+              const SizedBox(height: 12),
+              _parcel(d),
+            ],
+          ),
+        ),
+      ),
+      bottomNavigationBar: _bar(d, canBook),
+    );
+  }
 
-class _StepHeader extends StatelessWidget {
-  const _StepHeader({required this.step});
-
-  final int step;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    color: AppColors.surface,
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+  Widget _sectionHeader(String title, {Widget? trailing}) => Padding(
+    padding: const EdgeInsets.only(bottom: 10),
     child: Row(
       children: [
-        for (var i = 0; i < _steps.length; i++)
-          Expanded(
-            child: Column(
-              children: [
-                Container(
-                  width: 30,
-                  height: 30,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: i == step ? brandGradient : null,
-                    color: i < step ? AppColors.success : (i > step ? AppColors.field : null),
-                    boxShadow: i == step
-                        ? [
-                            BoxShadow(
-                              color: AppColors.indigo.withValues(alpha: 0.35),
-                              blurRadius: 8,
-                              offset: const Offset(0, 3),
-                            ),
-                          ]
-                        : null,
-                  ),
-                  child: i < step
-                      ? const Icon(Icons.check, size: 16, color: Colors.white)
-                      : Text(
-                          '${i + 1}',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: i == step ? Colors.white : AppColors.textSecondary,
-                          ),
-                        ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  _steps[i],
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: i == step ? FontWeight.w700 : FontWeight.w400,
-                    color: i == step ? AppColors.indigo : (i < step ? AppColors.success : AppColors.textSecondary),
-                  ),
-                ),
-              ],
+        Expanded(
+          child: Text(
+            title,
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.6,
+              color: AppColors.textSecondary,
             ),
           ),
+        ),
+        ?trailing,
       ],
     ),
   );
-}
 
-class _Section extends StatelessWidget {
-  const _Section(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 18, bottom: 10),
-    child: Text(
-      text.toUpperCase(),
-      style: const TextStyle(
-        fontWeight: FontWeight.w700,
-        fontSize: 12,
-        letterSpacing: 0.8,
-        color: AppColors.textSecondary,
-      ),
-    ),
-  );
-}
-
-class _PartyFields extends StatelessWidget {
-  const _PartyFields({required this.prefix, required this.name, required this.contact, required this.address});
-
-  final String prefix;
-  final TextEditingController name;
-  final TextEditingController contact;
-  final TextEditingController address;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      _CustomerSuggestField(controller: name, contact: contact),
-      const SizedBox(height: 10),
-      TextFormField(
-        controller: contact,
-        keyboardType: TextInputType.phone,
-        inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(10)],
-        decoration: const InputDecoration(labelText: 'Mobile number', prefixIcon: Icon(Icons.phone_outlined)),
-        validator: (v) => RegExp(r'^\d{10}$').hasMatch(v ?? '') ? null : 'Enter a 10-digit mobile number',
-      ),
-      const SizedBox(height: 10),
-      TextFormField(
-        controller: address,
-        maxLines: 2,
-        decoration: const InputDecoration(labelText: 'Address', prefixIcon: Icon(Icons.home_outlined)),
-        validator: (v) => (v ?? '').trim().length < 5 ? 'Enter the full address' : null,
-      ),
-    ],
-  );
-}
-
-/// Name field that suggests existing customers (by name or mobile) as you type.
-class _CustomerSuggestField extends ConsumerStatefulWidget {
-  const _CustomerSuggestField({required this.controller, required this.contact});
-
-  final TextEditingController controller;
-  final TextEditingController contact;
-
-  @override
-  ConsumerState<_CustomerSuggestField> createState() => _CustomerSuggestFieldState();
-}
-
-class _CustomerSuggestFieldState extends ConsumerState<_CustomerSuggestField> {
-  final _focus = FocusNode();
-
-  @override
-  void dispose() {
-    _focus.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => Autocomplete<CustomerHit>(
-    textEditingController: widget.controller,
-    focusNode: _focus,
-    displayStringForOption: (c) => c.name,
-    optionsBuilder: (value) async {
-      final q = value.text.trim();
-      if (q.length < 2) return const [];
-      try {
-        return await ref.read(bookingRepositoryProvider).searchCustomers(q);
-      } on ApiException {
-        return const [];
-      }
-    },
-    onSelected: (c) {
-      if (c.mobile != null) widget.contact.text = c.mobile!;
-    },
-    optionsViewBuilder: (context, onSelected, options) => Align(
-      alignment: Alignment.topLeft,
-      child: Material(
-        elevation: 4,
-        borderRadius: BorderRadius.circular(10),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 240, maxWidth: 360),
-          child: ListView(
-            padding: EdgeInsets.zero,
-            shrinkWrap: true,
-            children: [
-              for (final c in options)
-                ListTile(
-                  dense: true,
-                  title: Text(c.name),
-                  subtitle: Text([c.mobile, c.code].nonNulls.join(' · ')),
-                  onTap: () => onSelected(c),
-                ),
-            ],
-          ),
-        ),
-      ),
-    ),
-    fieldViewBuilder: (context, ctl, focus, onSubmit) => TextFormField(
-      controller: ctl,
-      focusNode: focus,
-      textCapitalization: TextCapitalization.words,
-      decoration: const InputDecoration(labelText: 'Name', prefixIcon: Icon(Icons.person_outline)),
-      validator: (v) => (v ?? '').trim().isEmpty ? 'Enter the name' : null,
-    ),
-  );
-}
-
-class _BusinessCustomerPicker extends ConsumerWidget {
-  const _BusinessCustomerPicker({required this.selectedName, required this.onPicked});
-
-  final String? selectedName;
-  final void Function(CustomerDetail? detail) onPicked;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    Future<void> pick() async {
-      final hit = await showModalBottomSheet<CustomerHit>(
-        context: context,
-        isScrollControlled: true,
-        builder: (_) => const _CustomerSearchSheet(),
-      );
-      if (hit == null || !context.mounted) return;
-      try {
-        onPicked(await ref.read(bookingRepositoryProvider).customer(hit.id));
-      } on ApiException catch (e) {
-        if (context.mounted) showFailure(context, e);
-      }
-    }
-
-    final picked = selectedName != null;
+  Widget _batch(BookingDraft d) {
+    final modes = ref.watch(paymentModesProvider).value ?? const <Option>[];
+    Option? mode(Iterable<String> codes) => modes.where((m) => codes.contains(m.code.toUpperCase())).firstOrNull;
+    final paid = mode(['PAID']);
+    final toPay = mode(['TO_PAY', 'TOPAY']);
+    final clientMode = modes.where((m) => m.id == d.paymentModeId).firstOrNull;
+    final repo = ref.read(bookingRepositoryProvider);
     return Container(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
       decoration: BoxDecoration(
+        color: AppColors.primaryLight,
         borderRadius: BorderRadius.circular(16),
-        gradient: LinearGradient(
-          colors: picked
-              ? [AppColors.primary, AppColors.primaryDark]
-              : [AppColors.primaryLight, AppColors.primaryLight],
-        ),
-        border: picked ? null : Border.all(color: AppColors.primary.withValues(alpha: 0.35)),
+        border: Border.all(color: AppColors.primary.withValues(alpha: 0.15)),
       ),
-      child: Material(
-        type: MaterialType.transparency,
-        child: ListTile(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-          leading: Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: picked ? Colors.white24 : AppColors.primary.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(Icons.business_center_outlined, color: picked ? Colors.white : AppColors.primary),
-          ),
-          title: Text(
-            selectedName ?? 'Business customer (optional)',
-            style: TextStyle(fontWeight: FontWeight.w700, color: picked ? Colors.white : AppColors.textPrimary),
-          ),
-          subtitle: Text(
-            picked ? 'Business booking · customer rates' : 'Pick to use their address and pricing',
-            style: TextStyle(color: picked ? Colors.white70 : AppColors.textSecondary),
-          ),
-          trailing: picked
-              ? IconButton(
-                  tooltip: 'Remove',
-                  icon: const Icon(Icons.close, color: Colors.white),
-                  onPressed: () => onPicked(null),
-                )
-              : const Icon(Icons.chevron_right, color: AppColors.primary),
-          onTap: pick,
-        ),
-      ),
-    );
-  }
-}
-
-class _CustomerSearchSheet extends ConsumerStatefulWidget {
-  const _CustomerSearchSheet();
-
-  @override
-  ConsumerState<_CustomerSearchSheet> createState() => _CustomerSearchSheetState();
-}
-
-class _CustomerSearchSheetState extends ConsumerState<_CustomerSearchSheet> {
-  Timer? _debounce;
-  Future<List<CustomerHit>>? _results;
-
-  void _search(String q) {
-    _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 350), () {
-      setState(() => _results = ref.read(bookingRepositoryProvider).searchCustomers(q.trim(), businessOnly: true));
-    });
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    _results = ref.read(bookingRepositoryProvider).searchCustomers('', businessOnly: true);
-  }
-
-  @override
-  void dispose() {
-    _debounce?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-    child: SizedBox(
-      height: MediaQuery.sizeOf(context).height * 0.7,
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: TextField(
-              autofocus: true,
-              onChanged: _search,
-              decoration: const InputDecoration(hintText: 'Search business customer', prefixIcon: Icon(Icons.search)),
-            ),
-          ),
-          Expanded(
-            child: FutureBuilder<List<CustomerHit>>(
-              future: _results,
-              builder: (context, snap) {
-                if (snap.connectionState != ConnectionState.done) return const LoadingView();
-                if (snap.hasError) return ErrorView(error: snap.error!);
-                final list = snap.data ?? const [];
-                if (list.isEmpty) return const EmptyView(message: 'No business customers found.');
-                return ListView(
-                  children: [
-                    for (final c in list)
-                      ListTile(
-                        title: Text(c.name),
-                        subtitle: Text([c.code, c.mobile].nonNulls.join(' · ')),
-                        onTap: () => Navigator.pop(context, c),
-                      ),
-                  ],
-                );
-              },
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
-}
-
-class _AreaPicker extends StatelessWidget {
-  const _AreaPicker({required this.areas, required this.selected, required this.onChanged});
-
-  final List<PincodeArea> areas;
-  final String? selected;
-  final void Function(PincodeArea area) onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    // The primary area is the default, as on the web booking screen.
-    final current = selected ?? areas.where((a) => a.primary).firstOrNull?.areaId;
-    if (selected == null && current != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => onChanged(areas.firstWhere((a) => a.areaId == current)));
-    }
-    return DropdownButtonFormField<String>(
-      initialValue: current,
-      isExpanded: true,
-      decoration: const InputDecoration(labelText: 'Destination area', prefixIcon: Icon(Icons.map_outlined)),
-      items: [
-        for (final a in areas)
-          DropdownMenuItem(
-            value: a.areaId,
-            child: Text(a.oda ? '${a.label} (ODA)' : a.label, overflow: TextOverflow.ellipsis),
-          ),
-      ],
-      onChanged: (id) => onChanged(areas.firstWhere((a) => a.areaId == id)),
-      validator: (v) => v == null ? 'Pick the destination area' : null,
-    );
-  }
-}
-
-class _ItemCard extends StatelessWidget {
-  const _ItemCard({
-    super.key,
-    required this.index,
-    required this.item,
-    required this.canRemove,
-    required this.onChanged,
-    required this.onRemove,
-  });
-
-  final int index;
-  final ItemDraft item;
-  final bool canRemove;
-  final void Function(ItemDraft item) onChanged;
-  final VoidCallback onRemove;
-
-  ItemDraft _with({
-    String? name,
-    int? qty,
-    Object? weight = _k,
-    Object? l = _k,
-    Object? w = _k,
-    Object? h = _k,
-    Object? value = _k,
-  }) => ItemDraft(
-    name: name ?? item.name,
-    quantity: qty ?? item.quantity,
-    weight: weight == _k ? item.weight : weight as num?,
-    length: l == _k ? item.length : l as num?,
-    width: w == _k ? item.width : w as num?,
-    height: h == _k ? item.height : h as num?,
-    declaredValue: value == _k ? item.declaredValue : value as num?,
-  );
-
-  static const _k = Object();
-
-  @override
-  Widget build(BuildContext context) => Card(
-    margin: const EdgeInsets.only(bottom: 12),
-    child: Padding(
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 28,
-                height: 28,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: AppColors.purple.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  '${index + 1}',
-                  style: const TextStyle(color: AppColors.purple, fontWeight: FontWeight.w800),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Text('Package ${index + 1}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
-              const Spacer(),
-              if (canRemove)
-                IconButton(tooltip: 'Remove package', icon: const Icon(Icons.delete_outline), onPressed: onRemove),
-            ],
-          ),
-          TextFormField(
-            initialValue: item.name,
-            decoration: const InputDecoration(labelText: 'Description'),
-            onChanged: (v) => onChanged(_with(name: v)),
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: _NumberField(
-                  label: 'Quantity',
-                  initial: item.quantity,
-                  integer: true,
-                  required: true,
-                  onChanged: (v) => onChanged(_with(qty: (v ?? 1).toInt())),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _NumberField(
-                  label: 'Total weight (kg)',
-                  initial: item.weight,
-                  required: true,
-                  onChanged: (v) => onChanged(_with(weight: v)),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: _NumberField(
-                  label: 'L (cm)',
-                  initial: item.length,
-                  onChanged: (v) => onChanged(_with(l: v)),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _NumberField(
-                  label: 'W (cm)',
-                  initial: item.width,
-                  onChanged: (v) => onChanged(_with(w: v)),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _NumberField(
-                  label: 'H (cm)',
-                  initial: item.height,
-                  onChanged: (v) => onChanged(_with(h: v)),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          _NumberField(
-            label: 'Declared value (₹)',
-            initial: item.declaredValue,
-            required: true,
-            onChanged: (v) => onChanged(_with(value: v)),
-          ),
-        ],
-      ),
-    ),
-  );
-}
-
-/// A worked-out value shown like a field but not editable.
-class _ComputedField extends StatelessWidget {
-  const _ComputedField({required this.label, required this.value, this.note});
-
-  final String label;
-  final String value;
-  final String? note;
-
-  @override
-  Widget build(BuildContext context) => InputDecorator(
-    decoration: InputDecoration(
-      labelText: label,
-      helperText: note,
-      filled: true,
-      fillColor: AppColors.background,
-      suffixIcon: const Icon(Icons.lock_outline, size: 18),
-    ),
-    child: Text(value.isEmpty ? '–' : value, style: const TextStyle(fontWeight: FontWeight.w600)),
-  );
-}
-
-class _NumberField extends StatelessWidget {
-  const _NumberField({
-    required this.label,
-    required this.onChanged,
-    this.initial,
-    this.hint,
-    this.integer = false,
-    this.required = false,
-  });
-
-  final String label;
-  final num? initial;
-  final String? hint;
-  final bool integer;
-  final bool required;
-  final void Function(num? v) onChanged;
-
-  @override
-  Widget build(BuildContext context) => TextFormField(
-    initialValue: initial?.toString() ?? '',
-    keyboardType: TextInputType.numberWithOptions(decimal: !integer),
-    inputFormatters: [FilteringTextInputFormatter.allow(integer ? RegExp(r'\d') : RegExp(r'[\d.]'))],
-    decoration: InputDecoration(labelText: label, hintText: hint),
-    onChanged: (v) => onChanged(num.tryParse(v)),
-    validator: (v) {
-      final n = num.tryParse(v ?? '');
-      if (n == null) return required ? 'Required' : null;
-      if (n <= 0) return 'Must be more than 0';
-      return null;
-    },
-  );
-}
-
-class _OptionDropdown extends StatelessWidget {
-  const _OptionDropdown({
-    required this.label,
-    required this.options,
-    required this.value,
-    required this.onChanged,
-    required this.onRetry,
-  });
-
-  final String label;
-  final AsyncValue<List<Option>> options;
-  final String? value;
-  final void Function(String? id) onChanged;
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) => switch (options) {
-    AsyncData(value: final list) => DropdownButtonFormField<String>(
-      // Keyed on the value: a form field reads initialValue once, so a value set
-      // from outside (default selection, business customer) needs a rebuild.
-      key: ValueKey('$label-$value'),
-      initialValue: list.any((o) => o.id == value) ? value : null,
-      isExpanded: true,
-      decoration: InputDecoration(labelText: label),
-      items: [for (final o in list) DropdownMenuItem(value: o.id, child: Text(o.label))],
-      onChanged: onChanged,
-    ),
-    AsyncError(:final error) => ErrorView(error: error, onRetry: onRetry),
-    _ => const LinearProgressIndicator(),
-  };
-}
-
-/// White summary card: small caps heading, optional Edit link, then [children].
-class _SummaryPanel extends StatelessWidget {
-  const _SummaryPanel({required this.title, required this.children, this.onEdit, this.trailing});
-
-  final String title;
-  final List<Widget> children;
-  final VoidCallback? onEdit;
-  final Widget? trailing;
-
-  @override
-  Widget build(BuildContext context) => Card(
-    margin: const EdgeInsets.only(bottom: 12),
-    child: Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          _sectionHeader(
+            'BATCH · KEPT FOR EVERY PARCEL',
+            trailing: TextButton(
+              style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: EdgeInsets.zero),
+              onPressed: () => _set((d) => d.toggleAllBatch()),
+              child: Text(d.allBatchLocked ? 'Unlock all' : 'Lock all'),
+            ),
+          ),
+          _field(
+            _F.client,
+            'Credit client (optional)',
+            lock: BookingLock.client,
+            hint: 'Search business customers',
+            onChanged: (v) {
+              if (_d.clientId != null && v != _d.clientName) {
+                _set((d) => d.copyWith(clientId: null, clientName: '', paymentModeId: null));
+              }
+            },
+          ),
+          SuggestionList<CustomerHit>(
+            controller: _text[_F.client]!,
+            focusNode: _focus[_F.client]!,
+            enabled: d.clientId == null,
+            search: (q) => repo.searchCustomers(q, businessOnly: true),
+            label: (c) => '${c.name} · ${c.code}',
+            onPick: _pickClient,
+          ),
+          if (d.clientId == null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: QuickSegment<String?>(
+                options: [if (paid != null) (paid.id, 'Paid'), if (toPay != null) (toPay.id, 'To pay')],
+                value: d.paymentModeId,
+                onChanged: (id) => _set((d) => d.copyWith(paymentModeId: id)),
+              ),
+            ),
+          _field(
+            _F.consignor,
+            'Consignor name',
+            lock: BookingLock.consignor,
+            required: true,
+            onChanged: (v) => _set((d) => d.copyWith(consignorName: v)),
+          ),
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(child: _Caps(title)),
-              ?trailing,
-              if (onEdit != null) _EditLink(onEdit!),
+              Expanded(
+                child: _field(
+                  _F.senderPincode,
+                  'Sender pincode',
+                  lock: BookingLock.senderPincode,
+                  required: true,
+                  keyboard: TextInputType.number,
+                  formatters: _digits,
+                  maxLength: 6,
+                  helper: _senderWarning,
+                  helperColor: AppColors.warning,
+                  onChanged: (v) {
+                    if (_senderWarning != null) setState(() => _senderWarning = null);
+                    _set((d) => d.copyWith(senderPincode: v));
+                  },
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: QuickSegment<ParcelType>(
+                        options: const [(ParcelType.document, 'Doc'), (ParcelType.parcel, 'Parcel')],
+                        value: d.parcelType,
+                        onChanged: (t) => _set((d) => d.copyWith(parcelType: t)),
+                      ),
+                    ),
+                    LockButton(
+                      key: const ValueKey('lock-parcelType'),
+                      locked: d.isLocked(BookingLock.parcelType),
+                      onTap: () => _set((d) => d.toggleLock(BookingLock.parcelType)),
+                    ),
+                  ],
+                ),
+              ),
             ],
           ),
-          const SizedBox(height: 8),
-          ...children,
+          _field(
+            _F.consignorAddress,
+            'Consignor address',
+            maxLines: 2,
+            onChanged: (v) => _set((d) => d.copyWith(consignorAddress: v)),
+          ),
+          if (d.clientId != null && clientMode != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text(
+                'Payment: ${clientMode.code} (from client)',
+                style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+              ),
+            ),
         ],
       ),
-    ),
-  );
-}
+    );
+  }
 
-class _Caps extends StatelessWidget {
-  const _Caps(this.text);
+  Widget _parcel(BookingDraft d) {
+    final repo = ref.read(bookingRepositoryProvider);
+    final threshold = ref.watch(bookingSettingsProvider).value?.ewayBillThreshold;
+    final ewayNeeded = ewayBillRequired(d.declaredValue, threshold);
+    final reason = _gstReason(d, threshold);
+    final areas = _areas;
+    final area = areas?.where((a) => a.areaId == d.areaId).firstOrNull;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _sectionHeader('THIS PARCEL'),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                flex: 4,
+                child: _field(
+                  _F.shipmentNo,
+                  'Shipment no',
+                  hint: 'Auto',
+                  maxLength: 30,
+                  trailing: IconButton(
+                    visualDensity: VisualDensity.compact,
+                    tooltip: 'Scan',
+                    icon: const Icon(Icons.qr_code_scanner, size: 18),
+                    onPressed: () async {
+                      final code = await ScannerPage.scan(context, title: 'Scan shipment no');
+                      if (code == null || !mounted) return;
+                      final v = code.trim().length > 30 ? code.trim().substring(0, 30) : code.trim();
+                      _text[_F.shipmentNo]!.text = v;
+                      _set((d) => d.copyWith(shipmentNo: v));
+                    },
+                  ),
+                  onChanged: (v) => _set((d) => d.copyWith(shipmentNo: v)),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                flex: 3,
+                child: _field(
+                  _F.pieces,
+                  'Pieces',
+                  lock: BookingLock.pieces,
+                  required: true,
+                  keyboard: TextInputType.number,
+                  formatters: _digits,
+                  maxLength: 4,
+                  onChanged: (v) => _set((d) => d.copyWith(pieces: v)),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                flex: 3,
+                child: _field(
+                  _F.weight,
+                  'Weight g',
+                  lock: BookingLock.weight,
+                  required: true,
+                  keyboard: TextInputType.number,
+                  formatters: _digits,
+                  maxLength: 7,
+                  onChanged: (v) => _set((d) => d.copyWith(weightGrams: v)),
+                ),
+              ),
+            ],
+          ),
+          _field(
+            _F.consignee,
+            'Consignee name',
+            lock: BookingLock.consignee,
+            required: true,
+            onChanged: (v) => _set((d) => d.copyWith(consigneeName: v)),
+          ),
+          SuggestionList<CustomerHit>(
+            controller: _text[_F.consignee]!,
+            focusNode: _focus[_F.consignee]!,
+            search: (q) => repo.searchCustomers(q, businessOnly: true),
+            label: (c) => '${c.name} · ${c.code}',
+            onPick: _pickConsignee,
+          ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: _field(
+                  _F.receiverPincode,
+                  'Receiver pincode',
+                  lock: BookingLock.receiverPincode,
+                  required: true,
+                  keyboard: TextInputType.number,
+                  formatters: _digits,
+                  maxLength: 6,
+                  helper: !_sixDigits.hasMatch(d.receiverPincode) || areas == null
+                      ? null
+                      : area != null
+                      ? '✓ ${area.label}'
+                      : areas.isEmpty
+                      ? 'No areas found for this pincode.'
+                      : null,
+                  helperColor: area != null ? AppColors.success : AppColors.warning,
+                  onChanged: (v) {
+                    _set((d) => d.copyWith(receiverPincode: v));
+                    unawaited(_lookupAreas(v));
+                  },
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _field(
+                  _F.phone,
+                  'Phone',
+                  lock: BookingLock.phone,
+                  required: true,
+                  keyboard: TextInputType.phone,
+                  maxLength: 16,
+                  onChanged: (v) => _set((d) => d.copyWith(phone: BookingDraft.cleanPhone(v))),
+                ),
+              ),
+            ],
+          ),
+          _field(
+            _F.address,
+            'Address',
+            lock: BookingLock.address,
+            required: true,
+            maxLines: 2,
+            onChanged: (v) => _set((d) => d.copyWith(address: v)),
+          ),
+          _field(
+            _F.declared,
+            'Declared value ₹',
+            lock: BookingLock.declared,
+            required: true,
+            keyboard: const TextInputType.numberWithOptions(decimal: true),
+            formatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
+            maxLength: 12,
+            action: TextInputAction.done,
+            onSubmitted: (_) => _book(print: true),
+            onChanged: (v) => _set((d) => d.copyWith(declared: v)),
+          ),
+          _invoices(d),
+          if (ewayNeeded) _eway(d, threshold!),
+          if (reason != null)
+            Padding(
+              key: _gstKey,
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(reason, style: const TextStyle(color: AppColors.danger, fontSize: 12)),
+            ),
+        ],
+      ),
+    );
+  }
 
-  final String text;
+  Widget _invoices(BookingDraft d) {
+    void setLine(int i, InvoiceLine line) {
+      final list = [...d.invoices]..[i] = line;
+      final sum = invoiceTotal(list);
+      _set((d) => d.copyWith(invoices: list, declared: sum > 0 ? _plain(sum) : null));
+      if (sum > 0) _text[_F.declared]!.text = _plain(sum);
+    }
 
-  @override
-  Widget build(BuildContext context) => Text(
-    text.toUpperCase(),
-    style: const TextStyle(
-      fontSize: 11,
-      letterSpacing: 0.8,
-      fontWeight: FontWeight.w700,
-      color: AppColors.textSecondary,
-    ),
-  );
-}
-
-class _EditLink extends StatelessWidget {
-  const _EditLink(this.onTap);
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => TextButton(
-    onPressed: onTap,
-    style: TextButton.styleFrom(
-      minimumSize: const Size(44, 32),
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      visualDensity: VisualDensity.compact,
-    ),
-    child: const Text('Edit', style: TextStyle(fontSize: 13)),
-  );
-}
-
-class _Tag extends StatelessWidget {
-  const _Tag(this.text, this.color);
-
-  final String text;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-    decoration: BoxDecoration(color: color.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(8)),
-    child: Text(
-      text,
-      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: color),
-    ),
-  );
-}
-
-/// Shipment number, origin → destination, service and the booking terms.
-class _RouteCard extends StatelessWidget {
-  const _RouteCard({
-    required this.draft,
-    required this.service,
-    required this.payment,
-    required this.onEdit,
-    required this.onEditService,
-  });
-
-  final BookingDraft draft;
-  final String? service;
-  final String? payment;
-  final VoidCallback onEdit;
-  final VoidCallback onEditService;
-
-  @override
-  Widget build(BuildContext context) {
-    final d = draft;
-    final number = d.manualShipmentNumber.trim();
-    const pin = TextStyle(fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: 0.5);
-    const sub = TextStyle(fontSize: 12, color: AppColors.textSecondary);
-    final dash = Expanded(child: Container(height: 1.5, color: AppColors.border));
-
-    return _SummaryPanel(
-      title: 'Shipment No.',
-      onEdit: onEdit,
-      trailing: number.isEmpty
-          ? const _Tag('Auto-generate', AppColors.warning)
-          : Text(number, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+    return Column(
       children: [
-        const SizedBox(height: 4),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(d.pickupPincode.isEmpty ? '–' : d.pickupPincode, style: pin),
-                  const Text('Origin', style: sub),
-                ],
+        for (var i = 0; i < d.invoices.length && i < _invoiceNo.length; i++)
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                flex: 3,
+                child: QuickField(
+                  key: ValueKey('qb-invoiceNo-$i'),
+                  label: 'Invoice no',
+                  controller: _invoiceNo[i],
+                  maxLength: invoiceTextMax,
+                  locked: i == 0 ? d.isLocked(BookingLock.invoice) : null,
+                  lockKey: const ValueKey('lock-invoice'),
+                  onLock: () => _set((d) => d.toggleLock(BookingLock.invoice)),
+                  onChanged: (v) => setLine(i, d.invoices[i].copyWith(no: v)),
+                ),
               ),
-            ),
-            SizedBox(
-              width: 96,
-              child: Column(
-                children: [
-                  const SizedBox(height: 6),
-                  Row(
-                    children: [
-                      dash,
-                      const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 6),
-                        child: Icon(Icons.local_shipping_outlined, size: 20, color: AppColors.primary),
-                      ),
-                      dash,
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    service ?? '–',
-                    maxLines: 2,
-                    textAlign: TextAlign.center,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
-                  ),
-                ],
+              const SizedBox(width: 6),
+              Expanded(
+                flex: 2,
+                child: QuickField(
+                  key: ValueKey('qb-invoiceValue-$i'),
+                  label: 'Value ₹',
+                  controller: _invoiceValue[i],
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
+                  maxLength: 12,
+                  onChanged: (v) => setLine(i, d.invoices[i].copyWith(value: v)),
+                ),
               ),
-            ),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(d.deliveryPincode.isEmpty ? '–' : d.deliveryPincode, style: pin),
-                  Text(
-                    d.destinationAreaLabel ?? 'Destination',
-                    textAlign: TextAlign.right,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: sub,
-                  ),
-                ],
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                tooltip: i == d.invoices.length - 1 ? 'Add invoice' : 'Remove invoice',
+                icon: Icon(
+                  i == d.invoices.length - 1 ? Icons.add_circle_outline : Icons.close,
+                  color: i == d.invoices.length - 1 ? AppColors.primary : AppColors.textSecondary,
+                ),
+                onPressed: () {
+                  final list = i == d.invoices.length - 1
+                      ? [...d.invoices, const InvoiceLine()]
+                      : ([...d.invoices]..removeAt(i));
+                  _set((d) => d.copyWith(invoices: list));
+                  setState(() => _syncFromDraft(_d));
+                },
               ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            _Tag(d.deliveryType == 'OFFICE' ? 'Office collection' : 'Door delivery', AppColors.info),
-            if (payment != null) _Tag(payment!, AppColors.success),
-            if (d.insuranceApplicable) const _Tag('Insurance / FOV', AppColors.primary),
-            if (d.appointmentDelivery)
-              _Tag(
-                [
-                  'Appointment',
-                  Fmt.date(d.appointmentDate),
-                  d.appointmentTimeSlot.trim(),
-                ].where((x) => x.isNotEmpty && x != '–').join(' · '),
-                AppColors.warning,
-              ),
-            if (d.pickupNo case final no?) _Tag('Pickup $no', AppColors.neutral),
-            InkWell(
-              onTap: onEditService,
-              borderRadius: BorderRadius.circular(8),
-              child: const Padding(
-                padding: EdgeInsets.all(4),
-                child: Text('Change service', style: TextStyle(fontSize: 12, color: AppColors.primary)),
-              ),
-            ),
-          ],
-        ),
+            ],
+          ),
       ],
     );
   }
-}
 
-/// Consignor and consignee side by side, as on the printed shipment copy.
-class _PartiesCard extends StatelessWidget {
-  const _PartiesCard({required this.draft, required this.onEdit});
+  static String _plain(num v) => v == v.roundToDouble() ? v.round().toString() : v.toStringAsFixed(2);
 
-  final BookingDraft draft;
-  final VoidCallback onEdit;
+  Widget _eway(BookingDraft d, num threshold) {
+    final e = d.eway;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(10, 10, 10, 2),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF8E1),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.warning.withValues(alpha: 0.4)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              'Above ${Fmt.money(threshold).replaceAll('.00', '')} · E-Way Bill needed. '
+              'Blank number = made after booking.',
+              style: const TextStyle(fontSize: 12, color: AppColors.warning, fontWeight: FontWeight.w600),
+            ),
+          ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: _field(
+                  _F.ewayNo,
+                  'E-Way Bill no',
+                  keyboard: TextInputType.number,
+                  formatters: _digits,
+                  maxLength: 12,
+                  onChanged: (v) => _set((d) => d.copyWith(eway: d.eway.copyWith(ewayBillNumber: v))),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size.fromHeight(46),
+                      backgroundColor: AppColors.surface,
+                    ),
+                    icon: const Icon(Icons.event, size: 16),
+                    label: Text(DateFormat('d MMM yyyy').format(e.invoiceDate)),
+                    onPressed: () async {
+                      final now = DateTime.now();
+                      final picked = await showDatePicker(
+                        context: context,
+                        initialDate: e.invoiceDate,
+                        firstDate: now.subtract(const Duration(days: 365)),
+                        lastDate: now,
+                      );
+                      if (picked != null) _set((d) => d.copyWith(eway: d.eway.copyWith(invoiceDate: picked)));
+                    },
+                  ),
+                ),
+              ),
+            ],
+          ),
+          _field(
+            _F.hsn,
+            'HSN code',
+            required: e.ewayBillNumber.trim().isEmpty,
+            keyboard: TextInputType.number,
+            formatters: _digits,
+            maxLength: 8,
+            onChanged: (v) => _set((d) => d.copyWith(eway: d.eway.copyWith(hsnCode: v))),
+          ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: _field(
+                  _F.consignorGstin,
+                  'Consignor GSTIN',
+                  maxLength: 15,
+                  onChanged: (v) => _set((d) => d.copyWith(eway: d.eway.copyWith(consignorGstin: v.toUpperCase()))),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _field(
+                  _F.consigneeGstin,
+                  'Consignee GSTIN',
+                  maxLength: 15,
+                  onChanged: (v) => _set((d) => d.copyWith(eway: d.eway.copyWith(consigneeGstin: v.toUpperCase()))),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 
-  Widget _party(String title, String name, String contact, String address) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      _Caps(title),
-      const SizedBox(height: 4),
-      Text(name.trim().isEmpty ? '–' : name.trim(), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-      if (contact.trim().isNotEmpty)
-        Padding(
-          padding: const EdgeInsets.only(top: 2),
-          child: Text(contact.trim(), style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
-        ),
-      if (address.trim().isNotEmpty)
-        Padding(
-          padding: const EdgeInsets.only(top: 2),
-          child: Text(address.trim(), style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
-        ),
-    ],
-  );
-
-  @override
-  Widget build(BuildContext context) {
-    final d = draft;
-    return _SummaryPanel(
-      title: 'Sender and receiver',
-      onEdit: onEdit,
-      children: [
-        IntrinsicHeight(
-          child: Row(
+  Widget _bar(BookingDraft d, bool canBook) {
+    final services = ref.watch(serviceTypesProvider).value ?? const <Option>[];
+    final service =
+        services.where((s) => s.id == d.serviceTypeId).firstOrNull ?? (services.length == 1 ? services.single : null);
+    final key = _priceKey(d);
+    final priced = key != null && key == _pricesKey;
+    final price = priced ? _prices?.where((p) => p.service.id == service?.id).firstOrNull : null;
+    final String status;
+    Color statusColor = AppColors.textPrimary;
+    if (key == null) {
+      status = 'Enter the receiver pincode, pieces and weight to see the price';
+      statusColor = AppColors.textSecondary;
+    } else if (!priced) {
+      status = 'Calculating price…';
+      statusColor = AppColors.textSecondary;
+    } else if (price == null || !price.exact) {
+      status = 'Price is set on booking';
+      statusColor = AppColors.textSecondary;
+    } else if (price.error != null) {
+      status = price.error!;
+      statusColor = AppColors.danger;
+    } else {
+      status = Fmt.money(price.net);
+    }
+    final serviceLabel = service == null
+        ? null
+        : [service.name, if (service.daysLabel.isNotEmpty) service.daysLabel].join(' · ');
+    return Material(
+      color: AppColors.surface,
+      elevation: 8,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(child: _party('Consignor', d.senderName, d.senderContact, d.senderAddress)),
-              Container(width: 1, margin: const EdgeInsets.symmetric(horizontal: 12), color: AppColors.border),
-              Expanded(child: _party('Consignee', d.receiverName, d.receiverContact, d.receiverAddress)),
-            ],
-          ),
-        ),
-        if (d.remarks.trim().isNotEmpty) ...[const Divider(height: 20), InfoRow('Remarks', d.remarks.trim())],
-      ],
-    );
-  }
-}
-
-/// Count and weights as tiles, then the values.
-class _PackagesCard extends StatelessWidget {
-  const _PackagesCard({required this.draft, required this.preview, required this.onEdit});
-
-  final BookingDraft draft;
-  final BookingPreview? preview;
-  final VoidCallback onEdit;
-
-  Widget _tile(String value, String label) => Expanded(
-    child: Container(
-      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
-      decoration: BoxDecoration(color: AppColors.field, borderRadius: BorderRadius.circular(10)),
-      child: Column(
-        children: [
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(value, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-          ),
-          const SizedBox(height: 2),
-          Text(label, style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
-        ],
-      ),
-    ),
-  );
-
-  @override
-  Widget build(BuildContext context) {
-    final d = draft;
-    return _SummaryPanel(
-      title: 'Package details',
-      onEdit: onEdit,
-      children: [
-        Row(
-          children: [
-            _tile('${d.packageCount} / ${d.totalQuantity}', 'Pkgs / pcs'),
-            const SizedBox(width: 8),
-            _tile(Fmt.kg(d.totalActualWeight), 'Actual wt.'),
-            const SizedBox(width: 8),
-            _tile(Fmt.kg(preview?.chargeableWeight), 'Chargeable wt.'),
-          ],
-        ),
-        const SizedBox(height: 6),
-        if (d.businessCustomerName case final name?) InfoRow('Business customer', name),
-        InfoRow('Declared value', Fmt.money(d.declaredValue)),
-        if (d.invoiceAmount != null) InfoRow('Invoice value', Fmt.money(d.invoiceAmount)),
-        if (d.ewayInvoiceNumber.trim().isNotEmpty) InfoRow('E-Way Bill invoice', d.ewayInvoiceNumber.trim()),
-      ],
-    );
-  }
-}
-
-/// Stays under the summary: the amount to collect and the one action.
-class _ConfirmBar extends StatelessWidget {
-  const _ConfirmBar({required this.net, required this.submitting, required this.onConfirm});
-
-  final num? net;
-  final bool submitting;
-  final VoidCallback? onConfirm;
-
-  @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: const BoxDecoration(
-      color: AppColors.surface,
-      border: Border(top: BorderSide(color: AppColors.border)),
-      boxShadow: [BoxShadow(color: AppColors.shadow, blurRadius: 12, offset: Offset(0, -3))],
-    ),
-    child: SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-        child: Row(
-          children: [
-            Expanded(
-              flex: 5,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
+              if (services.length > 1) _serviceCards(d, services, priced ? _prices : null),
+              Row(
                 children: [
-                  Text(
-                    net != null ? 'Net amount' : 'Amount',
-                    style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                  ),
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
+                  if (serviceLabel != null)
+                    Text(serviceLabel, style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+                  const SizedBox(width: 8),
+                  Expanded(
                     child: Text(
-                      net != null ? Fmt.money(net) : 'Set at booking',
+                      status,
+                      textAlign: TextAlign.end,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: net != null ? 22 : 15,
-                        fontWeight: FontWeight.w800,
-                        fontFeatures: const [FontFeature.tabularFigures()],
+                        fontSize: price?.net != null && priced ? 17 : 12,
+                        fontWeight: price?.net != null && priced ? FontWeight.w700 : FontWeight.w400,
+                        color: statusColor,
                       ),
                     ),
                   ),
                 ],
               ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              flex: 6,
-              child: FilledButton.icon(
-                onPressed: onConfirm,
-                icon: submitting
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
-                      )
-                    : const Icon(Icons.check),
-                label: Text(submitting ? 'Booking…' : 'Confirm booking'),
-              ),
-            ),
-          ],
+              const SizedBox(height: 8),
+              if (!canBook)
+                const Text('You do not have permission to book shipments.', textAlign: TextAlign.center)
+              else
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 2,
+                      child: OutlinedButton(
+                        style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                        onPressed: () => _book(print: false),
+                        child: _submitting
+                            ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                            : const Text('Book'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      flex: 3,
+                      child: FilledButton(
+                        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                        onPressed: () => _book(print: true),
+                        child: _submitting
+                            ? const SizedBox.square(
+                                dimension: 18,
+                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                              )
+                            : const Text('Book and print'),
+                      ),
+                    ),
+                  ],
+                ),
+            ],
+          ),
         ),
       ),
+    );
+  }
+
+  /// Two or more active services: one card each with its price.
+  Widget _serviceCards(BookingDraft d, List<Option> services, List<ServicePrice>? prices) => Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: Row(
+      children: [
+        for (final s in services)
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 3),
+              child: Builder(
+                builder: (_) {
+                  final p = prices?.where((p) => p.service.id == s.id).firstOrNull;
+                  final selected = s.id == d.serviceTypeId;
+                  return InkWell(
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: p?.error != null ? null : () => _set((d) => d.copyWith(serviceTypeId: s.id)),
+                    child: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: selected ? AppColors.primaryLight : AppColors.surface,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: selected ? AppColors.primary : AppColors.border, width: 1.5),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(s.name, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
+                          Text(
+                            p == null
+                                ? s.daysLabel
+                                : p.error != null
+                                ? 'Not available to ${d.receiverPincode}'
+                                : p.net != null
+                                ? Fmt.money(p.net)
+                                : s.daysLabel,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: p?.error != null ? AppColors.danger : AppColors.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+      ],
     ),
   );
 }

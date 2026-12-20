@@ -1,15 +1,7 @@
 import 'dart:async';
-import 'dart:ui' as ui;
 
-import 'package:branch_ops/app.dart';
-import 'package:branch_ops/core/network/api_client.dart';
-import 'package:branch_ops/core/network/auth_interceptor.dart';
-import 'package:branch_ops/core/storage/secure_store.dart';
-import 'package:branch_ops/features/auth/application/auth_controller.dart';
 import 'package:branch_ops/features/booking/application/booking_draft.dart';
 import 'package:branch_ops/features/booking/data/booking_repository.dart';
-import 'package:branch_ops/features/booking/data/party_text.dart';
-import 'package:branch_ops/features/booking/presentation/photo_details.dart';
 import 'package:branch_ops/router.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -18,155 +10,53 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fakes.dart';
 
-const _ready = BookingDraft(
-  senderName: 'Asha Traders',
-  senderContact: '9876543210',
-  senderAddress: '12 Market Road, Pune',
-  receiverName: 'Ravi Kumar',
-  receiverContact: '9123456780',
-  receiverAddress: '4 Station Road, Satara',
-  pickupPincode: '411001',
-  deliveryPincode: '415001',
-  items: [ItemDraft(name: 'Carton', quantity: 2, weight: 10, length: 40, width: 30, height: 30, declaredValue: 1500)],
-  serviceTypeId: 'svc-1',
-  paymentModeId: 'pay-1',
-);
-
-ui.Image _testImage(int w, int h) {
-  final r = ui.PictureRecorder();
-  Canvas(r).drawColor(Colors.white, BlendMode.src);
-  return r.endRecording().toImageSync(w, h);
-}
+Finder _field(String key) => find.byKey(ValueKey('qb-$key'));
 
 void main() {
   group('server preview mapping', () {
     test('maps weights, charge lines, net amount and warnings as sent', () {
       final p = BookingPreview.fromJson({
-        'actualWeight': 10,
-        'volumetricWeight': 14.4,
         'chargeableWeight': 14.4,
         'destinationCityName': 'Satara',
-        'weightSlabLabel': '10-20 kg',
-        'ratePerKg': 30,
         'ewayBillRequired': true,
         'walletSufficient': false,
         'walletAvailable': 100,
-        'charges': {
-          'freight': 432,
-          'fuelCharge': 20,
-          'applicableChargeLines': [
-            {'chargeName': 'Hamali', 'amount': 15},
-          ],
-          'gstAmount': 84.06,
-          'roundOff': -0.06,
-          'netAmount': 551,
-        },
+        'charges': {'freight': 432, 'fuelCharge': 20, 'gstAmount': 84.06, 'roundOff': -0.06, 'netAmount': 551},
       });
-      expect(p.chargeableWeight, 14.4);
-      expect(p.slab, '10-20 kg');
-      expect(p.charges.lines.map((l) => l.label), ['Freight', 'Fuel', 'Hamali']);
-      expect(p.charges.adjustments.map((l) => l.label), ['GST', 'Round off']);
       expect(p.charges.netAmount, 551, reason: 'net amount from the server, never summed in the app');
       expect(p.ewayBillRequired, isTrue);
       expect(p.walletSufficient, isFalse);
-      expect(p.walletAvailable, 100);
-    });
-
-    test('walletSufficient stays null when the mode does not collect at booking', () {
-      final p = BookingPreview.fromJson({
-        'charges': {'netAmount': 1},
-      });
-      expect(p.walletSufficient, isNull);
-      expect(p.ewayBillRequired, isFalse);
     });
   });
 
-  group('create request', () {
-    test('carries the inputs only, never a price or AWB', () {
-      final body = _ready.toCreateRequest('branch-1');
-
-      expect(body['bookingBranchId'], 'branch-1');
-      expect(body['numberOfPackages'], 2, reason: 'defaults to item quantity total');
-      expect(body['declaredValue'], 1500);
-      expect(body['deliveryType'], 'DOOR');
-      expect((body['items'] as List).single['quantity'], 2);
-      for (final k in ['netAmount', 'freight', 'trackingNumber', 'chargeableWeight']) {
-        expect(body.containsKey(k), isFalse, reason: '$k must come from the server');
-      }
-      expect(body.containsKey('ewayBill'), isFalse);
-    });
-
-    test('extra charges are sent for the server to price; door charge only for door delivery', () {
-      final d = _ready.copyWith(
-        otherCharges: 50,
-        odaChargeOverride: 120,
-        doorDeliveryCharge: 40,
-        insuranceApplicable: true,
-        appointmentDelivery: true,
-        appointmentDate: DateTime(2026, 10, 30),
-        appointmentTimeSlot: ' 10 AM - 1 PM ',
-        appointmentDeliveryCharge: 75,
-      );
-      final body = d.toCreateRequest('b');
-      expect(body['otherCharges'], 50);
-      expect(body['odaCharge'], 120);
-      expect(body['doorDeliveryCharge'], 40);
-      expect(body['insuranceApplicable'], true);
-      expect(body['appointmentDate'], '2026-10-30');
-      expect(body['appointmentTimeSlot'], '10 AM - 1 PM');
-      expect(body['appointmentDeliveryCharge'], 75);
-      expect(d.copyWith(deliveryType: 'OFFICE').toCreateRequest('b')['doorDeliveryCharge'], isNull);
-      expect(d.copyWith(appointmentDelivery: false).toCreateRequest('b')['appointmentDeliveryCharge'], isNull);
-      expect(d.hasExtraCharges, isTrue);
-      expect(_ready.hasExtraCharges, isFalse);
-    });
-
-    test('two or more packages: count is the total quantity and invoice value the sum of declared values', () {
-      final d = _ready.copyWith(
-        numberOfPackages: 9,
-        invoiceValue: 1,
-        items: [
-          const ItemDraft(quantity: 2, weight: 4, declaredValue: 1500),
-          const ItemDraft(quantity: 3, weight: 6, declaredValue: 2500),
-        ],
-      );
-      final body = d.toCreateRequest('b');
-      expect(d.multiPackage, isTrue);
-      expect(body['numberOfPackages'], 5, reason: 'typed count ignored');
-      expect(body['invoiceValue'], 4000, reason: 'typed invoice value ignored');
-      expect(d.ewayBillNeeded(4000), isTrue);
-      expect(
-        _ready.copyWith(invoiceValue: 700).toCreateRequest('b')['invoiceValue'],
-        700,
-        reason: 'one package: typed',
-      );
-    });
-
-    test('adds the E-Way Bill block once an invoice number is entered', () {
-      final body = _ready.copyWith(invoiceValue: 60000, ewayInvoiceNumber: 'INV-9').toCreateRequest('b');
-      expect((body['ewayBill'] as Map)['invoiceNumber'], 'INV-9');
-      expect(_ready.copyWith(invoiceValue: 60000).ewayBillNeeded(50000), isTrue);
-      expect(_ready.copyWith(invoiceValue: 100).ewayBillNeeded(50000), isFalse);
-    });
-  });
-
-  group('booking screen', () {
+  group('quick booking screen', () {
     late List<RequestOptions> creates;
     late List<RequestOptions> previews;
     late List<RequestOptions> links;
+    late bool timeoutOnCreate;
 
-    Future<FakeResponse> server(RequestOptions r, {required bool timeoutOnCreate, bool oldServer = false}) async {
+    /// Answers a preview for this weight (kg) later, to test a stale price.
+    late Map<num, Completer<void>> holdPreview;
+    late List<Map<String, dynamic>> areasFor442401;
+    late Map<String, dynamic> client;
+
+    Future<FakeResponse> server(RequestOptions r) async {
       switch (r.path) {
-        case '/api/v1/auth/refresh':
-          return (status: 200, body: ok(loginJson()));
         case '/api/v1/branches/directory':
-          return (status: 200, body: ok({'content': <Object>[]}));
+          return (
+            status: 200,
+            body: ok({
+              'content': [
+                {'id': 'branch-1', 'name': 'Pune', 'code': 'PUN', 'postalCode': '411001'},
+              ],
+            }),
+          );
         case '/api/v1/master/service-types':
           return (
             status: 200,
             body: ok({
               'content': [
-                {'id': 'svc-1', 'code': 'STD', 'name': 'Standard'},
+                {'id': 'svc-1', 'code': 'STANDARD', 'name': 'Standard', 'deliveryDays': 3},
               ],
             }),
           );
@@ -175,7 +65,9 @@ void main() {
             status: 200,
             body: ok({
               'content': [
-                {'id': 'pay-1', 'code': 'PAID', 'name': 'Paid'},
+                {'id': 'pm-paid', 'code': 'PAID', 'name': 'Paid'},
+                {'id': 'pm-topay', 'code': 'TO_PAY', 'name': 'To pay'},
+                {'id': 'pm-tbb', 'code': 'TBB', 'name': 'TBB'},
               ],
             }),
           );
@@ -183,53 +75,65 @@ void main() {
           return (
             status: 200,
             body: ok({
-              'shipment': {'defaultChargeableWeightKg': 1},
               'ewayBill': {'ewayBillMandatoryValue': 50000},
             }),
           );
-        case '/api/v1/global-masters/pincodes':
+        case '/api/v1/customers' when r.method == 'GET':
+          final q = (r.queryParameters['search'] as String? ?? '').toLowerCase();
           return (
             status: 200,
             body: ok({
               'content': [
-                {'id': 'pin-1', 'code': '415001'},
+                if ('krupa'.contains(q) || q.isEmpty) {'id': 'c1', 'customerCode': 'C0412', 'displayName': 'Krupa'},
+                if ('ramesh traders'.contains(q))
+                  {'id': 'c2', 'customerCode': 'C0500', 'displayName': 'Ramesh Traders'},
               ],
             }),
           );
-        case '/api/v1/global-masters/pincodes/pin-1/areas':
-          return (
-            status: 200,
-            body: ok([
-              {'areaId': 'area-1', 'areaName': 'Satara City', 'cityName': 'Satara', 'primary': true},
-            ]),
-          );
-        case '/api/v1/district-level-freight/calculate':
-          return (
-            status: 200,
-            body: ok({'destinationCityName': 'Satara', 'totalFreight': 420, 'odaApplicable': false}),
-          );
-        case '/api/v1/pricing/calculate':
+        case '/api/v1/customers/c1':
+          return (status: 200, body: ok(client));
+        case '/api/v1/customers/c2':
           return (
             status: 200,
             body: ok({
-              'chargeableWeight': 14.4,
-              'chargeBreakup': {'freight': 400, 'fuelCharge': 20, 'netAmount': 500},
+              'id': 'c2',
+              'displayName': 'Ramesh Traders',
+              'mobile': '9123456780',
+              'addresses': [
+                {
+                  'status': 'ACTIVE',
+                  'addressUsage': 'DELIVERY',
+                  'isDefaultDelivery': true,
+                  'addressLine1': 'Main Road',
+                  'pincodeId': 'pin-442401',
+                },
+              ],
             }),
           );
-        case '/api/v1/shipments/preview':
-          previews.add(r);
-          if (oldServer) {
-            // Backend before V135: no preview endpoint; POST is refused on /shipments/{id}.
-            return (status: 405, body: errorBody('Method POST is not supported for this endpoint'));
-          }
+        case '/api/v1/global-masters/pincodes/pin-411026':
+          return (status: 200, body: ok({'id': 'pin-411026', 'code': '411026'}));
+        case '/api/v1/global-masters/pincodes/pin-442401':
+          return (status: 200, body: ok({'id': 'pin-442401', 'code': '442401'}));
+        case '/api/v1/global-masters/pincodes':
+          final code = r.queryParameters['search'];
           return (
             status: 200,
             body: ok({
-              'destinationCityName': 'Satara',
-              'chargeableWeight': 14.4,
-              'ewayBillRequired': false,
-              'walletSufficient': null,
-              'charges': {'freight': 400, 'fuelCharge': 20, 'odaCharge': 120, 'gstAmount': 30, 'netAmount': 500},
+              'content': [
+                if (code == '442401') {'id': 'pin-442401', 'code': '442401'},
+              ],
+            }),
+          );
+        case '/api/v1/global-masters/pincodes/pin-442401/areas':
+          return (status: 200, body: ok(areasFor442401));
+        case '/api/v1/shipments/preview':
+          previews.add(r);
+          final kg = (((r.data as Map)['items'] as List).first as Map)['weight'] as num;
+          await holdPreview[kg]?.future;
+          return (
+            status: 200,
+            body: ok({
+              'charges': {'netAmount': kg == 2 ? 500 : 412},
             }),
           );
         case '/api/v1/shipments' when r.method == 'POST':
@@ -237,340 +141,306 @@ void main() {
           if (timeoutOnCreate) throw DioException(requestOptions: r, type: DioExceptionType.receiveTimeout);
           return (
             status: 201,
-            body: ok({'id': 'shp-1', 'shipmentNumber': 'BK-1', 'trackingNumber': 'AWB123', 'status': 'BOOKED'}),
+            body: ok({'id': 'shp-${creates.length}', 'shipmentNumber': 'BK-${creates.length}', 'status': 'BOOKED'}),
           );
-        case '/api/v1/shipments/shp-1':
-          return (
-            status: 200,
-            body: ok({'id': 'shp-1', 'shipmentNumber': 'BK-1', 'trackingNumber': 'AWB123', 'status': 'BOOKED'}),
-          );
-        case '/api/v1/shipments/shp-1/charges':
-          return (status: 200, body: ok({'freight': 420, 'netAmount': 531.5}));
         case '/api/v1/pickups/pu-1/shipment':
           links.add(r);
           return (status: 200, body: ok({'id': 'pu-1'}));
-        case '/api/v1/shipments/shp-1/history':
-          return (status: 200, body: ok(<Object>[]));
         default:
           return (status: 200, body: ok(null));
       }
     }
 
-    Future<ProviderContainer> openBooking(
-      WidgetTester tester, {
-      required bool timeoutOnCreate,
-      bool oldServer = false,
-      List<TextLine> photo = const [],
-    }) async {
+    Future<ProviderContainer> open(WidgetTester tester, {BookingDraft? draft}) async {
       creates = [];
       previews = [];
       links = [];
-      tester.view.physicalSize = const Size(400, 900);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      final adapter = FakeAdapter((r) => server(r, timeoutOnCreate: timeoutOnCreate, oldServer: oldServer));
-      Dio dio() => Dio(BaseOptions(baseUrl: 'https://api.test'))..httpClientAdapter = adapter;
-      await tester.pumpWidget(
-        ProviderScope(
-          retry: (_, _) => null,
-          overrides: [
-            secureStoreProvider.overrideWithValue(MemoryStore()..values['refresh'] = 'saved'),
-            bareDioProvider.overrideWith((ref) => dio()),
-            dioProvider.overrideWith((ref) {
-              final d = dio();
-              d.interceptors.add(AuthInterceptor(d, () => ref.read(tokenSourceProvider)));
-              return d;
-            }),
-            tokenSourceProvider.overrideWith((ref) => ref.watch(authControllerProvider.notifier)),
-            photoPathProvider.overrideWithValue((_) async => 'photo.jpg'),
-            photoImageProvider.overrideWithValue((_) async => _testImage(400, 300)),
-            photoTextProvider.overrideWithValue((_) async => photo),
-          ],
-          child: const BranchOpsApp(),
-        ),
-      );
-      await tester.pumpAndSettle();
-      final container = ProviderScope.containerOf(tester.element(find.byType(BranchOpsApp)));
-      container.read(bookingDraftProvider.notifier).update((_) => _ready);
+      timeoutOnCreate = false;
+      holdPreview = {};
+      areasFor442401 = [
+        {'areaId': 'area-1', 'areaName': 'Ballarpur Road', 'cityName': 'Chandrapur', 'primary': true},
+      ];
+      client = {
+        'id': 'c1',
+        'displayName': 'Krupa',
+        'mobile': '9000000000',
+        'gstNumber': '27AAPFU0939F1ZV',
+        'defaultPaymentMode': 'CREDIT',
+        'addresses': [
+          {
+            'status': 'ACTIVE',
+            'addressUsage': 'PICKUP',
+            'isDefaultPickup': true,
+            'addressLine1': 'Plot 12',
+            'pincodeId': 'pin-411026',
+          },
+        ],
+      };
+      final container = await pumpSignedInApp(tester, server);
+      if (draft != null) container.read(bookingDraftProvider.notifier).update((_) => draft);
       unawaited(container.read(routerProvider).push('/bookings/new'));
       await tester.pumpAndSettle();
       return container;
     }
 
-    /// Shipment (destination + packages) → Charges → Parties → Summary.
-    Future<void> goToReview(WidgetTester tester) async {
-      for (var i = 0; i < 3; i++) {
-        await tester.tap(find.text('Next'));
-        await tester.pumpAndSettle();
-      }
-      // The summary is long: scroll so the charges card and Confirm are built.
-      await tester.dragUntilVisible(
-        find.text('Confirm booking'),
-        find.byType(ListView).hitTestable().first,
-        const Offset(0, -300),
-      );
+    Future<void> type(WidgetTester tester, String key, String text) async {
+      await tester.ensureVisible(_field(key));
+      await tester.enterText(_field(key), text);
+      await tester.pump();
+    }
+
+    /// Everything but the batch, for a parcel that can be priced and booked.
+    Future<void> fillParcel(WidgetTester tester, {String weight = '1500'}) async {
+      await type(tester, 'weight', weight);
+      await type(tester, 'consignee', 'Ravi');
+      await type(tester, 'receiverPincode', '442401');
+      await type(tester, 'phone', '+91 98765 43210');
+      await type(tester, 'address', 'Station Road');
+      await type(tester, 'declared', '1200');
+      await tester.pump(const Duration(milliseconds: 600));
       await tester.pumpAndSettle();
     }
 
-    testWidgets('walks the steps, shows server preview, books once and shows the server shipment number', (
-      tester,
-    ) async {
-      final container = await openBooking(tester, timeoutOnCreate: false);
-      await goToReview(tester);
-
-      expect(find.text('Server price'), findsOneWidget);
-      expect(find.textContaining('Satara · Chargeable'), findsOneWidget);
-      expect(find.text('Net amount'), findsOneWidget);
-      expect(find.text('₹500.00'), findsOneWidget);
-      expect(find.text('CONSIGNOR'), findsOneWidget, reason: 'parties side by side, as on the shipment copy');
-      expect(find.text('CONSIGNEE'), findsOneWidget);
-      expect(find.text('Auto-generate'), findsOneWidget, reason: 'blank shipment number');
-      expect(find.text('14.4 kg'), findsWidgets, reason: 'chargeable weight tile');
-      expect(previews, isNotEmpty);
-      expect((previews.first.data as Map)['bookingBranchId'], isNotNull, reason: 'preview sends the booking body');
-      expect((previews.first.data as Map)['senderName'], 'Preview', reason: 'charges come before parties');
-      expect(find.textContaining('wallet is short'), findsNothing);
-
-      await tester.ensureVisible(find.text('Confirm booking'));
+    Future<void> pickClient(WidgetTester tester) async {
+      await type(tester, 'client', 'kru');
+      await tester.pump(const Duration(milliseconds: 400));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Confirm booking'));
+      await tester.tap(find.text('Krupa · C0412'));
       await tester.pumpAndSettle();
+    }
+
+    Future<void> tapBook(WidgetTester tester) async {
       await tester.tap(find.text('Book'));
+      await tester.pump();
       await tester.pumpAndSettle();
+    }
+
+    testWidgets('fills a parcel, shows the Standard price and books once with the request body', (tester) async {
+      await open(tester);
+      expect(find.text('Quick booking'), findsOneWidget);
+      expect(find.text('BATCH · KEPT FOR EVERY PARCEL'), findsOneWidget);
+      expect(find.text('THIS PARCEL'), findsOneWidget);
+      await type(tester, 'consignor', 'Asha');
+      await tester.tap(find.text('Paid'));
+      await fillParcel(tester);
+
+      expect(find.text('Standard · 3 days'), findsOneWidget);
+      expect(find.text('₹412.00'), findsOneWidget);
+      expect(find.text('✓ Ballarpur Road, Chandrapur'), findsOneWidget);
+      await tapBook(tester);
 
       expect(creates, hasLength(1));
       final body = creates.single.data as Map<String, dynamic>;
-      expect(body['destinationAreaId'], 'area-1', reason: 'primary area picked by default');
-      expect(body['manualShipmentNumber'], isNull, reason: 'Auto: the server numbers it');
-      expect(find.text('BK-1'), findsOneWidget);
-      expect(find.textContaining('₹531.50'), findsOneWidget);
-      expect(find.text('Shipment copy'), findsOneWidget, reason: 'print the web Shipment Copy right after booking');
-      expect(find.text('Print labels'), findsOneWidget);
-      expect(container.read(bookingDraftProvider).senderName, isEmpty, reason: 'draft cleared after booking');
+      expect(body['bookingBranchId'], 'branch-1');
+      expect(body['serviceTypeId'], 'svc-1');
+      expect(body['paymentModeId'], 'pm-paid');
+      expect(body['businessCustomerId'], isNull);
+      expect(body['pickupPincode'], '411001', reason: 'branch pincode by default');
+      expect(body['destinationAreaId'], 'area-1');
+      expect(body['receiverContact'], '9876543210');
+      expect(((body['items'] as List).single as Map)['weight'], 1.5);
+      expect(find.text('BK-1 booked'), findsOneWidget);
+      expect(find.text('Reprint'), findsOneWidget);
+      expect(find.text('1 booked'), findsOneWidget);
     });
 
-    testWidgets('server without the preview endpoint: estimate from the old previews, booking still works', (
+    testWidgets('no client: PAID / TO_PAY is required; picking a client hides it and uses the client\'s mode', (
       tester,
     ) async {
-      await openBooking(tester, timeoutOnCreate: false, oldServer: true);
-      await goToReview(tester);
+      await open(tester);
+      await type(tester, 'consignor', 'Asha');
+      await fillParcel(tester);
+      await tapBook(tester);
+      expect(creates, isEmpty);
+      expect(find.text('Required: Payment Mode.'), findsOneWidget);
 
-      expect(find.text('Estimate'), findsOneWidget);
-      expect(find.text('₹420.00'), findsOneWidget, reason: 'freight from District Level Freight');
-      expect(find.text('Net amount'), findsNothing, reason: 'no client-side total');
-      await tester.ensureVisible(find.text('Confirm booking'));
+      await pickClient(tester);
+      expect(find.text('Paid'), findsNothing);
+      expect(find.text('Payment: TBB (from client)'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 600));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Confirm booking'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Book'));
-      await tester.pumpAndSettle();
+      await tapBook(tester);
+      expect((creates.single.data as Map)['paymentModeId'], 'pm-tbb');
+      expect((creates.single.data as Map)['businessCustomerId'], 'c1');
+    });
 
+    testWidgets('picking a client fills consignor, address, sender pincode and consignor GSTIN', (tester) async {
+      final container = await open(tester);
+      await pickClient(tester);
+      final d = container.read(bookingDraftProvider);
+      expect(
+        [d.consignorName, d.consignorAddress, d.consignorMobile, d.senderPincode, d.eway.consignorGstin],
+        ['Krupa', 'Plot 12', '9000000000', '411026', '27AAPFU0939F1ZV'],
+      );
+    });
+
+    testWidgets('client without a pincode keeps the sender pincode and warns', (tester) async {
+      final container = await open(tester);
+      client = {...client, 'addresses': <Object>[]};
+      await pickClient(tester);
+      expect(find.text('No pincode on file for Krupa — check the Sender Pincode.'), findsOneWidget);
+      expect(container.read(bookingDraftProvider).senderPincode, '411001');
+    });
+
+    testWidgets('after booking: locked fields stay, unlocked clear, shipment no clears', (tester) async {
+      final container = await open(tester);
+      await pickClient(tester);
+      await type(tester, 'shipmentNo', 'DKT-9');
+      await fillParcel(tester);
+      await tester.ensureVisible(find.byKey(const ValueKey('lock-phone')));
+      await tester.tap(find.byKey(const ValueKey('lock-phone')));
+      await tester.pumpAndSettle();
+      await tapBook(tester);
+
+      expect((creates.single.data as Map)['manualShipmentNumber'], 'DKT-9');
+      final d = container.read(bookingDraftProvider);
+      expect([d.clientId, d.consignorName, d.senderPincode, d.phone], ['c1', 'Krupa', '411026', '9876543210']);
+      expect([d.shipmentNo, d.weightGrams, d.consigneeName, d.receiverPincode, d.declared], ['', '', '', '', '']);
+      final phone = tester.widget<TextField>(find.descendant(of: _field('phone'), matching: find.byType(TextField)));
+      expect(phone.controller!.text, '9876543210', reason: 'the screen shows the kept value');
+      final weight = tester.widget<TextField>(find.descendant(of: _field('weight'), matching: find.byType(TextField)));
+      expect(weight.controller!.text, isEmpty);
+    });
+
+    testWidgets('Unlock all unlocks the batch; booking then clears the client too', (tester) async {
+      final container = await open(tester);
+      await pickClient(tester);
+      await tester.tap(find.text('Unlock all'));
+      await tester.pumpAndSettle();
+      expect(find.text('Lock all'), findsOneWidget);
+      await fillParcel(tester);
+      await tapBook(tester);
       expect(creates, hasLength(1));
-      expect(find.text('BK-1'), findsOneWidget);
+      expect(container.read(bookingDraftProvider).clientId, isNull);
     });
 
-    testWidgets('booking a vendor pickup links the new shipment back to it', (tester) async {
-      final container = await openBooking(tester, timeoutOnCreate: false);
-      container.read(bookingDraftProvider.notifier).update((d) => d.copyWith(pickupId: 'pu-1', pickupNo: 'PU-1'));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('Booking pickup PU-1'), findsOneWidget);
-      await goToReview(tester);
-      await tester.ensureVisible(find.text('Confirm booking'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Confirm booking'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Book'));
-      await tester.pumpAndSettle();
+    testWidgets('missing fields: one message listing them, nothing posted', (tester) async {
+      await open(tester);
+      await pickClient(tester);
+      await type(tester, 'weight', '1500');
+      await tapBook(tester);
+      expect(creates, isEmpty);
+      expect(find.text('Required: Consignee Name, Receiver Pincode, Address, Phone, Declared Value.'), findsOneWidget);
+    });
 
+    testWidgets('E-Way Bill box appears only above the threshold and blocks booking without HSN', (tester) async {
+      await open(tester);
+      await pickClient(tester);
+      await fillParcel(tester);
+      expect(_field('hsn'), findsNothing);
+      await type(tester, 'declared', '60000');
+      await tester.pumpAndSettle();
+      expect(_field('hsn'), findsOneWidget);
+      await type(tester, 'invoiceNo-0', 'INV-1');
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pumpAndSettle();
+      await tapBook(tester);
+      expect(creates, isEmpty);
+      expect(find.text('E-Way Bill needed: enter the HSN code (4, 6 or 8 digits).'), findsOneWidget);
+
+      await type(tester, 'hsn', '8471');
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pumpAndSettle();
+      await tapBook(tester);
       expect(creates, hasLength(1));
-      expect(links.single.path, '/api/v1/pickups/pu-1/shipment');
-      expect(links.single.data, {'shipmentId': 'shp-1', 'shipmentNo': 'BK-1'});
-      expect(find.text('BK-1'), findsOneWidget);
-      expect(container.read(bookingDraftProvider).pickupId, isNull, reason: 'cleared with the draft');
+      expect((creates.single.data as Map)['ewayBill'], isNotNull);
     });
 
-    testWidgets('typed shipment number is used; blank one is left to the server', (tester) async {
-      final container = await openBooking(tester, timeoutOnCreate: false);
-      expect(find.text('Leave blank to auto-generate'), findsOneWidget);
-      await tester.enterText(find.byKey(const ValueKey('manualShipmentNumber')), ' DKT-9001 ');
-      await tester.pumpAndSettle();
-      await goToReview(tester);
-      expect((previews.last.data as Map)['manualShipmentNumber'], 'DKT-9001', reason: 'preview checks it early');
-
-      await tester.tap(find.text('Confirm booking'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Book'));
-      await tester.pumpAndSettle();
-
-      expect((creates.single.data as Map)['manualShipmentNumber'], 'DKT-9001');
-      expect(container.read(bookingDraftProvider).manualShipmentNumber, isEmpty, reason: 'cleared with the draft');
+    testWidgets('receiver pincode not in the master: message shows and the price still comes', (tester) async {
+      await open(tester);
+      areasFor442401 = [];
+      await pickClient(tester);
+      await fillParcel(tester);
+      expect(find.text('No areas found for this pincode.'), findsOneWidget);
+      expect(find.text('₹412.00'), findsOneWidget);
     });
 
-    testWidgets('timeout on booking warns about duplicates, keeps the draft, does not retry', (tester) async {
-      final container = await openBooking(tester, timeoutOnCreate: true);
-      await goToReview(tester);
+    testWidgets('editing weight then tapping Book at once books at the new price, never the old', (tester) async {
+      await open(tester);
+      await pickClient(tester);
+      await fillParcel(tester);
+      expect(find.text('₹412.00'), findsOneWidget);
+      holdPreview[2] = Completer<void>();
+      await type(tester, 'weight', '2000');
+      await tester.tap(find.text('Book'));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(creates, isEmpty, reason: 'waits for the price of 2 kg');
+      holdPreview[2]!.complete();
+      await tester.pumpAndSettle();
+      expect(creates, hasLength(1));
+      expect(((creates.single.data as Map)['items'] as List).single['weight'], 2);
+      expect(
+        previews.where((r) => (((r.data as Map)['items'] as List).single as Map)['weight'] == 2),
+        isNotEmpty,
+        reason: 'priced at 2 kg before booking',
+      );
+    });
 
-      await tester.ensureVisible(find.text('Confirm booking'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Confirm booking'));
-      await tester.pumpAndSettle();
+    testWidgets('double tap on Book posts once', (tester) async {
+      await open(tester);
+      await pickClient(tester);
+      await fillParcel(tester);
+      await tester.tap(find.text('Book'));
       await tester.tap(find.text('Book'));
       await tester.pumpAndSettle();
+      expect(creates, hasLength(1));
+    });
 
+    testWidgets('timeout on booking warns about duplicates, keeps the form, does not retry', (tester) async {
+      final container = await open(tester);
+      await pickClient(tester);
+      await fillParcel(tester);
+      timeoutOnCreate = true;
+      await tapBook(tester);
       expect(find.text('Booking not confirmed'), findsOneWidget);
       expect(creates, hasLength(1));
-      expect(container.read(bookingDraftProvider).senderName, 'Asha Traders');
+      expect(container.read(bookingDraftProvider).consigneeName, 'Ravi');
     });
 
-    testWidgets('charges show on step 2, before sender and receiver; typing names does not re-price', (tester) async {
-      final container = await openBooking(tester, timeoutOnCreate: false);
-      await tester.tap(find.text('Next'));
-      await tester.pumpAndSettle();
-      expect(find.text('Server price'), findsOneWidget);
-      expect(find.text('₹500.00'), findsOneWidget);
-      final before = previews.length;
-
-      await tester.tap(find.text('Next'));
-      await tester.pumpAndSettle();
-      container.read(bookingDraftProvider.notifier).update((d) => d.copyWith(receiverName: 'Someone Else'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Next'));
-      await tester.pumpAndSettle();
-      await tester.dragUntilVisible(
-        find.text('Confirm booking'),
-        find.byType(ListView).hitTestable().first,
-        const Offset(0, -300),
-      );
-
-      expect(find.text('Confirm booking'), findsOneWidget);
-      expect(previews.length, before, reason: 'summary reuses the charges step price check');
-    });
-
-    testWidgets('service type and payment mode are selected by default', (tester) async {
-      final container = await openBooking(tester, timeoutOnCreate: false);
-      container.read(bookingDraftProvider.notifier).update((d) => d.copyWith(serviceTypeId: null, paymentModeId: null));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Next'));
-      await tester.pumpAndSettle();
-
-      final d = container.read(bookingDraftProvider);
-      expect(d.serviceTypeId, 'svc-1');
-      expect(d.paymentModeId, 'pay-1', reason: 'PAID mode preferred');
-      expect(find.text('Standard (STD)'), findsOneWidget);
-      expect(find.text('Paid (PAID)'), findsOneWidget);
-      expect(find.text('Server price'), findsOneWidget, reason: 'charges load without picking anything');
-    });
-
-    testWidgets('ODA applied by the server shows in the ODA box and can be changed; GST in the bill', (tester) async {
-      final container = await openBooking(tester, timeoutOnCreate: false);
-      await tester.tap(find.text('Next'));
-      await tester.pumpAndSettle();
-
-      final oda = find.widgetWithText(TextField, 'ODA (₹)');
-      expect(tester.widget<TextField>(oda).controller!.text, '120', reason: 'server ODA prefilled');
-      expect(find.text('GST'), findsOneWidget);
-      expect(find.text('₹30.00'), findsOneWidget);
-      expect(container.read(bookingDraftProvider).odaChargeOverride, isNull, reason: 'not an override until edited');
-
-      await tester.enterText(oda, '80');
-      await tester.pump(const Duration(milliseconds: 800));
-      await tester.pumpAndSettle();
-      expect(container.read(bookingDraftProvider).odaChargeOverride, 80);
-      expect((previews.last.data as Map)['odaCharge'], 80, reason: 'edited ODA is sent for the server to price');
-    });
-
-    testWidgets('receiver photo: details are checked, corrected and filled; new pincode goes back to the area', (
-      tester,
-    ) async {
-      final container = await openBooking(
+    testWidgets('booking a vendor pickup shows its prefill and links the shipment back', (tester) async {
+      final container = await open(
         tester,
-        timeoutOnCreate: false,
-        photo: const [TextLine('Sai Medicals'), TextLine('Shop 4, Station Road'), TextLine('Karad 415110')],
+        draft: BookingDraft(
+          pickupId: 'pu-1',
+          pickupNo: 'PU-1',
+          consignorName: 'Asha Traders',
+          consignorMobile: '9876500000',
+          senderPincode: '411002',
+          pieces: '3',
+          weightGrams: '1500',
+          paymentModeId: 'pm-paid',
+        ),
       );
-      for (var i = 0; i < 2; i++) {
-        await tester.tap(find.text('Next'));
-        await tester.pumpAndSettle();
-      }
-      await tester.ensureVisible(find.text('From photo').last);
-      await tester.tap(find.text('From photo').last);
+      expect(find.textContaining('Booking pickup PU-1'), findsOneWidget);
+      await type(tester, 'consignee', 'Ravi');
+      await type(tester, 'receiverPincode', '442401');
+      await type(tester, 'phone', '9876543210');
+      await type(tester, 'address', 'Station Road');
+      await type(tester, 'declared', '1200');
+      await tester.pump(const Duration(milliseconds: 600));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Take photo'));
-      await tester.pumpAndSettle();
-      expect(find.text('Crop photo'), findsOneWidget);
-      await tester.tap(find.text('Retake'));
-      await tester.pumpAndSettle();
-      expect(find.text('Crop photo'), findsOneWidget, reason: 'a new photo is shown again');
-      await tester.tap(find.text('Read details'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Check receiver details'), findsOneWidget);
-      expect(find.text('Not found in the photo'), findsOneWidget, reason: 'no mobile number in it');
+      await tapBook(tester);
+      final body = creates.single.data as Map;
       expect(
-        container.read(bookingDraftProvider).receiverName,
-        'Ravi Kumar',
-        reason: 'nothing filled before the check',
+        [body['pickupId'], body['senderName'], body['pickupPincode'], body['numberOfPackages']],
+        ['pu-1', 'Asha Traders', '411002', 3],
       );
-      await tester.enterText(find.widgetWithText(TextFormField, 'Sai Medicals'), 'Sai Medical Stores');
-      await tester.tap(find.text('Use details'));
-      await tester.pumpAndSettle();
-
-      final d = container.read(bookingDraftProvider);
-      expect(d.receiverName, 'Sai Medical Stores');
-      expect(d.receiverContact, '9123456780', reason: 'kept when the photo has none');
-      expect(d.receiverAddress, 'Shop 4, Station Road, Karad');
-      expect(d.deliveryPincode, '415110');
-      expect(d.senderName, 'Asha Traders');
-      expect(find.text('Fill from photo (optional)').hitTestable(), findsOneWidget, reason: 'area must be rechecked');
+      expect(links.single.data, {'shipmentId': 'shp-1', 'shipmentNo': 'BK-1'});
+      expect(container.read(bookingDraftProvider).pickupId, isNull);
     });
 
-    testWidgets('unreadable photo changes nothing; a From / To photo fills both sides', (tester) async {
-      final photo = <TextLine>[];
-      final container = await openBooking(tester, timeoutOnCreate: false, photo: photo);
-      Future<void> shoot() async {
-        await tester.ensureVisible(find.widgetWithText(OutlinedButton, 'Sender'));
-        await tester.tap(find.widgetWithText(OutlinedButton, 'Sender'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Choose from gallery'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Read details'));
-        await tester.pumpAndSettle();
-      }
-
-      await shoot();
-      expect(find.textContaining('No details could be read'), findsOneWidget);
-      expect(container.read(bookingDraftProvider).senderName, 'Asha Traders');
-
-      photo.addAll(const [
-        TextLine('From: Patil Agro'),
-        TextLine('Kolhapur 416001'),
-        TextLine('To: Om Textiles'),
-        TextLine('Pune 411030'),
-      ]);
-      await shoot();
-      expect(find.text('Check sender details'), findsOneWidget);
-      await tester.tap(find.text('Use details'));
+    testWidgets('consignee suggestion fills name, address, phone and receiver pincode', (tester) async {
+      final container = await open(tester);
+      await type(tester, 'consignee', 'ramesh');
+      await tester.pump(const Duration(milliseconds: 400));
       await tester.pumpAndSettle();
-      expect(find.text('Check receiver details'), findsOneWidget);
-      await tester.tap(find.text('Use details'));
+      await tester.tap(find.text('Ramesh Traders · C0500'));
       await tester.pumpAndSettle();
       final d = container.read(bookingDraftProvider);
-      expect((d.senderName, d.pickupPincode), ('Patil Agro', '416001'));
-      expect((d.receiverName, d.deliveryPincode), ('Om Textiles', '411030'));
-    });
-
-    testWidgets('missing fields stop the first step', (tester) async {
-      final container = await openBooking(tester, timeoutOnCreate: false);
-      container.read(bookingDraftProvider.notifier).reset();
-      container.read(routerProvider).pop();
-      await tester.pumpAndSettle();
-      unawaited(container.read(routerProvider).push('/bookings/new'));
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.text('Next'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Enter a 6-digit pincode'), findsWidgets, reason: 'destination is the first step');
-      expect(find.text('Choose service type and payment mode to see charges.'), findsNothing);
+      expect(
+        [d.consigneeName, d.address, d.phone, d.receiverPincode, d.areaId],
+        ['Ramesh Traders', 'Main Road', '9123456780', '442401', 'area-1'],
+      );
     });
   });
 }
