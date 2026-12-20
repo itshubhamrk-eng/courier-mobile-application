@@ -231,8 +231,16 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
   Future<void> _add() async {
     final raw = _scan.text.trim();
     if (raw.isEmpty || _loading) return;
-    if (_partner) {
-      _session.everyPiece = true;
+    // A scanner gun types the label and presses Enter: for anyone whose scans count (partners,
+    // hub staff who out scan), a label that names a waiting shipment is a scan, not a hand tick.
+    final scanned =
+        _partner ||
+        (ref.read(quickScanAccessProvider).outScan &&
+            _stock.any(
+              (s) => matchesScan(trackingNumber: s.trackingNumber, shipmentNumber: s.shipmentNumber, raw: raw),
+            ));
+    if (scanned) {
+      if (_partner) _session.everyPiece = true;
       final f = _cameraCode(raw);
       setState(() {
         _scan.clear();

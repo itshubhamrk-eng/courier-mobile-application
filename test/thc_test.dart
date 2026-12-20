@@ -24,11 +24,12 @@ Map<String, dynamic> _sheet({String status = 'CREATED', String from = 'branch-1'
   ...?extra,
 };
 
-Map<String, dynamic> _ship(String id, String awb) => {
+Map<String, dynamic> _ship(String id, String awb, {int? packages}) => {
   'id': id,
   'shipmentNumber': 'BK-$id',
   'trackingNumber': awb,
   'status': 'MANIFEST_CREATED',
+  'numberOfPackages': ?packages,
 };
 
 void main() {
@@ -66,9 +67,13 @@ void main() {
     Map<String, dynamic>? sheetExtra,
     bool useSavedDriver = false,
     bool alreadyOutScanned = false,
+    // Packages of shipment s1; above 1 each package label must be scanned out.
+    int s1Packages = 1,
+    List<String> scans = const ['AWB1', 'AWB2'],
+    List<RequestOptions>? outScanLog,
   }) async {
     final dispatches = <RequestOptions>[];
-    final outScans = <RequestOptions>[];
+    final outScans = outScanLog ?? <RequestOptions>[];
     var dispatched = false;
     final container = await pumpSignedInApp(tester, (r) async {
       switch (r.path) {
@@ -85,7 +90,7 @@ void main() {
         case '/api/v1/manifests/m1':
           return (status: 200, body: ok(_sheet(status: dispatched ? 'DISPATCHED' : sheetStatus, extra: sheetExtra)));
         case '/api/v1/manifests/m1/shipments':
-          return (status: 200, body: ok([_ship('s1', 'AWB1'), _ship('s2', 'AWB2')]));
+          return (status: 200, body: ok([_ship('s1', 'AWB1', packages: s1Packages), _ship('s2', 'AWB2')]));
         case '/api/v1/vehicles':
           return (
             status: 200,
@@ -140,14 +145,14 @@ void main() {
 
     if (fromHub) {
       expect(find.text('0 of 2 scanned on this phone'), findsOneWidget);
-      for (final awb in ['AWB1', 'AWB2']) {
+      for (final awb in scans) {
         await tester.enterText(find.widgetWithText(TextField, 'Scan or type shipment no.'), awb);
         await tester.testTextInput.receiveAction(TextInputAction.done);
         await tester.pumpAndSettle();
       }
       expect(find.text('2 of 2 scanned on this phone'), findsOneWidget);
-      expect(scanTones.played, [true, true]);
-      expect(outScans, hasLength(2));
+      expect(scanTones.played.where((ok) => ok), hasLength(scans.length - (s1Packages > 1 ? 1 : 0)));
+      expect(outScans, hasLength(s1Packages + 1));
       expect((outScans.first.data as Map)['hubBranchId'], 'branch-1');
       await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();
@@ -209,6 +214,20 @@ void main() {
     final dispatches = await run(tester, fromHub: true);
     expect(dispatches, hasLength(1));
     expect(find.text('Manifest finalized'), findsOneWidget);
+  });
+
+  testWidgets('hub sheet: a multi-package shipment is scanned out label by label', (tester) async {
+    final outScans = <RequestOptions>[];
+    final dispatches = await run(
+      tester,
+      fromHub: true,
+      s1Packages: 2,
+      scans: ['AWB1', 'AWB1-001', 'AWB1-002', 'AWB2'],
+      outScanLog: outScans,
+    );
+    final sent = [for (final r in outScans) ((r.data as Map)['trackingNumbers'] as List).single];
+    expect(sent, ['AWB1-001', 'AWB1-002', 'AWB2'], reason: 'the bare AWB names no package and is not sent');
+    expect(dispatches, hasLength(1));
   });
 
   testWidgets('hub sheet: a shipment already out-scanned (earlier visit) counts as scanned', (tester) async {

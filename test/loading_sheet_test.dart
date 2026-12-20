@@ -235,6 +235,28 @@ void main() {
       expect(body['shipmentIds'], ['s1', 's2']);
     });
 
+    testWidgets('hub: labels typed into the scan box (scanner gun) are out scanned', (tester) async {
+      final r = await open(
+        tester,
+        extra: outScan,
+        everyPiece: true,
+        shipments: [_shipmentJson('s1', 'AWB1', pkg: 2), _shipmentJson('s2', 'AWB2')],
+      );
+      for (final label in ['AWB1-001', 'AWB1-002']) {
+        await tester.ensureVisible(find.byKey(const ValueKey('scan-field')));
+        await tester.enterText(find.byKey(const ValueKey('scan-field')), label);
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
+      }
+      await fillPanel(tester);
+      await tapCreate(tester);
+      await tester.tap(find.text('Create'));
+      await settleWithDialog(tester);
+      final body = r.creates.single.data as Map;
+      expect(body['shipmentIds'], ['s1']);
+      expect(body['outScannedShipmentIds'], ['s1']);
+    });
+
     testWidgets('without HUB_OUT_SCAN nothing is sent as out scanned', (tester) async {
       final r = await open(tester, extra: const [], codes: ['AWB1']);
       await scanAndCreate(tester);
@@ -469,9 +491,9 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
       expect(
-        find.descendant(of: find.byKey(const Key('scan-result')), matching: find.text('BK-s2 added to manifest.')),
+        find.descendant(of: find.byKey(const Key('scan-result')), matching: find.text('BK-s2 scanned.')),
         findsOneWidget,
-        reason: 'typed result shows in the same bar as camera results',
+        reason: 'a typed code is a scan too (scanner gun), shown in the same bar',
       );
       expect(
         tester.widget<TextField>(find.byKey(const ValueKey('scan-field'))).focusNode?.hasFocus,

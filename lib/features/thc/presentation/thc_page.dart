@@ -20,6 +20,7 @@ import '../../masters/data/masters.dart';
 import '../data/thc_repository.dart';
 import 'staff_picker.dart';
 import '../../../core/scan_code.dart';
+import '../../quick_scan/data/package_tally.dart';
 import '../../documents/document_page.dart';
 import '../../documents/document_service.dart';
 import '../../../core/widgets/ui.dart';
@@ -98,6 +99,9 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
   bool _prefilled = false;
   DateTime _departure = DateTime.now();
   final _outScanned = <String>{};
+
+  /// Packages scanned out per shipment id; a shipment joins [_outScanned] once all are.
+  final _packages = <String, PackageTally>{};
   bool _scanning = false;
 
   String? _otpMasked;
@@ -138,24 +142,56 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
       showSuccess(context, '${onSheet.displayNo} already scanned.');
       return;
     }
+    // The hub records out scans package by package: a shipment of several packages needs each
+    // package label (<AWB>-NNN); its AWB or shipment no. names no package and is not sent.
+    final tally = _packages.putIfAbsent(
+      onSheet.id,
+      () => PackageTally(
+        trackingNumber: onSheet.trackingNumber,
+        shipmentNumber: onSheet.shipmentNumber,
+        quantity: onSheet.packages ?? 1,
+      ),
+    );
+    final ack = tally.scan(awb, typed: true);
+    if (ack != ScanAck.added) {
+      ScanSound.error();
+      showFailure(
+        context,
+        ApiException(ApiErrorKind.validation, switch (ack) {
+          ScanAck.needsPackage =>
+            '${onSheet.displayNo} has ${tally.quantity} packages. Scan each package label: '
+                '${tally.missingIds.join(', ')}.',
+          ScanAck.duplicate => 'That package of ${onSheet.displayNo} is already scanned out.',
+          _ => 'That package number is out of range for ${onSheet.displayNo}.',
+        }),
+      );
+      return;
+    }
+    final packageNo = tally.scanned.last;
+    // One package: the AWB, as before. Several: the package label the server counts.
+    final code = tally.quantity == 1 ? onSheet.trackingNumber : tally.packageId(packageNo);
     setState(() => _scanning = true);
     try {
       final hubId = ref.read(sessionProvider)!.operatingBranchId!;
       final results = await ref
           .read(thcRepositoryProvider)
-          .outScan(manifestId: widget.manifestId, hubBranchId: hubId, awbs: [onSheet.trackingNumber]);
+          .outScan(manifestId: widget.manifestId, hubBranchId: hubId, awbs: [code]);
       final r = results.firstOrNull;
       if (!mounted) return;
       // Scanned out on an earlier visit or another phone: the server has it, so it counts.
       final already = r != null && !r.success && (r.message ?? '').toLowerCase().contains('already out-scanned');
       if (r != null && (r.success || already)) {
         ScanSound.ok();
-        setState(() => _outScanned.add(onSheet.id));
+        setState(() {
+          if (tally.complete) _outScanned.add(onSheet.id);
+        });
+        final progress = tally.quantity == 1 ? '' : ' (${tally.scanned.length} of ${tally.quantity})';
         showSuccess(
           context,
-          already ? '${onSheet.displayNo} already scanned out.' : '${onSheet.displayNo} scanned out.',
+          already ? '${onSheet.displayNo}$progress already scanned out.' : '${onSheet.displayNo}$progress scanned out.',
         );
       } else {
+        tally.scanned.remove(packageNo);
         ScanSound.error();
         showFailure(
           context,
@@ -163,6 +199,7 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
         );
       }
     } on ApiException catch (e) {
+      tally.scanned.remove(packageNo);
       if (mounted) {
         ScanSound.error();
         showFailure(context, e);
@@ -396,7 +433,11 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
                       size: 18,
                       color: _outScanned.contains(s.id) ? AppColors.success : AppColors.neutral,
                     ),
-                    label: Text(s.displayNo),
+                    label: Text(switch (_packages[s.id]) {
+                      final t? when t.quantity > 1 && !t.complete =>
+                        '${s.displayNo} · ${t.scanned.length}/${t.quantity}',
+                      _ => s.displayNo,
+                    }),
                   ),
               ],
             ),
