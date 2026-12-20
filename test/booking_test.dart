@@ -429,6 +429,22 @@ void main() {
       expect(container.read(bookingDraftProvider).pickupId, isNull);
     });
 
+    testWidgets('keyboard Next skips the lock and scan icons', (tester) async {
+      await open(tester);
+      await type(tester, 'weight', '1500');
+      await tester.testTextInput.receiveAction(TextInputAction.next);
+      await tester.pump();
+      final consignee = tester.widget<TextField>(
+        find.descendant(of: _field('consignee'), matching: find.byType(TextField)),
+      );
+      expect(consignee.focusNode!.hasFocus, isTrue);
+      await type(tester, 'shipmentNo', 'X');
+      await tester.testTextInput.receiveAction(TextInputAction.next);
+      await tester.pump();
+      final pieces = tester.widget<TextField>(find.descendant(of: _field('pieces'), matching: find.byType(TextField)));
+      expect(pieces.focusNode!.hasFocus, isTrue);
+    });
+
     testWidgets('consignee suggestion fills name, address, phone and receiver pincode', (tester) async {
       final container = await open(tester);
       await type(tester, 'consignee', 'ramesh');

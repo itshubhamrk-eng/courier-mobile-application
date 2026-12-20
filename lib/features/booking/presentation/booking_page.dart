@@ -938,20 +938,22 @@ class _BookingPageState extends ConsumerState<BookingPage> {
                   onChanged: (v) => setLine(i, d.invoices[i].copyWith(value: v)),
                 ),
               ),
-              IconButton(
-                visualDensity: VisualDensity.compact,
-                tooltip: i == d.invoices.length - 1 ? 'Add invoice' : 'Remove invoice',
-                icon: Icon(
-                  i == d.invoices.length - 1 ? Icons.add_circle_outline : Icons.close,
-                  color: i == d.invoices.length - 1 ? AppColors.primary : AppColors.textSecondary,
+              ExcludeFocus(
+                child: IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: i == d.invoices.length - 1 ? 'Add invoice' : 'Remove invoice',
+                  icon: Icon(
+                    i == d.invoices.length - 1 ? Icons.add_circle_outline : Icons.close,
+                    color: i == d.invoices.length - 1 ? AppColors.primary : AppColors.textSecondary,
+                  ),
+                  onPressed: () {
+                    final list = i == d.invoices.length - 1
+                        ? [...d.invoices, const InvoiceLine()]
+                        : ([...d.invoices]..removeAt(i));
+                    _set((d) => d.copyWith(invoices: list));
+                    setState(() => _syncFromDraft(_d));
+                  },
                 ),
-                onPressed: () {
-                  final list = i == d.invoices.length - 1
-                      ? [...d.invoices, const InvoiceLine()]
-                      : ([...d.invoices]..removeAt(i));
-                  _set((d) => d.copyWith(invoices: list));
-                  setState(() => _syncFromDraft(_d));
-                },
               ),
             ],
           ),

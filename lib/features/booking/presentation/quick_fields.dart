@@ -107,12 +107,15 @@ class QuickField extends StatelessWidget {
           suffixIconConstraints: const BoxConstraints(minWidth: 32, minHeight: 32),
           suffixIcon: trailing == null && locked == null
               ? null
-              : Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    ?trailing,
-                    if (locked != null) LockButton(key: lockKey, locked: locked, onTap: onLock),
-                  ],
+              // Out of focus order: the keyboard's Next goes to the next field, never to an icon.
+              : ExcludeFocus(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ?trailing,
+                      if (locked != null) LockButton(key: lockKey, locked: locked, onTap: onLock),
+                    ],
+                  ),
                 ),
         ),
       ),
@@ -128,14 +131,16 @@ class LockButton extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) => IconButton(
-    visualDensity: VisualDensity.compact,
-    tooltip: locked ? 'Unlock field' : 'Keep for next parcel',
-    onPressed: onTap,
-    icon: Icon(
-      locked ? Icons.lock : Icons.lock_open,
-      size: 18,
-      color: locked ? AppColors.primary : AppColors.textSecondary.withValues(alpha: 0.5),
+  Widget build(BuildContext context) => ExcludeFocus(
+    child: IconButton(
+      visualDensity: VisualDensity.compact,
+      tooltip: locked ? 'Unlock field' : 'Keep for next parcel',
+      onPressed: onTap,
+      icon: Icon(
+        locked ? Icons.lock : Icons.lock_open,
+        size: 18,
+        color: locked ? AppColors.primary : AppColors.textSecondary.withValues(alpha: 0.5),
+      ),
     ),
   );
 }
