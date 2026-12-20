@@ -350,7 +350,9 @@ class PickTile extends StatelessWidget {
   });
 
   final bool selected;
-  final ValueChanged<bool> onChanged;
+
+  /// Null: shows the state only (it changes by scanning, not by tapping).
+  final ValueChanged<bool>? onChanged;
   final String title;
   final Widget? badge;
   final List<Widget> lines;
@@ -369,7 +371,7 @@ class PickTile extends StatelessWidget {
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () => onChanged(!selected),
+        onTap: onChanged == null ? null : () => onChanged!(!selected),
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Row(

@@ -167,6 +167,7 @@ void main() {
       expect(body['trackingNumbers'], ['AWB100']);
       expect(body['manifestNumber'], 'LS-1');
       expect(body['missingTrackingNumbers'], isEmpty);
+      expect(body['scannedPackages'], ['AWB100-001', 'AWB100-002']);
       expect(body.containsKey('remarks'), isFalse);
       expect(find.text('In-scan done'), findsOneWidget);
     });
@@ -249,22 +250,11 @@ void main() {
       expect(t.widget<TextField>(find.byType(TextField)).focusNode?.hasFocus, isTrue);
     });
 
-    testWidgets('8 of 10: popup, note, and the shortage goes with the in scan for branch staff', (t) async {
-      await open(
-        t,
-        server(
-          _shipment(),
-          inResult: {
-            'results': [
-              {'reference': 'AWB100', 'success': true},
-            ],
-            'successCount': 1,
-            'failureCount': 0,
-            'shortageTicketNumber': 'TKT-9',
-          },
-        ),
-        '/quick-scan/in',
-      );
+    // What a server with package-level In Scan answers for a short shipment: not received.
+    const shortResult = {'results': <Object>[], 'successCount': 0, 'failureCount': 0, 'shortageTicketNumber': 'TKT-9'};
+
+    testWidgets('8 of 10: popup, note; the server keeps it Dispatched and reports it short', (t) async {
+      await open(t, server(_shipment(), inResult: shortResult), '/quick-scan/in');
       await scanUpTo(t, 8);
       await submit(t, 'In-scan');
       expect(find.text('Short shipment received'), findsOneWidget);
@@ -281,14 +271,28 @@ void main() {
       await submit(t, 'In-scan short');
 
       final body = inScans.single.data as Map;
-      expect(body['missingTrackingNumbers'], ['AWB100-009', 'AWB100-010']);
+      expect(body['trackingNumbers'], ['AWB100']);
+      expect(body['scannedPackages'], [for (var n = 1; n <= 8; n++) 'AWB100-00$n']);
+      expect(body['missingTrackingNumbers'], isEmpty);
       expect(body['remarks'], 'Short shipment received: 8 of 10. Missing package 9-10. Note: Torn bag');
-      expect(exceptions, isEmpty, reason: 'no permission: the ticket covers it');
-      expect(find.text('In-scan done, short'), findsOneWidget);
+      expect(exceptions, isEmpty, reason: 'the server ticket covers it');
+      expect(find.text('Short: not received'), findsOneWidget);
+      expect(find.textContaining('Short Shipment Report'), findsOneWidget);
       expect(find.text('TKT-9'), findsOneWidget);
     });
 
-    testWidgets('hub staff: short in scan records one SHORT exception, not a second ticket', (t) async {
+    testWidgets('hub staff: the server shortage ticket is the record, no second SHORT exception', (t) async {
+      await open(t, server(_shipment(), inResult: shortResult), '/quick-scan/in', perms: _hubPerms);
+      await scanUpTo(t, 3);
+      await submit(t, 'In-scan');
+      await submit(t, 'In-scan short');
+
+      expect((inScans.single.data as Map)['scannedPackages'], hasLength(3));
+      expect(exceptions, isEmpty);
+      expect(find.text('Short: not received'), findsOneWidget);
+    });
+
+    testWidgets('hub staff, older server (received, no ticket): short in scan records one SHORT exception', (t) async {
       await open(t, server(_shipment()), '/quick-scan/in', perms: _hubPerms);
       await scanUpTo(t, 3);
       await submit(t, 'In-scan');

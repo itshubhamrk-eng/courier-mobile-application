@@ -279,7 +279,6 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
   }
 
   Future<void> _inScan(PackageTally t, String? remarks) async {
-    final asException = ref.read(quickScanAccessProvider).raiseException;
     BulkResult? result;
     try {
       result = await ref
@@ -288,8 +287,10 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
             branchId: _branchId!,
             received: [t.trackingNumber],
             manifestNumber: _sheet?.number,
-            // Staff who cannot raise an exception get the server's shortage ticket instead.
-            missing: remarks != null && !asException ? t.missingIds : const [],
+            // As on the web In Scan: the server receives the shipment only when every label is
+            // here; a short one stays Dispatched, gets a shortage ticket and goes on the Short
+            // Shipment Report.
+            scannedPackages: [for (final n in t.scanned.toList()..sort()) t.packageId(n)],
             remarks: remarks,
           );
     } on ApiException catch (e) {
@@ -302,7 +303,12 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
     if (failed != null) {
       throw ApiException(ApiErrorKind.validation, failed.message ?? 'The shipment could not be received.');
     }
-    await _finish(remarks, asException: asException, ticket: result?.shortageTicket);
+    final ticket = result?.shortageTicket;
+    // A server that knows package scans answered with a shortage ticket: that is the record,
+    // a SHORT exception on top would be a second ticket. Without one, hub staff record it.
+    final asException = ticket == null && ref.read(quickScanAccessProvider).raiseException;
+    final received = result == null || result.results.any((r) => r.success);
+    await _finish(remarks, asException: asException, ticket: ticket, received: received);
   }
 
   Future<void> _outScan(PackageTally t, String? remarks) async {
@@ -329,10 +335,18 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
 
   /// The scan is saved. A short one still needs its exception; if that fails the scan
   /// stands and only the note is offered again.
-  Future<void> _finish(String? remarks, {required bool asException, String? ticket}) async {
+  Future<void> _finish(String? remarks, {required bool asException, String? ticket, bool received = true}) async {
     final t = _tally!;
     if (mounted) {
-      setState(() => _done = _Done(scanned: t.scanned.length, quantity: t.quantity, remarks: remarks, ticket: ticket));
+      setState(
+        () => _done = _Done(
+          scanned: t.scanned.length,
+          quantity: t.quantity,
+          remarks: remarks,
+          ticket: ticket,
+          received: received,
+        ),
+      );
     }
     if (remarks != null && asException) await _saveShort();
   }
@@ -525,7 +539,11 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
             ResultSceneView(_mode.scene, d.short ? ResultKind.warning : ResultKind.success, onDark: true),
             const SizedBox(height: 22),
             Text(
-              d.short ? '${_mode.label} done, short' : '${_mode.label} done',
+              !d.received
+                  ? 'Short: not received'
+                  : d.short
+                  ? '${_mode.label} done, short'
+                  : '${_mode.label} done',
               style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800),
             ),
             Text(_shipment!.displayNo, style: const TextStyle(color: Colors.white, fontSize: 16)),
@@ -541,6 +559,14 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
           children: [
             Text(d.remarks!),
             if (d.ticket != null) InfoRow('Shortage ticket', d.ticket),
+            if (!d.received)
+              const Padding(
+                padding: EdgeInsets.only(top: 8),
+                child: Text(
+                  'It stays Dispatched and is on the Short Shipment Report. '
+                  'In-scan it again once every package is here.',
+                ),
+              ),
             if (d.saving) const Padding(padding: EdgeInsets.only(top: 10), child: LinearProgressIndicator()),
             if (d.noteSaved)
               const Padding(
@@ -576,6 +602,7 @@ class _Done {
     required this.quantity,
     this.remarks,
     this.ticket,
+    this.received = true,
     this.saving = false,
     this.noteSaved = false,
     this.noteError,
@@ -585,6 +612,9 @@ class _Done {
   final int quantity;
   final String? remarks;
   final String? ticket;
+
+  /// False when the server kept a short shipment Dispatched (package-level In Scan).
+  final bool received;
   final bool saving;
   final bool noteSaved;
   final String? noteError;
@@ -596,6 +626,7 @@ class _Done {
     quantity: quantity,
     remarks: remarks,
     ticket: ticket,
+    received: received,
     saving: saving,
     noteSaved: noteSaved,
     noteError: noteError,

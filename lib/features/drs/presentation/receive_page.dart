@@ -13,10 +13,14 @@ import '../../auth/application/auth_controller.dart';
 import '../../loading_sheet/presentation/loading_sheet_detail_page.dart';
 import '../../masters/data/masters.dart';
 import '../data/drs_repository.dart';
-import '../../../core/scan_code.dart';
+import '../data/receive_tally.dart';
+import '../../quick_scan/data/quick_scan_repository.dart';
+import '../../shipments/data/shipment_models.dart';
 import '../../../core/widgets/ui.dart';
 
-/// Receive an incoming THC: scan or tick what arrived; the rest is reported missing.
+/// Receive an incoming THC by scanning every package label, as the web In Scan does. A shipment
+/// is received only when all its packages are scanned; short ones stay Dispatched and the server
+/// puts them on the Short Shipment Report with a shortage ticket.
 class ReceivePage extends ConsumerStatefulWidget {
   const ReceivePage({super.key, required this.manifestId});
 
@@ -27,7 +31,7 @@ class ReceivePage extends ConsumerStatefulWidget {
 }
 
 class _ReceivePageState extends ConsumerState<ReceivePage> {
-  final _received = <String>{};
+  ManifestReceiveTally? _tally;
   final _scan = TextEditingController();
   final _remarks = TextEditingController();
   final _manualFocus = FocusNode();
@@ -51,20 +55,13 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
     return f;
   }
 
+  ManifestReceiveTally _of(SheetWithShipments data) =>
+      _tally ??= ManifestReceiveTally(manifestNumber: data.sheet.number, shipments: data.shipments);
+
   ScanFeedback _check(String raw, SheetWithShipments data) {
-    final code = raw.trim();
-    final s = data.shipments
-        .where((x) => matchesScan(trackingNumber: x.trackingNumber, shipmentNumber: x.shipmentNumber, raw: code))
-        .firstOrNull;
-    if (s == null) return ScanFeedback('$code is not on manifest ${data.sheet.number}');
-    if (_received.contains(s.trackingNumber)) return ScanFeedback('${s.displayNo} already received', ok: true);
-    setState(() => _received.add(s.trackingNumber));
-    final all = _received.length == data.shipments.length;
-    return ScanFeedback(
-      '${s.displayNo} received (${_received.length} of ${data.shipments.length})',
-      ok: true,
-      finished: all,
-    );
+    final f = _of(data).scan(raw);
+    if (f.ok) setState(() {});
+    return f;
   }
 
   void _mark(String raw, SheetWithShipments data) {
@@ -93,14 +90,20 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
   }
 
   Future<void> _confirm(SheetWithShipments data) async {
-    if (_received.isEmpty || _submitting) return;
-    final missing = data.shipments.map((s) => s.trackingNumber).where((t) => !_received.contains(t)).toList();
+    final t = _of(data);
+    if (!t.anyScanned || _submitting) return;
+    final short = t.short;
     final ok = await confirmAction(
       context,
       title: 'Confirm receipt?',
       message: [
-        '${_received.length} of ${data.shipments.length} shipments received.',
-        if (missing.isNotEmpty) '${missing.length} will be reported missing and a shortage ticket raised.',
+        '${t.complete.length} of ${data.shipments.length} shipments fully scanned '
+            '(${t.packagesScanned} of ${t.packagesTotal} packages).',
+        if (short.isNotEmpty)
+          short.length == 1
+              ? '1 short: it stays Dispatched, goes on the Short Shipment Report and a shortage ticket is raised.'
+              : '${short.length} short: they stay Dispatched, go on the Short Shipment Report and a shortage '
+                    'ticket is raised.',
       ].join('\n\n'),
       confirmLabel: 'Confirm',
     );
@@ -111,9 +114,11 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
           .read(drsRepositoryProvider)
           .inScan(
             branchId: ref.read(sessionProvider)!.operatingBranchId!,
-            received: _received.toList(),
+            // Every shipment on the manifest with the labels scanned: the server receives the
+            // fully scanned ones and reports the rest as short.
+            received: [for (final s in data.shipments) s.trackingNumber],
             manifestNumber: data.sheet.number,
-            missing: missing,
+            scannedPackages: t.scannedPackages,
             remarks: _remarks.text,
           );
       if (mounted) setState(() => _result = result);
@@ -127,6 +132,34 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
     }
   }
 
+  Future<void> _clearScans(ManifestReceiveTally t) async {
+    final ok = await confirmAction(
+      context,
+      title: 'Clear scans?',
+      message: 'All ${t.packagesScanned} scanned package(s) will be cleared.',
+      confirmLabel: 'Clear',
+    );
+    if (ok && mounted) {
+      setState(() {
+        t.clear();
+        _lastScan = null;
+      });
+    }
+  }
+
+  Widget _packagesBadge(ManifestReceiveTally t, ShipmentSummary s) {
+    final tally = t.tallyOf(s);
+    final color = tally.complete
+        ? AppColors.teal
+        : tally.scanned.isEmpty
+        ? AppColors.textSecondary
+        : AppColors.danger;
+    return Text(
+      '${tally.scanned.length}/${tally.quantity} pkg',
+      style: TextStyle(color: color, fontWeight: FontWeight.w700),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final data = ref.watch(loadingSheetDetailProvider(widget.manifestId));
@@ -136,151 +169,166 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
       body: ResponsiveBody(
         child: switch (data) {
           AsyncData() when _result != null => _ResultView(result: _result!),
-          AsyncData(:final value) => Column(
+          AsyncData(:final value) => _body(value, branches),
+          AsyncError(:final error) => ErrorView(
+            error: error,
+            onRetry: () => ref.invalidate(loadingSheetDetailProvider(widget.manifestId)),
+          ),
+          _ => const LoadingView(),
+        },
+      ),
+    );
+  }
+
+  Widget _body(SheetWithShipments value, Map<String, Branch> branches) {
+    final t = _of(value);
+    final done = t.complete.length;
+    final total = value.shipments.length;
+    // The server lets only these receive; others may look but not confirm.
+    final canReceive = ref.watch(quickScanAccessProvider).inScan;
+    return Column(
+      children: [
+        if (_cameraOn)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: Column(
+              children: [
+                SizedBox(
+                  height: (MediaQuery.sizeOf(context).height * 0.18).clamp(110.0, 170.0),
+                  child: ref.watch(inlineScannerProvider)(
+                    onCode: (code) => _cameraScan(code, value),
+                    onClose: () => setState(() => _cameraOn = false),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                ScanResultBar(last: _lastScan, trailing: '$done/$total'),
+                const SizedBox(height: 8),
+                TextField(
+                  key: const Key('manual-entry'),
+                  controller: _scan,
+                  focusNode: _manualFocus,
+                  textInputAction: TextInputAction.done,
+                  textCapitalization: TextCapitalization.characters,
+                  onSubmitted: (v) {
+                    _scan.clear();
+                    _manualFocus.requestFocus();
+                    if (v.trim().isEmpty) return;
+                    _cameraScan(v, value);
+                  },
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    prefixIcon: Icon(Icons.keyboard_outlined),
+                    hintText: "Can't scan? Type shipment no.-package no. (e.g. B1-2)",
+                  ),
+                ),
+              ],
+            ),
+          ),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.all(16),
             children: [
-              if (_cameraOn)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              if (!_cameraOn) ...[
+                HeroCard(
                   child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      SizedBox(
-                        height: (MediaQuery.sizeOf(context).height * 0.18).clamp(110.0, 170.0),
-                        child: ref.watch(inlineScannerProvider)(
-                          onCode: (code) => _cameraScan(code, value),
-                          onClose: () => setState(() => _cameraOn = false),
-                        ),
+                      const Text(
+                        'INCOMING FROM',
+                        style: TextStyle(color: Colors.white70, fontSize: 12, letterSpacing: 1),
+                      ),
+                      Text(
+                        branches[value.sheet.bookingBranchId]?.label ?? '–',
+                        style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800),
+                      ),
+                      const SizedBox(height: 14),
+                      Row(
+                        children: [
+                          Text(
+                            '$done / $total',
+                            style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800),
+                          ),
+                          const SizedBox(width: 8),
+                          const Text('received', style: TextStyle(color: Colors.white70)),
+                        ],
+                      ),
+                      Text(
+                        '${t.packagesScanned} of ${t.packagesTotal} packages scanned',
+                        style: const TextStyle(color: Colors.white70),
                       ),
                       const SizedBox(height: 8),
-                      ScanResultBar(last: _lastScan, trailing: '${_received.length}/${value.shipments.length}'),
-                      const SizedBox(height: 8),
-                      TextField(
-                        key: const Key('manual-entry'),
-                        controller: _scan,
-                        focusNode: _manualFocus,
-                        textInputAction: TextInputAction.done,
-                        textCapitalization: TextCapitalization.characters,
-                        onSubmitted: (v) {
-                          _scan.clear();
-                          _manualFocus.requestFocus();
-                          if (v.trim().isEmpty) return;
-                          _cameraScan(v, value);
-                        },
-                        decoration: const InputDecoration(
-                          isDense: true,
-                          prefixIcon: Icon(Icons.keyboard_outlined),
-                          hintText: "Can't scan? Type shipment no.",
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(6),
+                        child: LinearProgressIndicator(
+                          value: t.packagesTotal == 0 ? 0 : t.packagesScanned / t.packagesTotal,
+                          minHeight: 8,
+                          backgroundColor: Colors.white24,
+                          color: Colors.white,
                         ),
                       ),
                     ],
                   ),
                 ),
-              Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.all(16),
-                  children: [
-                    if (!_cameraOn) ...[
-                      HeroCard(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            const Text(
-                              'INCOMING FROM',
-                              style: TextStyle(color: Colors.white70, fontSize: 12, letterSpacing: 1),
-                            ),
-                            Text(
-                              branches[value.sheet.bookingBranchId]?.label ?? '–',
-                              style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800),
-                            ),
-                            const SizedBox(height: 14),
-                            Row(
-                              children: [
-                                Text(
-                                  '${_received.length} / ${value.shipments.length}',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 22,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                const Text('received', style: TextStyle(color: Colors.white70)),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(6),
-                              child: LinearProgressIndicator(
-                                value: value.shipments.isEmpty ? 0 : _received.length / value.shipments.length,
-                                minHeight: 8,
-                                backgroundColor: Colors.white24,
-                                color: Colors.white,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      TextField(
-                        controller: _scan,
-                        onSubmitted: (v) => _mark(v, value),
-                        decoration: scanDecoration(
-                          'Scan or type shipment no. received',
-                          onScan: () => setState(() {
-                            _cameraOn = true;
-                            _lastScan = null;
-                          }),
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: SectionTitle(
-                            '${_received.length} of ${value.shipments.length} received',
-                            icon: Icons.move_to_inbox_outlined,
-                            color: AppColors.teal,
-                          ),
-                        ),
-                        TextButton(
-                          onPressed: () => setState(() {
-                            if (_received.length == value.shipments.length) {
-                              _received.clear();
-                            } else {
-                              _received.addAll(value.shipments.map((s) => s.trackingNumber));
-                            }
-                          }),
-                          child: Text(_received.length == value.shipments.length ? 'Clear all' : 'All arrived'),
-                        ),
-                      ],
+                TextField(
+                  controller: _scan,
+                  onSubmitted: (v) => _mark(v, value),
+                  decoration: scanDecoration(
+                    'Scan every package label',
+                    onScan: () => setState(() {
+                      _cameraOn = true;
+                      _lastScan = null;
+                    }),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: SectionTitle(
+                      '$done of $total received',
+                      icon: Icons.move_to_inbox_outlined,
+                      color: AppColors.teal,
                     ),
-                    for (final s in value.shipments)
-                      PickTile(
-                        selected: _received.contains(s.trackingNumber),
-                        onChanged: (v) =>
-                            setState(() => v ? _received.add(s.trackingNumber) : _received.remove(s.trackingNumber)),
-                        title: s.displayNo,
-                        color: AppColors.teal,
-                        lines: [
-                          Text(
-                            [s.receiverName, s.toCity].nonNulls.join(' · '),
-                            style: const TextStyle(color: AppColors.textSecondary),
-                          ),
-                        ],
-                      ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: _remarks,
-                      decoration: const InputDecoration(labelText: 'Remarks (optional)'),
+                  ),
+                  if (t.anyScanned) TextButton(onPressed: () => _clearScans(t), child: const Text('Clear scans')),
+                ],
+              ),
+              for (final s in value.shipments)
+                // Ticked by scanning its labels only, never by tapping.
+                PickTile(
+                  selected: t.tallyOf(s).complete,
+                  onChanged: null,
+                  title: s.displayNo,
+                  color: AppColors.teal,
+                  badge: _packagesBadge(t, s),
+                  lines: [
+                    Text(
+                      [s.receiverName, s.toCity].nonNulls.join(' · '),
+                      style: const TextStyle(color: AppColors.textSecondary),
                     ),
                   ],
                 ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _remarks,
+                decoration: const InputDecoration(labelText: 'Remarks (optional)'),
               ),
-              SafeArea(
-                top: false,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                  child: FilledButton.icon(
-                    onPressed: _received.isEmpty || _submitting ? null : () => _confirm(value),
+            ],
+          ),
+        ),
+        SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+            child: !canReceive
+                ? const Text(
+                    'Your role cannot receive manifests. Ask an admin for Manifest Receive or Hub In Scan.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: AppColors.danger),
+                  )
+                : FilledButton.icon(
+                    onPressed: !t.anyScanned || _submitting ? null : () => _confirm(value),
                     icon: _submitting
                         ? const SizedBox(
                             width: 20,
@@ -290,17 +338,9 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
                         : const Icon(Icons.inventory_outlined),
                     label: Text(_submitting ? 'Saving…' : 'Confirm receipt'),
                   ),
-                ),
-              ),
-            ],
           ),
-          AsyncError(:final error) => ErrorView(
-            error: error,
-            onRetry: () => ref.invalidate(loadingSheetDetailProvider(widget.manifestId)),
-          ),
-          _ => const LoadingView(),
-        },
-      ),
+        ),
+      ],
     );
   }
 }
@@ -315,7 +355,13 @@ class _ResultView extends StatelessWidget {
     padding: const EdgeInsets.all(20),
     children: [
       const SizedBox(height: 18),
-      ResultSceneView(ResultScene.inScan, ResultKind.ofCounts(ok: result.successCount, failed: result.failureCount)),
+      ResultSceneView(
+        ResultScene.inScan,
+        // Short shipments were left Dispatched: not a clean success even when nothing failed.
+        result.shortageTicket != null
+            ? ResultKind.warning
+            : ResultKind.ofCounts(ok: result.successCount, failed: result.failureCount),
+      ),
       const SizedBox(height: 26),
       Text(
         '${result.successCount} received${result.failureCount > 0 ? ', ${result.failureCount} failed' : ''}',
@@ -326,7 +372,7 @@ class _ResultView extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.only(top: 8),
           child: Text(
-            'Shortage ticket ${result.shortageTicket} raised for the missing shipments.',
+            'Shortage ticket ${result.shortageTicket} raised. Short shipments stay Dispatched and are on the Short Shipment Report.',
             textAlign: TextAlign.center,
             style: const TextStyle(color: AppColors.danger),
           ),

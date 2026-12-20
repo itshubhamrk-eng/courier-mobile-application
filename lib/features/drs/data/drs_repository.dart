@@ -217,12 +217,17 @@ class DrsRepository {
 
   /// Marks shipments received at [branchId]. Shipments of [manifestNumber]
   /// left out are sent as missing so the server can raise a shortage ticket.
+  ///
+  /// With [scannedPackages] (the `<AWB>-NNN` labels scanned) the server receives a shipment
+  /// of [received] only when all its packages are in the list; the rest stay Dispatched, go on
+  /// the shortage ticket and the Short Shipment Report.
   Future<BulkResult> inScan({
     required String branchId,
     required List<String> received,
     String? manifestNumber,
     List<String> missing = const [],
     String? remarks,
+    List<String>? scannedPackages,
   }) => _api.post(
     '/api/v1/shipment-movement/in-scan',
     body: {
@@ -230,6 +235,7 @@ class DrsRepository {
       'trackingNumbers': received,
       'manifestNumber': manifestNumber,
       'missingTrackingNumbers': missing,
+      'scannedPackages': ?scannedPackages,
       if (remarks != null && remarks.trim().isNotEmpty) 'remarks': remarks.trim(),
     },
     parse: (d) => BulkResult.fromJson(jMap(d)),

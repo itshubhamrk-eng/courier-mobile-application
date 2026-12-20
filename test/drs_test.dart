@@ -110,7 +110,7 @@ void main() {
     expect(find.text('THC-ERR'), findsOneWidget, reason: 'kept when its shipments cannot be read');
   });
 
-  testWidgets('receive: scan one of two, the other is reported missing', (tester) async {
+  testWidgets('receive: scan one of two, the other is reported short', (tester) async {
     RequestOptions? inScan;
     final container = await pumpSignedInApp(tester, permissions: _perms, (r) async {
       return switch (r.path) {
@@ -145,13 +145,13 @@ void main() {
     unawaited(container.read(routerProvider).push('/receive/m1'));
     await tester.pumpAndSettle();
 
-    await tester.enterText(find.widgetWithText(TextField, 'Scan or type shipment no. received'), 'AWB1');
+    await tester.enterText(find.widgetWithText(TextField, 'Scan every package label'), 'AWB1');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
     expect(find.text('1 of 2 received'), findsOneWidget);
     expect(scanTones.played, [true], reason: 'accepted scan beeps');
 
-    await tester.enterText(find.widgetWithText(TextField, 'Scan or type shipment no. received'), 'ZZZ9');
+    await tester.enterText(find.widgetWithText(TextField, 'Scan every package label'), 'ZZZ9');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
     expect(scanTones.played, [true, false], reason: 'a code not on the manifest buzzes');
@@ -160,15 +160,88 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Confirm receipt'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('1 will be reported missing'), findsOneWidget);
+    expect(find.textContaining('1 short: it stays Dispatched, goes on the Short Shipment Report'), findsOneWidget);
     await tester.tap(find.text('Confirm'));
     await tester.pumpAndSettle();
 
+    // Like the web In Scan: every shipment plus the labels scanned; the server decides.
     final body = inScan!.data as Map<String, dynamic>;
-    expect(body['trackingNumbers'], ['AWB1']);
-    expect(body['missingTrackingNumbers'], ['AWB2']);
+    expect(body['trackingNumbers'], ['AWB1', 'AWB2']);
+    expect(body['scannedPackages'], ['AWB1-001']);
+    expect(body['missingTrackingNumbers'], isEmpty);
     expect(body['manifestNumber'], 'THC-1');
     expect(find.textContaining('TKT-9'), findsOneWidget);
+  });
+
+  testWidgets('receive: a two-package shipment needs both labels; no tick without scanning', (tester) async {
+    final container = await pumpSignedInApp(
+      tester,
+      permissions: _perms,
+      (r) async => switch (r.path) {
+        '/api/v1/manifests/m1' => (
+          status: 200,
+          body: ok({'id': 'm1', 'manifestNumber': 'THC-1', 'status': 'DISPATCHED', 'bookingBranchId': 'b0'}),
+        ),
+        '/api/v1/manifests/m1/shipments' => (
+          status: 200,
+          body: ok([
+            {
+              'id': 's1',
+              'shipmentNumber': 'B1',
+              'trackingNumber': 'AWB1',
+              'status': 'DISPATCHED',
+              'numberOfPackages': 2,
+            },
+          ]),
+        ),
+        _ => (status: 200, body: ok(null)),
+      },
+    );
+    unawaited(container.read(routerProvider).push('/receive/m1'));
+    await tester.pumpAndSettle();
+    final field = find.widgetWithText(TextField, 'Scan every package label');
+
+    await tester.tap(find.text('B1'));
+    await tester.pumpAndSettle();
+    expect(find.text('0 of 1 received'), findsOneWidget, reason: 'tapping a row does not receive it');
+    expect(find.text('All arrived'), findsNothing);
+
+    await tester.enterText(field, 'AWB1-001');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(find.text('0 of 1 received'), findsOneWidget);
+    expect(find.text('1/2 pkg'), findsOneWidget);
+    expect(find.text('1 of 2 packages scanned'), findsOneWidget);
+
+    await tester.enterText(field, 'B1-2');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(find.text('1 of 1 received'), findsOneWidget);
+    expect(find.text('2/2 pkg'), findsOneWidget);
+  });
+
+  testWidgets('receive: a role without Manifest Receive / Hub In Scan cannot confirm', (tester) async {
+    final container = await pumpSignedInApp(
+      tester,
+      permissions: const ['DASHBOARD_READ', 'MANIFEST_READ'],
+      (r) async => switch (r.path) {
+        '/api/v1/manifests/m1' => (
+          status: 200,
+          body: ok({'id': 'm1', 'manifestNumber': 'THC-1', 'status': 'DISPATCHED', 'bookingBranchId': 'b0'}),
+        ),
+        '/api/v1/manifests/m1/shipments' => (
+          status: 200,
+          body: ok([
+            {'id': 's1', 'shipmentNumber': 'B1', 'trackingNumber': 'AWB1', 'status': 'DISPATCHED'},
+          ]),
+        ),
+        _ => (status: 200, body: ok(null)),
+      },
+    );
+    unawaited(container.read(routerProvider).push('/receive/m1'));
+    await tester.pumpAndSettle();
+    expect(find.text('Confirm receipt'), findsNothing);
+    expect(find.textContaining('Your role cannot receive manifests'), findsOneWidget);
   });
 
   testWidgets('receive: thin camera strip, result bar, list below updates live, closes when all are in', (
