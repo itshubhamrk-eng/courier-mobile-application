@@ -1,6 +1,3 @@
-import 'dart:convert';
-import 'dart:typed_data';
-
 import 'package:branch_ops/app.dart';
 import 'package:branch_ops/core/network/api_client.dart';
 import 'package:branch_ops/core/network/auth_interceptor.dart';
@@ -12,6 +9,9 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+export 'http_fakes.dart';
+import 'http_fakes.dart';
 
 /// In-memory replacement for the device keystore.
 class MemoryStore extends SecureStore {
@@ -44,45 +44,6 @@ class MemoryStore extends SecureStore {
   @override
   Future<String> deviceId() async => 'test-device';
 }
-
-typedef FakeResponse = ({int status, Object? body});
-typedef FakeHandler = Future<FakeResponse> Function(RequestOptions request);
-
-/// Answers Dio requests from a function; records every request it sees.
-class FakeAdapter implements HttpClientAdapter {
-  FakeAdapter(this.handler);
-
-  FakeHandler handler;
-  final requests = <RequestOptions>[];
-
-  @override
-  Future<ResponseBody> fetch(
-    RequestOptions options,
-    Stream<Uint8List>? requestStream,
-    Future<void>? cancelFuture,
-  ) async {
-    requests.add(options);
-    final r = await handler(options);
-    return ResponseBody.fromString(
-      jsonEncode(r.body),
-      r.status,
-      headers: {
-        Headers.contentTypeHeader: [Headers.jsonContentType],
-      },
-    );
-  }
-
-  @override
-  void close({bool force = false}) {}
-}
-
-Map<String, dynamic> ok(Object? data) => {'success': true, 'data': data};
-
-Map<String, dynamic> errorBody(String message, {String code = 'ERROR'}) => {
-  'success': false,
-  'message': message,
-  'errorCode': code,
-};
 
 Map<String, dynamic> loginJson({
   String access = 'access-1',

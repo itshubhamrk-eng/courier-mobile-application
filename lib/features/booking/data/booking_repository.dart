@@ -5,6 +5,7 @@ import '../../../core/network/api_client.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/network/api_response.dart';
 import '../../shipments/data/shipment_models.dart';
+import '../../masters/data/masters.dart';
 import '../application/booking_draft.dart';
 
 class CustomerHit {
@@ -25,48 +26,127 @@ class CustomerHit {
   );
 }
 
-/// A business customer's details used to prefill the sender.
+/// What a picked customer fills in as consignor or consignee (web `ConsigneeFill`).
+/// [pincodeId] (an address's pincode master id) still needs looking up to its code;
+/// [pincode] is already the 6-digit code (billing address).
+class PartyFill {
+  const PartyFill({
+    required this.name,
+    required this.phone,
+    required this.address,
+    this.pincode,
+    this.pincodeId,
+    this.gstin,
+  });
+
+  final String name;
+  final String phone;
+  final String address;
+  final String? pincode;
+  final String? pincodeId;
+  final String? gstin;
+}
+
+/// A customer's details used to fill the consignor (Credit Client) or the consignee.
 class CustomerDetail {
   const CustomerDetail({
     required this.id,
     required this.name,
     this.mobile,
     this.defaultPaymentMode,
-    this.pickupAddresses = const [],
+    this.gstin,
+    this.addresses = const [],
     this.billingAddress,
+    this.billingPincode,
   });
 
   final String id;
   final String name;
   final String? mobile;
   final String? defaultPaymentMode;
-  final List<String> pickupAddresses;
+  final String? gstin;
+
+  /// Active addresses, as sent.
+  final List<Map<String, dynamic>> addresses;
   final String? billingAddress;
+  final String? billingPincode;
 
   factory CustomerDetail.fromJson(Map<String, dynamic> j) {
-    String line(Map<String, dynamic> a) =>
-        [a['addressLine1'], a['addressLine2'], a['landmark']].whereType<String>().where((s) => s.isNotEmpty).join(', ');
-    final addresses =
-        jList(j['addresses'])
-            .where((a) => a['status'] == 'ACTIVE' && (a['addressUsage'] == null || a['addressUsage'] != 'DELIVERY'))
-            .toList()
-          ..sort((a, b) => (b['isDefaultPickup'] == true ? 1 : 0) - (a['isDefaultPickup'] == true ? 1 : 0));
     final billing = [
       j['billingAddressLine1'],
       j['billingAddressLine2'],
       j['billingCity'],
       j['billingState'],
-      j['billingPincode'],
     ].whereType<String>().where((s) => s.isNotEmpty).join(', ');
     return CustomerDetail(
       id: j['id'] as String,
       name: j['displayName'] as String? ?? '',
       mobile: jStr(j['mobile']),
       defaultPaymentMode: jStr(j['defaultPaymentMode']),
-      pickupAddresses: addresses.map(line).where((s) => s.isNotEmpty).toList(),
+      gstin: jStr(j['gstNumber']),
+      addresses: jList(j['addresses']).where((a) => a['status'] == 'ACTIVE').toList(),
       billingAddress: billing.isEmpty ? null : billing,
+      billingPincode: jStr(j['billingPincode']),
     );
   }
+
+  PartyFill _fill(String defaultKey, String usage) {
+    final chosen =
+        addresses.where((a) => a[defaultKey] == true).firstOrNull ??
+        addresses.where((a) => a['addressUsage'] == usage || a['addressUsage'] == 'BOTH').firstOrNull;
+    if (chosen != null) {
+      return PartyFill(
+        name: name,
+        phone: mobile ?? '',
+        address: [
+          chosen['addressLine1'],
+          chosen['addressLine2'],
+          chosen['landmark'],
+        ].whereType<String>().where((s) => s.isNotEmpty).join(', '),
+        pincodeId: jStr(chosen['pincodeId']),
+        gstin: gstin,
+      );
+    }
+    return PartyFill(
+      name: name,
+      phone: mobile ?? '',
+      address: billingAddress ?? '',
+      pincode: billingPincode,
+      gstin: gstin,
+    );
+  }
+
+  /// Consignor (the Credit Client): default pickup address, else any pickup / both one, else billing.
+  PartyFill consignorFill() => _fill('isDefaultPickup', 'PICKUP');
+
+  /// Consignee: default delivery address, else any delivery / both one, else billing.
+  PartyFill consigneeFill() => _fill('isDefaultDelivery', 'DELIVERY');
+}
+
+/// The payment mode a Credit Client books under, from its default (as the web):
+/// CREDIT → TBB, TOPAY → TO_PAY, PAID → PAID, anything else → TBB. Null without a client.
+String? paymentModeIdFor(String? clientDefault, List<Option> modes) {
+  if (clientDefault == null) return null;
+  final codes = switch (clientDefault.toUpperCase()) {
+    'TOPAY' || 'TO_PAY' => const ['TO_PAY', 'TOPAY'],
+    'PAID' => const ['PAID'],
+    _ => const ['TBB'],
+  };
+  return modes.where((m) => codes.contains(m.code.toUpperCase())).firstOrNull?.id;
+}
+
+/// One service type's price for the parcel as typed.
+class ServicePrice {
+  const ServicePrice({required this.service, this.net, this.error, this.exact = true});
+
+  final Option service;
+
+  /// Net amount the booking will charge; null when it could not be priced.
+  final num? net;
+  final String? error;
+
+  /// False on a server without `POST /shipments/preview`: the price is set on booking.
+  final bool exact;
 }
 
 /// `POST /shipments/preview`: priced by the same code as booking, nothing saved.
@@ -120,19 +200,17 @@ class BookingPreview {
   );
 }
 
-/// Booking body for `POST /shipments/preview`. Charges are shown before the
-/// sender and receiver are entered; the server validates those fields but never
-/// prices on them, so the preview sends fixed placeholders. The real booking
-/// (`create`) always sends the real, validated details.
-Map<String, dynamic> previewBody(BookingDraft draft, String branchId) => {
-  ...draft.toCreateRequest(branchId),
+/// Booking body for `POST /shipments/preview`. The server validates names and contacts but never
+/// prices on them, so the preview sends fixed placeholders; `create` sends the real ones.
+Map<String, dynamic> previewBody(BookingDraft draft, String branchId, {required num? ewayThreshold}) => {
+  ...draft.toCreateRequest(branchId, ewayThreshold: ewayThreshold),
+  'manualShipmentNumber': null,
   'senderName': 'Preview',
   'senderContact': '0000000000',
   'senderAddress': 'Preview',
   'receiverName': 'Preview',
   'receiverContact': '0000000000',
   'receiverAddress': 'Preview',
-  'remarks': null,
 };
 
 final bookingRepositoryProvider = Provider<BookingRepository>((ref) => BookingRepository(ref.watch(apiClientProvider)));
@@ -157,85 +235,55 @@ class BookingRepository {
   Future<CustomerDetail> customer(String id) =>
       _api.get('/api/v1/customers/$id', parse: (d) => CustomerDetail.fromJson(jMap(d)));
 
-  /// Read-only on the server (saves nothing), so safe to repeat.
-  ///
-  /// A server without `POST /shipments/preview` (backend before V135) answers
-  /// 405 or 404; then the app falls back to the freight and pricing previews it
-  /// used before, shown as an estimate. [minimumChargeableKg] feeds only that fallback.
-  Future<BookingPreview> preview(BookingDraft draft, {required String branchId, num? minimumChargeableKg}) async {
+  /// The 6-digit pincode of a filled party: its own code, else its pincode master id looked up;
+  /// null when neither gives one (the caller warns).
+  Future<String?> resolvePincode(PartyFill f) async {
+    bool valid(String? v) => v != null && RegExp(r'^\d{6}$').hasMatch(v);
+    if (valid(f.pincode)) return f.pincode;
+    if (f.pincodeId == null) return null;
     try {
-      return await _api.post(
-        '/api/v1/shipments/preview',
-        body: previewBody(draft, branchId),
-        parse: (d) => BookingPreview.fromJson(jMap(d)),
+      final code = await _api.get(
+        '/api/v1/global-masters/pincodes/${f.pincodeId}',
+        parse: (d) => jStr(jMap(d)['code']),
       );
-    } on ApiException catch (e) {
-      if (e.statusCode != 404 && e.statusCode != 405) rethrow;
-      return _estimate(draft, branchId: branchId, minimumChargeableKg: minimumChargeableKg);
+      return valid(code) ? code : null;
+    } on ApiException {
+      return null;
     }
   }
 
-  Future<BookingPreview> _estimate(BookingDraft draft, {required String branchId, num? minimumChargeableKg}) async {
-    final weight = draft.estimateChargeableWeight(minimumChargeableKg);
-    final results = await Future.wait([
-      _api.post(
-        '/api/v1/district-level-freight/calculate',
-        body: {
-          'bookingBranchId': branchId,
-          'destinationPincode': draft.deliveryPincode,
-          'destinationAreaId': draft.destinationAreaId,
-          'chargeableWeight': weight,
-          'businessCustomerId': draft.businessCustomerId,
-          'declaredValue': draft.declaredValue,
-        },
-        parse: jMap,
-      ),
-      _api.post(
-        '/api/v1/pricing/calculate',
-        body: {
-          'bookingBranchId': branchId,
-          'pickupPincode': draft.pickupPincode,
-          'deliveryPincode': draft.deliveryPincode,
-          'serviceTypeId': draft.serviceTypeId,
-          'paymentModeId': draft.paymentModeId,
-          'actualWeight': weight,
-          'totalActualWeight': draft.totalActualWeight,
-          'declaredValue': draft.declaredValue,
-          'numberOfPackages': draft.packageCount,
-        },
-        parse: jMap,
-      ),
-    ]);
-    final freight = results[0];
-    final pricing = results[1];
-    final engine = Charges.fromJson(jMap(pricing['chargeBreakup']));
-    final oda = freight['odaApplicable'] == true ? jNum(freight['odaCharge']) : null;
-    final extra = jNum(freight['customerExtraCharges']);
-    return BookingPreview(
-      exact: false,
-      chargeableWeight: jNum(pricing['chargeableWeight']) ?? weight,
-      destinationCity: jStr(freight['destinationCityName']),
-      slab: jStr(freight['weightSlabLabel']) ?? jStr(freight['customerZoneName']),
-      ratePerKg: jNum(freight['ratePerKg']),
-      // Freight and ODA from District Level Freight (what booking charges), the
-      // rest from the Pricing Engine. No total: the server adds it up on booking.
-      charges: Charges(
-        lines: [
-          if (jNum(freight['totalFreight']) case final f?) ChargeLine('Freight', f),
-          if (oda != null && oda != 0) ChargeLine('ODA', oda),
-          if (extra != null && extra > 0) ChargeLine('Customer charges', extra),
-          for (final l in engine.lines.where((l) => l.label != 'Freight' && l.label != 'ODA')) l,
-        ],
-        adjustments: engine.adjustments,
-      ),
-    );
-  }
+  /// The parcel priced under every given service: one `POST /shipments/preview` each, in parallel.
+  /// Read-only on the server, so safe to repeat. A refused service keeps its server message.
+  Future<List<ServicePrice>> priceServices(
+    BookingDraft draft, {
+    required String branchId,
+    required List<Option> services,
+    required num? ewayThreshold,
+  }) => Future.wait([
+    for (final s in services)
+      _api
+          .post(
+            '/api/v1/shipments/preview',
+            body: previewBody(draft.copyWith(serviceTypeId: s.id), branchId, ewayThreshold: ewayThreshold),
+            parse: (d) => BookingPreview.fromJson(jMap(d)),
+          )
+          .then((p) => ServicePrice(service: s, net: p.charges.netAmount))
+          .catchError(
+            (Object e) => e is ApiException && (e.statusCode == 404 || e.statusCode == 405)
+                ? ServicePrice(service: s, exact: false)
+                : ServicePrice(
+                    service: s,
+                    error: e is ApiException && e.message.isNotEmpty ? e.message : 'Could not price this service.',
+                  ),
+          ),
+  ]);
 
   /// Not idempotent on the server: never call twice for one draft without
   /// checking the outcome of the first call.
-  Future<ShipmentDetail> create(BookingDraft draft, {required String branchId}) => _api.post(
-    '/api/v1/shipments',
-    body: draft.toCreateRequest(branchId),
-    parse: (d) => ShipmentDetail.fromJson(jMap(d)),
-  );
+  Future<ShipmentDetail> create(BookingDraft draft, {required String branchId, required num? ewayThreshold}) =>
+      _api.post(
+        '/api/v1/shipments',
+        body: draft.toCreateRequest(branchId, ewayThreshold: ewayThreshold),
+        parse: (d) => ShipmentDetail.fromJson(jMap(d)),
+      );
 }

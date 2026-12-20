@@ -41,11 +41,22 @@ class Branch {
 }
 
 class Option {
-  const Option({required this.id, required this.code, required this.name, this.flags = const {}});
+  const Option({required this.id, required this.code, required this.name, this.flags = const {}, this.deliveryDays});
 
   final String id;
   final String code;
   final String name;
+
+  /// Transit days a service type promises (service types only).
+  final int? deliveryDays;
+
+  /// "Same day", "1 day", "3 days"; empty when unknown.
+  String get daysLabel => switch (deliveryDays) {
+    null => '',
+    0 => 'Same day',
+    1 => '1 day',
+    final d => '$d days',
+  };
 
   /// Extra booleans from the master row (e.g. `cashOnDelivery`, `collectAtDelivery`).
   final Map<String, bool> flags;
@@ -57,6 +68,7 @@ class Option {
     code: j['code'] as String? ?? '',
     name: j['name'] as String? ?? '',
     flags: {for (final k in flagKeys) k: j[k] == true},
+    deliveryDays: (j['deliveryDays'] as num?)?.toInt(),
   );
 }
 

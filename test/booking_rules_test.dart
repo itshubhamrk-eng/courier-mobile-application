@@ -1,6 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/http_fakes.dart';
+
+import 'package:branch_ops/core/network/api_client.dart';
 import 'package:branch_ops/features/booking/application/booking_draft.dart';
+import 'package:branch_ops/features/booking/data/booking_repository.dart';
+import 'package:branch_ops/features/masters/data/masters.dart';
+import 'package:dio/dio.dart';
 import 'package:branch_ops/features/booking/application/gst_rules.dart';
 
 void main() {
@@ -251,6 +257,111 @@ void main() {
       final low = d.copyWith(declared: '50000', pickupId: 'p1').toCreateRequest('br-1', ewayThreshold: 50000);
       expect(low['ewayBill'], isNull);
       expect(low['pickupId'], 'p1');
+    });
+  });
+
+  group('data', () {
+    ApiClient api(FakeAdapter a) => ApiClient(Dio(BaseOptions(baseUrl: 'https://api.test'))..httpClientAdapter = a);
+
+    Map<String, dynamic> customer({List<Map<String, dynamic>> addresses = const [], String? billingPincode}) => {
+      'id': 'c1',
+      'displayName': 'Krupa',
+      'mobile': '9000000000',
+      'gstNumber': '27AAPFU0939F1ZV',
+      'defaultPaymentMode': 'CREDIT',
+      'addresses': addresses,
+      'billingAddressLine1': 'Bhosari MIDC',
+      'billingCity': 'Pune',
+      'billingState': 'MH',
+      'billingPincode': billingPincode,
+    };
+
+    test('client default payment mode maps to the mode code', () {
+      const modes = [
+        Option(id: 'p', code: 'PAID', name: 'Paid'),
+        Option(id: 't', code: 'TBB', name: 'TBB'),
+        Option(id: 'tp', code: 'TO_PAY', name: 'To pay'),
+      ];
+      expect(paymentModeIdFor('CREDIT', modes), 't');
+      expect(paymentModeIdFor('TOPAY', modes), 'tp');
+      expect(paymentModeIdFor('PAID', modes), 'p');
+      expect(paymentModeIdFor('WHATEVER', modes), 't');
+      expect(paymentModeIdFor(null, modes), isNull);
+    });
+
+    test('consignor fill: default pickup address with its pincode id, else billing with its pincode', () {
+      final withAddress = CustomerDetail.fromJson(
+        customer(
+          addresses: [
+            {'status': 'ACTIVE', 'addressUsage': 'DELIVERY', 'addressLine1': 'Drop St', 'pincodeId': 'pin-d', 'isDefaultDelivery': true},
+            {'status': 'ACTIVE', 'addressUsage': 'PICKUP', 'addressLine1': 'Plot 12', 'landmark': 'Gate 2', 'pincodeId': 'pin-p', 'isDefaultPickup': true},
+          ],
+        ),
+      );
+      final f = withAddress.consignorFill();
+      expect([f.name, f.phone, f.address, f.pincodeId, f.pincode, f.gstin], ['Krupa', '9000000000', 'Plot 12, Gate 2', 'pin-p', null, '27AAPFU0939F1ZV']);
+      final g = withAddress.consigneeFill();
+      expect([g.address, g.pincodeId], ['Drop St', 'pin-d']);
+      final billing = CustomerDetail.fromJson(customer(billingPincode: '411026')).consignorFill();
+      expect([billing.address, billing.pincode, billing.pincodeId], ['Bhosari MIDC, Pune, MH', '411026', null]);
+    });
+
+    test('client with no pincode anywhere resolves to null without a request', () async {
+      final adapter = FakeAdapter((_) async => (status: 500, body: null));
+      final repo = BookingRepository(api(adapter));
+      expect(await repo.resolvePincode(CustomerDetail.fromJson(customer()).consignorFill()), isNull);
+      expect(adapter.requests, isEmpty);
+    });
+
+    test('a pincode id is looked up to its 6-digit code; a failed lookup is null', () async {
+      final adapter = FakeAdapter(
+        (r) async => r.path == '/api/v1/global-masters/pincodes/pin-p'
+            ? (status: 200, body: ok({'id': 'pin-p', 'code': '411001'}))
+            : (status: 500, body: errorBody('boom')),
+      );
+      final repo = BookingRepository(api(adapter));
+      expect(await repo.resolvePincode(const PartyFill(name: 'K', phone: '', address: '', pincodeId: 'pin-p')), '411001');
+      expect(await repo.resolvePincode(const PartyFill(name: 'K', phone: '', address: '', pincodeId: 'pin-x')), isNull);
+    });
+
+    test('service days label', () {
+      expect(const Option(id: 'a', code: 'S', name: 'S', deliveryDays: 0).daysLabel, 'Same day');
+      expect(const Option(id: 'a', code: 'S', name: 'S', deliveryDays: 1).daysLabel, '1 day');
+      expect(const Option(id: 'a', code: 'S', name: 'S', deliveryDays: 3).daysLabel, '3 days');
+      expect(const Option(id: 'a', code: 'S', name: 'S').daysLabel, '');
+      expect(Option.fromJson({'id': 'a', 'code': 'S', 'name': 'S', 'deliveryDays': 3}).deliveryDays, 3);
+    });
+
+    test('priceServices: one preview per service; a failure stays on its service', () async {
+      final adapter = FakeAdapter((r) async {
+        final svc = (r.data as Map)['serviceTypeId'];
+        return svc == 'svc-1'
+            ? (status: 200, body: ok({'charges': {'netAmount': 412}}))
+            : (status: 422, body: errorBody('No rate for this lane'));
+      });
+      final repo = BookingRepository(api(adapter));
+      const services = [Option(id: 'svc-1', code: 'STD', name: 'Standard'), Option(id: 'svc-2', code: 'EXP', name: 'Express')];
+      final draft = const BookingDraft().copyWith(senderPincode: '411001', receiverPincode: '442401', weightGrams: '1500');
+      final prices = await repo.priceServices(draft, branchId: 'br-1', services: services, ewayThreshold: 50000);
+      expect(prices.map((p) => [p.service.id, p.net, p.error, p.exact]), [
+        ['svc-1', 412, null, true],
+        ['svc-2', null, 'No rate for this lane', true],
+      ]);
+      expect(adapter.requests.map((r) => (r.data as Map)['serviceTypeId']).toSet(), {'svc-1', 'svc-2'});
+      expect(adapter.requests.every((r) => r.path == '/api/v1/shipments/preview'), isTrue);
+      expect((adapter.requests.first.data as Map)['receiverName'], 'Preview');
+    });
+
+    test('priceServices on a server without the preview endpoint: no net, not exact', () async {
+      final adapter = FakeAdapter((_) async => (status: 404, body: errorBody('Not found')));
+      final repo = BookingRepository(api(adapter));
+      final prices = await repo.priceServices(
+        const BookingDraft(),
+        branchId: 'br-1',
+        services: const [Option(id: 'svc-1', code: 'STD', name: 'Standard')],
+        ewayThreshold: null,
+      );
+      expect([prices.single.net, prices.single.error, prices.single.exact], [null, null, false]);
     });
   });
 }
