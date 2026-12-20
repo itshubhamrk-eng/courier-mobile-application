@@ -60,6 +60,8 @@ void main() {
       bool createTimesOut = false,
       // HTTP status for the dispatch call; 0 = no answer (timeout).
       int dispatchStatus = 200,
+      // PICKUP_DELIVERY_PARTNER for a partner login.
+      String branchType = 'BRANCH',
     }) async {
       final dispatches = <RequestOptions>[];
       final creates = <RequestOptions>[];
@@ -79,7 +81,7 @@ void main() {
                       'id': 'branch-1',
                       'branchCode': 'PUN',
                       'branchName': 'Pune',
-                      'branchType': 'BRANCH',
+                      'branchType': branchType,
                       'assignedHubId': 'hub-1',
                     },
                     {'id': 'hub-1', 'branchCode': 'HUB', 'branchName': 'Central Hub', 'branchType': 'HUB'},
@@ -673,6 +675,62 @@ void main() {
           expect(r.location(), '/thc?manifestId=m1');
         });
       }
+    });
+
+    group('partner login', () {
+      const partner = 'PICKUP_DELIVERY_PARTNER';
+
+      testWidgets('rows change only by scanning; no Select all, no every-piece switch', (tester) async {
+        await open(tester, extra: const [], branchType: partner, codes: ['AWB1-001']);
+        expect(find.text('Central Hub · Hub'), findsOneWidget, reason: 'own hub preselected');
+        expect(find.text('Select all'), findsNothing);
+        expect(find.text('Scan every piece'), findsNothing);
+        await tester.tap(find.text('BK-s1'));
+        await tester.pumpAndSettle();
+        expect(find.text('Select shipments first'), findsOneWidget, reason: 'a tap does not tick');
+        await tester.tap(find.byTooltip('Scan'));
+        await tester.pumpAndSettle();
+        expect(find.text('Create manifest (1)'), findsOneWidget, reason: 'a scan ticks');
+        await tester.tap(find.byTooltip('Close camera'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('BK-s1'));
+        await tester.pumpAndSettle();
+        expect(find.text('Select shipments first'), findsOneWidget, reason: 'a tap takes a ticked row off');
+      });
+
+      testWidgets('every package must be scanned before create; typed labels count', (tester) async {
+        final r = await open(
+          tester,
+          extra: const [],
+          branchType: partner,
+          codes: ['AWB1-001'],
+          shipments: [_shipmentJson('s1', 'AWB1', pkg: 2), _shipmentJson('s2', 'AWB2', pkg: 2)],
+        );
+        await tester.tap(find.byTooltip('Scan'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Close camera'));
+        await tester.pumpAndSettle();
+        await fillPanel(tester);
+        await tapCreate(tester);
+        expect(r.creates, isEmpty);
+        expect(find.text('Scan every package first: BK-s1 (1 of 2).'), findsOneWidget);
+        expect(find.text('Create'), findsNothing, reason: 'no confirm dialog');
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.byKey(const ValueKey('scan-field')));
+        await tester.enterText(find.byKey(const ValueKey('scan-field')), 'BK-s2');
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
+        expect(find.text('Create manifest (1)'), findsOneWidget, reason: 'a bare shipment no. is not a package scan');
+        await tester.enterText(find.byKey(const ValueKey('scan-field')), 'AWB1-002');
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
+        await tapCreate(tester);
+        await tester.tap(find.text('Create'));
+        await settleWithDialog(tester);
+        expect(r.creates, hasLength(1));
+        expect((r.creates.single.data as Map)['shipmentIds'], ['s1']);
+      });
     });
 
     testWidgets('without MANIFEST_DISPATCH: one Create button, no trip details', (tester) async {

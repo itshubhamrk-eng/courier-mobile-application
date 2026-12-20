@@ -72,14 +72,20 @@ void main() {
     };
   }
 
-  testWidgets('vendor login: own dashboard, Pickups tab, no Manifest Create or Finalize', (t) async {
+  testWidgets('vendor login: own dashboard, Pickups tab, Manifest & Dispatch tile, none in the menu', (t) async {
     await pumpSignedInApp(t, server(), roles: const ['BRANCH_MANAGER'], permissions: _perms);
 
     expect(find.text('₹2,450.00'), findsOneWidget, reason: 'earned this month');
     expect(find.text('Open pickups'), findsOneWidget);
+    await t.scrollUntilVisible(
+      find.textContaining('1 new pickup(s) waiting'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.textContaining('1 new pickup(s) waiting'), findsOneWidget);
     expect(find.text('Pickups'), findsWidgets);
     expect(find.text('Manifests'), findsNothing);
+    expect(find.text('Manifest & Dispatch'), findsOneWidget, reason: 'partners send their loads to the hub');
 
     await t.tap(find.byTooltip('Menu'));
     await t.pumpAndSettle();

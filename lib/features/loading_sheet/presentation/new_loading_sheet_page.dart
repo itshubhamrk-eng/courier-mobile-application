@@ -25,6 +25,7 @@ import '../../quick_scan/presentation/short_note_dialog.dart';
 import '../../shipments/data/shipment_models.dart';
 import '../../shipments/data/shipment_repository.dart';
 import '../../thc/data/thc_repository.dart';
+import '../../vendor/data/vendor_repository.dart';
 import '../data/loading_sheet_repository.dart';
 import '../data/manifest_scan_session.dart';
 import 'loading_sheets_page.dart';
@@ -51,6 +52,9 @@ typedef _Trip = ({
 /// then the scan box and everything waiting here. Camera scans also count as out scan
 /// (see [ManifestScanSession]). With MANIFEST_DISPATCH it is Manifest & Dispatch: optional
 /// trip details and Create and dispatch, which dispatches right after the create.
+///
+/// A pickup / delivery partner login loads by scanning only: every package of a shipment must
+/// be scanned (no hand ticks, no Select all, typed codes are package labels) before create.
 class NewLoadingSheetPage extends ConsumerStatefulWidget {
   const NewLoadingSheetPage({super.key});
 
@@ -219,10 +223,29 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
     }
   }
 
+  /// A partner loads by scanning only (see [NewLoadingSheetPage]).
+  bool get _partner => ref.read(isVendorProvider);
+
   /// Add / Enter: an exact shipment no. or AWB, else the only match, else say why not.
+  /// For a partner it is a package label, counted like a camera scan.
   Future<void> _add() async {
     final raw = _scan.text.trim();
     if (raw.isEmpty || _loading) return;
+    if (_partner) {
+      _session.everyPiece = true;
+      final f = _cameraCode(raw);
+      setState(() {
+        _scan.clear();
+        _filter = '';
+      });
+      if (_cameraOn) return;
+      if (f.ok) {
+        showSuccess(context, f.message);
+      } else {
+        showFailure(context, ApiException(ApiErrorKind.validation, f.message));
+      }
+      return;
+    }
     final rows = _visible;
     final hit =
         _stock
@@ -259,6 +282,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
 
   /// Each label from the camera strip ticks its shipment and records it as scanned.
   ScanFeedback _cameraCode(String code) {
+    if (_partner) _session.everyPiece = true;
     final feedback = _session.onCode(code, _stock);
     ScanSound.of(feedback);
     final id = _session.lastAddedId;
@@ -433,6 +457,15 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
         wrongLane(picked, dest.id).isNotEmpty) {
       showWarning(context, 'Fill in the highlighted fields first.');
       return;
+    }
+    if (_partner) {
+      final names = {for (final s in picked) s.trackingNumber: s.displayNo};
+      final missing = _session.incomplete(_selected);
+      if (missing.isNotEmpty) {
+        final list = missing.map((t) => '${names[t.trackingNumber]} (${t.scanned.length} of ${t.quantity})');
+        showWarning(context, 'Scan every package first: ${list.join(', ')}.');
+        return;
+      }
     }
     final ok = await confirmAction(
       context,
@@ -659,7 +692,12 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
     return PickTile(
       key: ValueKey('row-${s.id}'),
       selected: _selected.contains(s.id),
-      onChanged: (v) => setState(() => v ? _selected.add(s.id) : _deselect(s.id)),
+      // A partner ticks by scanning; tapping a ticked row only takes it off.
+      onChanged: !ref.watch(isVendorProvider)
+          ? (v) => setState(() => v ? _selected.add(s.id) : _deselect(s.id))
+          : _selected.contains(s.id)
+          ? (_) => setState(() => _deselect(s.id))
+          : null,
       title: s.displayNo,
       lines: [
         if (stop != null) Text('Next stop: ${branches[stop]?.label ?? 'another branch'}', style: sub),
@@ -883,6 +921,9 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
   @override
   Widget build(BuildContext context) {
     final canDispatch = ref.watch(sessionProvider)?.can(Permissions.manifestDispatch) ?? false;
+    final partner = ref.watch(isVendorProvider);
+    // A partner always scans every package; the switch is not shown to them.
+    if (partner) _session.everyPiece = true;
     final branchState = ref.watch(branchNamesProvider);
     final branches = branchState.value ?? const <String, Branch>{};
     final picked = _picked;
@@ -960,7 +1001,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
                       ),
                     ],
                   ),
-                  if (ref.watch(quickScanAccessProvider).outScan)
+                  if (ref.watch(quickScanAccessProvider).outScan && !partner)
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
                       dense: true,
@@ -975,7 +1016,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
                       Expanded(
                         child: SectionTitle(waiting, icon: Icons.inventory_2_outlined, color: AppColors.purple),
                       ),
-                      if (visible.isNotEmpty)
+                      if (visible.isNotEmpty && !partner)
                         TextButton(
                           onPressed: () => setState(() {
                             if (allVisibleTicked) {

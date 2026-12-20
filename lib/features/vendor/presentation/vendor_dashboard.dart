@@ -9,6 +9,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/ui.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../loading_sheet/presentation/new_loading_sheet_page.dart';
 import '../../masters/data/masters.dart';
 import '../../quick_scan/data/quick_scan_repository.dart';
 import '../../shell/branch_header.dart';
@@ -73,6 +74,9 @@ class _Body extends ConsumerWidget {
       ('Pickups', Icons.inventory_2_outlined, '/pickups', AppColors.primary, true),
       if (can(Permissions.shipmentCreate))
         ('Book Shipment', Icons.add_box_outlined, '/bookings/new', AppColors.indigo, false),
+      // Partners send what they booked to their hub on a manifest, scanning every package.
+      if (can(Permissions.manifestCreate))
+        (manifestCreateLabel(session), Icons.playlist_add_outlined, '/loading-sheets/new', AppColors.purple, false),
       if (scan.inScan) ('Quick In-scan', Icons.move_to_inbox_outlined, '/quick-scan/in', AppColors.green, false),
       if (can(Permissions.deliveryAssign)) ('Generate DRS', Icons.directions_run, '/drs/new', AppColors.orange, false),
       if (can(Permissions.deliveryUpload)) ('Upload POD', Icons.photo_camera_outlined, '/pod', AppColors.pink, false),
