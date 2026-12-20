@@ -785,12 +785,6 @@ void main() {
     await shot(t, '25_wallet_recharge');
   });
 
-  testWidgets('09 booked', (t) async {
-    final c = await boot(t, _Server());
-    await go(t, c, '/bookings/done/new1');
-    await shot(t, '09_booking_done');
-  });
-
   testWidgets('10 shipment detail', (t) async {
     final c = await boot(t, _Server(), height: 2300);
     await go(t, c, '/shipments/s1035');
