@@ -256,7 +256,14 @@ class _Fact extends StatelessWidget {
     children: [
       Icon(icon, size: 15, color: AppColors.textSecondary),
       const SizedBox(width: 4),
-      Text(text, style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+      Flexible(
+        child: Text(
+          text,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+        ),
+      ),
     ],
   );
 }
