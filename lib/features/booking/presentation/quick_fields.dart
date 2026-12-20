@@ -63,12 +63,13 @@ class QuickField extends StatelessWidget {
       child: TextField(
         controller: controller,
         focusNode: focusNode,
-        keyboardType: keyboardType,
         inputFormatters: inputFormatters,
         maxLength: maxLength,
         maxLines: maxLines,
         minLines: 1,
-        textInputAction: maxLines > 1 ? TextInputAction.newline : textInputAction,
+        // A two-line box wraps long text but Enter still moves on (fewer taps).
+        keyboardType: keyboardType ?? TextInputType.text,
+        textInputAction: textInputAction,
         onSubmitted: onSubmitted,
         onChanged: onChanged,
         style: const TextStyle(fontSize: 14, color: AppColors.textPrimary),

@@ -39,6 +39,7 @@ void main() {
     late Map<num, Completer<void>> holdPreview;
     late List<Map<String, dynamic>> areasFor442401;
     late Map<String, dynamic> client;
+    late bool servicesDown;
 
     Future<FakeResponse> server(RequestOptions r) async {
       switch (r.path) {
@@ -52,6 +53,7 @@ void main() {
             }),
           );
         case '/api/v1/master/service-types':
+          if (servicesDown) return (status: 503, body: errorBody('Service unavailable'));
           return (
             status: 200,
             body: ok({
@@ -151,11 +153,12 @@ void main() {
       }
     }
 
-    Future<ProviderContainer> open(WidgetTester tester, {BookingDraft? draft}) async {
+    Future<ProviderContainer> open(WidgetTester tester, {BookingDraft? draft, bool servicesFail = false}) async {
       creates = [];
       previews = [];
       links = [];
       timeoutOnCreate = false;
+      servicesDown = servicesFail;
       holdPreview = {};
       areasFor442401 = [
         {'areaId': 'area-1', 'areaName': 'Ballarpur Road', 'cityName': 'Chandrapur', 'primary': true},
@@ -445,6 +448,24 @@ void main() {
       await tapBook(tester);
       expect(find.text('Required: Declared Value.'), findsOneWidget);
       expect(creates, isEmpty);
+    });
+
+    testWidgets('keyboard Next leaves the Address boxes instead of adding a line', (tester) async {
+      await open(tester);
+      for (final key in ['address', 'consignorAddress']) {
+        final box = tester.widget<TextField>(find.descendant(of: _field(key), matching: find.byType(TextField)));
+        expect(box.textInputAction, TextInputAction.next, reason: key);
+        expect(box.keyboardType, isNot(TextInputType.multiline), reason: '$key: Enter would add a line');
+      }
+    });
+
+    testWidgets('pricing that fails outright says so instead of calculating forever', (tester) async {
+      await open(tester, servicesFail: true);
+      await pickClient(tester);
+      await fillParcel(tester);
+      expect(find.text('Calculating price…'), findsNothing);
+      expect(find.text('Could not price this service.'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('keyboard Next skips the lock and scan icons', (tester) async {

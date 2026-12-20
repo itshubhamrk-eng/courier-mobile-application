@@ -80,6 +80,9 @@ class _BookingPageState extends ConsumerState<BookingPage> {
   String? _wantedKey;
   String? _pricesKey;
   List<ServicePrice>? _prices;
+
+  /// Set when a pricing round failed outright (no network, no service types).
+  String? _priceError;
   ({String key, Future<List<ServicePrice>?> future})? _inflight;
 
   BookingDraft get _d => ref.read(bookingDraftProvider);
@@ -208,19 +211,31 @@ class _BookingPageState extends ConsumerState<BookingPage> {
     final future = () async {
       final branchId = ref.read(sessionProvider)?.operatingBranchId;
       if (branchId == null) return null;
-      final services = await ref.read(serviceTypesProvider.future);
-      final threshold = await _threshold();
-      final prices = await ref
-          .read(bookingRepositoryProvider)
-          .priceServices(_d, branchId: branchId, services: services, ewayThreshold: threshold);
-      if (mounted && round == _round) {
-        setState(() {
-          _prices = prices;
-          _pricesKey = key;
-        });
-        _chooseService(prices);
+      try {
+        final services = await ref.read(serviceTypesProvider.future);
+        final threshold = await _threshold();
+        final prices = await ref
+            .read(bookingRepositoryProvider)
+            .priceServices(_d, branchId: branchId, services: services, ewayThreshold: threshold);
+        if (mounted && round == _round) {
+          setState(() {
+            _prices = prices;
+            _pricesKey = key;
+            _priceError = null;
+          });
+          _chooseService(prices);
+        }
+        return prices;
+      } on Object {
+        if (mounted && round == _round) {
+          setState(() {
+            _prices = null;
+            _pricesKey = key;
+            _priceError = 'Could not price this service.';
+          });
+        }
+        return null;
       }
-      return prices;
     }();
     _inflight = (key: key, future: future);
     return future.whenComplete(() {
@@ -1075,6 +1090,9 @@ class _BookingPageState extends ConsumerState<BookingPage> {
     } else if (!priced) {
       status = 'Calculating price…';
       statusColor = AppColors.textSecondary;
+    } else if (_priceError != null) {
+      status = _priceError!;
+      statusColor = AppColors.danger;
     } else if (price == null || !price.exact) {
       status = 'Price is set on booking';
       statusColor = AppColors.textSecondary;
