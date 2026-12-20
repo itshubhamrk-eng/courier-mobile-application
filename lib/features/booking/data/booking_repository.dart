@@ -235,6 +235,14 @@ class BookingRepository {
   Future<CustomerDetail> customer(String id) =>
       _api.get('/api/v1/customers/$id', parse: (d) => CustomerDetail.fromJson(jMap(d)));
 
+  /// A refused preview's reason: the field messages when the server sent them, else its message.
+  static String _priceError(Object e) {
+    if (e is! ApiException) return 'Could not price this service.';
+    final fields = e.fieldErrors.map((f) => f.message).nonNulls.where((m) => m.isNotEmpty).join(' ');
+    if (fields.isNotEmpty) return fields;
+    return e.message.isNotEmpty ? e.message : 'Could not price this service.';
+  }
+
   /// The 6-digit pincode of a filled party: its own code, else its pincode master id looked up;
   /// null when neither gives one (the caller warns).
   Future<String?> resolvePincode(PartyFill f) async {
@@ -271,10 +279,7 @@ class BookingRepository {
           .catchError(
             (Object e) => e is ApiException && (e.statusCode == 404 || e.statusCode == 405)
                 ? ServicePrice(service: s, exact: false)
-                : ServicePrice(
-                    service: s,
-                    error: e is ApiException && e.message.isNotEmpty ? e.message : 'Could not price this service.',
-                  ),
+                : ServicePrice(service: s, error: _priceError(e)),
           ),
   ]);
 

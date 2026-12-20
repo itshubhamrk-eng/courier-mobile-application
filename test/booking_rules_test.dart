@@ -293,13 +293,29 @@ void main() {
       final withAddress = CustomerDetail.fromJson(
         customer(
           addresses: [
-            {'status': 'ACTIVE', 'addressUsage': 'DELIVERY', 'addressLine1': 'Drop St', 'pincodeId': 'pin-d', 'isDefaultDelivery': true},
-            {'status': 'ACTIVE', 'addressUsage': 'PICKUP', 'addressLine1': 'Plot 12', 'landmark': 'Gate 2', 'pincodeId': 'pin-p', 'isDefaultPickup': true},
+            {
+              'status': 'ACTIVE',
+              'addressUsage': 'DELIVERY',
+              'addressLine1': 'Drop St',
+              'pincodeId': 'pin-d',
+              'isDefaultDelivery': true,
+            },
+            {
+              'status': 'ACTIVE',
+              'addressUsage': 'PICKUP',
+              'addressLine1': 'Plot 12',
+              'landmark': 'Gate 2',
+              'pincodeId': 'pin-p',
+              'isDefaultPickup': true,
+            },
           ],
         ),
       );
       final f = withAddress.consignorFill();
-      expect([f.name, f.phone, f.address, f.pincodeId, f.pincode, f.gstin], ['Krupa', '9000000000', 'Plot 12, Gate 2', 'pin-p', null, '27AAPFU0939F1ZV']);
+      expect(
+        [f.name, f.phone, f.address, f.pincodeId, f.pincode, f.gstin],
+        ['Krupa', '9000000000', 'Plot 12, Gate 2', 'pin-p', null, '27AAPFU0939F1ZV'],
+      );
       final g = withAddress.consigneeFill();
       expect([g.address, g.pincodeId], ['Drop St', 'pin-d']);
       final billing = CustomerDetail.fromJson(customer(billingPincode: '411026')).consignorFill();
@@ -320,7 +336,10 @@ void main() {
             : (status: 500, body: errorBody('boom')),
       );
       final repo = BookingRepository(api(adapter));
-      expect(await repo.resolvePincode(const PartyFill(name: 'K', phone: '', address: '', pincodeId: 'pin-p')), '411001');
+      expect(
+        await repo.resolvePincode(const PartyFill(name: 'K', phone: '', address: '', pincodeId: 'pin-p')),
+        '411001',
+      );
       expect(await repo.resolvePincode(const PartyFill(name: 'K', phone: '', address: '', pincodeId: 'pin-x')), isNull);
     });
 
@@ -336,12 +355,24 @@ void main() {
       final adapter = FakeAdapter((r) async {
         final svc = (r.data as Map)['serviceTypeId'];
         return svc == 'svc-1'
-            ? (status: 200, body: ok({'charges': {'netAmount': 412}}))
+            ? (
+                status: 200,
+                body: ok({
+                  'charges': {'netAmount': 412},
+                }),
+              )
             : (status: 422, body: errorBody('No rate for this lane'));
       });
       final repo = BookingRepository(api(adapter));
-      const services = [Option(id: 'svc-1', code: 'STD', name: 'Standard'), Option(id: 'svc-2', code: 'EXP', name: 'Express')];
-      final draft = const BookingDraft().copyWith(senderPincode: '411001', receiverPincode: '442401', weightGrams: '1500');
+      const services = [
+        Option(id: 'svc-1', code: 'STD', name: 'Standard'),
+        Option(id: 'svc-2', code: 'EXP', name: 'Express'),
+      ];
+      final draft = const BookingDraft().copyWith(
+        senderPincode: '411001',
+        receiverPincode: '442401',
+        weightGrams: '1500',
+      );
       final prices = await repo.priceServices(draft, branchId: 'br-1', services: services, ewayThreshold: 50000);
       expect(prices.map((p) => [p.service.id, p.net, p.error, p.exact]), [
         ['svc-1', 412, null, true],
@@ -350,6 +381,29 @@ void main() {
       expect(adapter.requests.map((r) => (r.data as Map)['serviceTypeId']).toSet(), {'svc-1', 'svc-2'});
       expect(adapter.requests.every((r) => r.path == '/api/v1/shipments/preview'), isTrue);
       expect((adapter.requests.first.data as Map)['receiverName'], 'Preview');
+    });
+
+    test('priceServices: a validation refusal shows the field message, not the generic one', () async {
+      final adapter = FakeAdapter(
+        (_) async => (
+          status: 400,
+          body: {
+            'success': false,
+            'message': 'Request validation failed',
+            'errorCode': 'VALIDATION_ERROR',
+            'errors': [
+              {'field': 'declaredValue', 'message': 'Declared Value is required'},
+            ],
+          },
+        ),
+      );
+      final prices = await BookingRepository(api(adapter)).priceServices(
+        const BookingDraft(),
+        branchId: 'br-1',
+        services: const [Option(id: 'svc-1', code: 'STD', name: 'Standard')],
+        ewayThreshold: null,
+      );
+      expect(prices.single.error, 'Declared Value is required');
     });
 
     test('priceServices on a server without the preview endpoint: no net, not exact', () async {

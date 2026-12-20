@@ -429,6 +429,24 @@ void main() {
       expect(container.read(bookingDraftProvider).pickupId, isNull);
     });
 
+    testWidgets('no price until Declared Value is above zero; zero counts as missing', (tester) async {
+      await open(tester);
+      await pickClient(tester);
+      await type(tester, 'weight', '1500');
+      await type(tester, 'consignee', 'Ravi');
+      await type(tester, 'receiverPincode', '442401');
+      await type(tester, 'phone', '9876543210');
+      await type(tester, 'address', 'Station Road');
+      await type(tester, 'declared', '0');
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pumpAndSettle();
+      expect(previews, isEmpty, reason: 'the server refuses a preview without a declared value');
+      expect(find.text('Enter the receiver pincode, weight and declared value to see the price'), findsOneWidget);
+      await tapBook(tester);
+      expect(find.text('Required: Declared Value.'), findsOneWidget);
+      expect(creates, isEmpty);
+    });
+
     testWidgets('keyboard Next skips the lock and scan icons', (tester) async {
       await open(tester);
       await type(tester, 'weight', '1500');

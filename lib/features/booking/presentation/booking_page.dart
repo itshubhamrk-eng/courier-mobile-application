@@ -169,7 +169,8 @@ class _BookingPageState extends ConsumerState<BookingPage> {
   /// What the price depends on; null until the inputs can be priced.
   static String? _priceKey(BookingDraft d) {
     if (!_sixDigits.hasMatch(d.senderPincode) || !_sixDigits.hasMatch(d.receiverPincode)) return null;
-    if (d.piecesCount < 1 || d.weightKg <= 0) return null;
+    // The server refuses a preview without a declared value above zero.
+    if (d.piecesCount < 1 || d.weightKg <= 0 || (d.declaredValue ?? 0) <= 0) return null;
     return [
       d.senderPincode,
       d.receiverPincode,
@@ -346,7 +347,7 @@ class _BookingPageState extends ConsumerState<BookingPage> {
     if (!_sixDigits.hasMatch(d.receiverPincode)) ('Receiver Pincode', _F.receiverPincode),
     if (d.address.trim().isEmpty) ('Address', _F.address),
     if (d.phone.length != 10) ('Phone', _F.phone),
-    if (d.declaredValue == null || d.declaredValue! < 0) ('Declared Value', _F.declared),
+    if ((d.declaredValue ?? 0) <= 0) ('Declared Value', _F.declared),
   ];
 
   Future<void> _book({required bool print}) async {
@@ -1069,7 +1070,7 @@ class _BookingPageState extends ConsumerState<BookingPage> {
     final String status;
     Color statusColor = AppColors.textPrimary;
     if (key == null) {
-      status = 'Enter the receiver pincode, pieces and weight to see the price';
+      status = 'Enter the receiver pincode, weight and declared value to see the price';
       statusColor = AppColors.textSecondary;
     } else if (!priced) {
       status = 'Calculating price…';
