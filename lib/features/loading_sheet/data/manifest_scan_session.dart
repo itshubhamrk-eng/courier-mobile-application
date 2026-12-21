@@ -70,10 +70,19 @@ class ManifestScanSession {
     return ScanFeedback('${s.displayNo} scanned.', ok: true);
   }
 
-  /// Selected ids to send as out-scanned: scanned, still selected, and (every-piece) complete.
+  /// Selected ids to send as out-scanned with the create: scanned, still selected, and every
+  /// package label scanned. The server records every package of a listed shipment as loaded,
+  /// so a shipment with labels still unscanned never goes here, in either mode.
   List<String> outScanIds(Set<String> selected) => [
     for (final id in selected)
-      if (_scanned.contains(id) && (!everyPiece || (_tallies[id]?.complete ?? false))) id,
+      if (_scanned.contains(id) && (_tallies[id]?.complete ?? false)) id,
+  ];
+
+  /// Selected, scanned shipments with package labels still unscanned (either mode). Only the
+  /// labels in their tallies may be out-scanned.
+  List<PackageTally> partial(Set<String> selected) => [
+    for (final id in selected)
+      if (_scanned.contains(id) && _tallies[id] != null && !_tallies[id]!.complete) _tallies[id]!,
   ];
 
   /// Every-piece mode: selected, partly scanned shipments still missing pieces.

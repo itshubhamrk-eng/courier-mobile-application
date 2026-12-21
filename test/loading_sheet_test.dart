@@ -36,6 +36,7 @@ void main() {
         List<RequestOptions> shorts,
         List<RequestOptions> hired,
         List<RequestOptions> dispatches,
+        List<RequestOptions> outScans,
         int Function() loads,
         String Function() location,
       })
@@ -62,8 +63,11 @@ void main() {
       int dispatchStatus = 200,
       // PICKUP_DELIVERY_PARTNER for a partner login.
       String branchType = 'BRANCH',
+      // Out-scan answer per label; null = success.
+      String? Function(String label)? outScanRefusal,
     }) async {
       final dispatches = <RequestOptions>[];
+      final outScans = <RequestOptions>[];
       final creates = <RequestOptions>[];
       final shorts = <RequestOptions>[];
       final hired = <RequestOptions>[];
@@ -130,6 +134,20 @@ void main() {
                 status: 200,
                 body: ok({'manifestId': 'm1', 'manifestNumber': 'LS-1', 'status': 'DISPATCHED', 'vehicleId': 'v1'}),
               );
+            case '/api/v1/hub-operations/out-scan':
+              outScans.add(r);
+              final labels = ((r.data as Map)['trackingNumbers'] as List).cast<String>();
+              return (
+                status: 200,
+                body: ok([
+                  for (final l in labels)
+                    {
+                      'reference': l,
+                      'success': outScanRefusal?.call(l) == null,
+                      'message': outScanRefusal?.call(l) ?? 'Out-scanned.',
+                    },
+                ]),
+              );
             case '/api/v1/hub-operations/exceptions':
               final outcome = shortOutcome?.call(shorts.length) ?? 0;
               shorts.add(r);
@@ -168,6 +186,7 @@ void main() {
         shorts: shorts,
         hired: hired,
         dispatches: dispatches,
+        outScans: outScans,
         loads: () => stockLoads,
         location: () {
           // A pushed page is the last match; the list's own uri stays on the page below.
@@ -338,7 +357,13 @@ void main() {
       await tester.enterText(find.byType(TextField).last, 'damaged');
       await tester.tap(find.text('Out Scan short'));
       await settleWithDialog(tester);
-      expect((r.creates.single.data as Map)['outScannedShipmentIds'], ['s1']);
+      expect(
+        (r.creates.single.data as Map).containsKey('outScannedShipmentIds'),
+        isFalse,
+        reason: 'the create out-scans every package of a listed shipment; only one label was scanned',
+      );
+      expect((r.outScans.single.data as Map)['trackingNumbers'], ['AWB1-001']);
+      expect((r.outScans.single.data as Map)['manifestId'], 'm1');
       expect(r.shorts, hasLength(1));
       final b = r.shorts.single.data as Map;
       expect(b['shipmentId'], 's1');
@@ -358,8 +383,12 @@ void main() {
       await tester.tap(find.text('Create'));
       await settleWithDialog(tester);
       expect((r.creates.single.data as Map)['outScannedShipmentIds'], ['s2']);
+      expect((r.outScans.single.data as Map)['trackingNumbers'], ['AWB1-001']);
       expect(r.shorts, isEmpty);
-      expect(find.text('Not all pieces scanned: BK-s1 goes on the manifest without out scan.'), findsOneWidget);
+      expect(
+        find.text('BK-s1: 1 of 3 packages out scanned. Out scan the rest on Manifest Finalize before dispatch.'),
+        findsOneWidget,
+      );
     });
 
     Future<void> createShort(WidgetTester tester) async {
@@ -431,7 +460,7 @@ void main() {
       expect(r.shorts, isEmpty);
     });
 
-    testWidgets('old server with shorts: no short note raised, folded into the warning dialog', (tester) async {
+    testWidgets('refused label out scan: no short note raised, said in the warning dialog', (tester) async {
       final r = await open(
         tester,
         extra: exception,
@@ -439,12 +468,42 @@ void main() {
         everyPiece: true,
         shipments: shortShipments,
         created: {'id': 'm1', 'manifestNumber': 'LS-1', 'status': 'CREATED'},
+        outScanRefusal: (_) => 'Not on this Manifest Creation.',
       );
       await createShort(tester);
+      expect(r.outScans, hasLength(1));
       expect(r.shorts, isEmpty);
-      expect(find.text('The out scan was not recorded. Out scan these shipments in Quick Scan.'), findsOneWidget);
-      expect(find.textContaining('Short shipments (BK-s1)'), findsOneWidget);
+      expect(
+        find.text('BK-s1: out scan not recorded (Not on this Manifest Creation.). Out scan it on Manifest Finalize.'),
+        findsOneWidget,
+      );
       expect(find.text('Short note not saved'), findsNothing);
+    });
+
+    testWidgets('one label of a 3-package shipment: only that label is out scanned, not the shipment', (tester) async {
+      final r = await open(
+        tester,
+        extra: outScan,
+        codes: ['AWB1-001', 'AWB2'],
+        shipments: shortShipments,
+        created: {'id': 'm1', 'manifestNumber': 'LS-1', 'status': 'CREATED', 'outScannedCount': 1},
+      );
+      await tester.tap(find.byTooltip('Scan'));
+      await tester.pumpAndSettle();
+      expect(find.text('Scanned 1 of 3'), findsOneWidget, reason: 'hub staff see how far it got');
+      await fillPanel(tester);
+      await tapCreate(tester);
+      await tester.tap(find.text('Create'));
+      await settleWithDialog(tester);
+      final body = r.creates.single.data as Map;
+      expect(body['shipmentIds'], unorderedEquals(['s1', 's2']));
+      expect(body['outScannedShipmentIds'], ['s2'], reason: 'only fully scanned shipments go out whole');
+
+      expect((r.outScans.single.data as Map)['trackingNumbers'], ['AWB1-001']);
+      expect(
+        find.text('BK-s1: 1 of 3 packages out scanned. Out scan the rest on Manifest Finalize before dispatch.'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('not-recorded warning stays until closed', (tester) async {

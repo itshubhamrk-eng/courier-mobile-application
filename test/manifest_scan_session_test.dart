@@ -8,19 +8,23 @@ ShipmentSummary _s(String id, String awb, {int? packages = 3}) =>
 void main() {
   final eligible = [_s('s1', 'A'), _s('s2', 'B', packages: 1)];
 
-  test('single mode: one label of a 3-piece shipment out-scans it', () {
+  test('single mode: one label of a 3-piece shipment ticks it but only that label is out-scanned', () {
     final m = ManifestScanSession();
     final fb = m.onCode('A-002', eligible);
     expect(fb.ok, isTrue);
     expect(m.lastAddedId, 's1');
     expect(m.isScanned('s1'), isTrue);
-    expect(m.outScanIds({'s1'}), ['s1']);
+    expect(m.outScanIds({'s1'}), isEmpty, reason: 'the server would record all 3 packages as loaded');
+    expect(m.partial({'s1'}).single.scanned, {2});
   });
 
-  test('single mode accepts the shipment-level code too', () {
+  test('single mode accepts the shipment-level code too, but it out-scans no package', () {
     final m = ManifestScanSession();
     expect(m.onCode('A', eligible).ok, isTrue);
-    expect(m.outScanIds({'s1'}), ['s1']);
+    expect(m.outScanIds({'s1'}), isEmpty);
+    expect(m.partial({'s1'}).single.scanned, isEmpty);
+    expect(m.onCode('B', eligible).ok, isTrue);
+    expect(m.outScanIds({'s2'}), ['s2'], reason: 'one package, so the shipment code is its label');
   });
 
   test('every piece: needs all pieces', () {
@@ -43,23 +47,24 @@ void main() {
     expect(m.outScanIds({'s2'}), ['s2']);
   });
 
-  test('toggling everyPiece recomputes', () {
+  test('toggling everyPiece: a shipment goes out whole only once every label is scanned', () {
     final m = ManifestScanSession();
     m.onCode('A-001', eligible);
-    expect(m.outScanIds({'s1'}), ['s1']);
-    m.everyPiece = true;
     expect(m.outScanIds({'s1'}), isEmpty);
+    m.everyPiece = true;
     m.onCode('A-002', eligible);
     m.onCode('A-003', eligible);
     m.everyPiece = false;
     expect(m.outScanIds({'s1'}), ['s1']);
+    expect(m.partial({'s1'}), isEmpty);
   });
 
   test('hand-ticked, never scanned is not out-scanned; deselected scanned is not either', () {
     final m = ManifestScanSession();
-    m.onCode('A-001', eligible);
-    expect(m.outScanIds({'s1', 's2'}), ['s1']);
-    expect(m.outScanIds({'s2'}), isEmpty);
+    m.onCode('B', eligible);
+    expect(m.outScanIds({'s1', 's2'}), ['s2']);
+    expect(m.outScanIds({'s1'}), isEmpty);
+    expect(m.partial({'s1'}), isEmpty);
   });
 
   test('not eligible and duplicates', () {

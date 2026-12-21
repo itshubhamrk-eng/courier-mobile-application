@@ -18,6 +18,7 @@ import '../../../core/widgets/ui.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../auth/data/session.dart';
 import '../../masters/data/masters.dart';
+import '../../quick_scan/data/package_tally.dart';
 import '../../quick_scan/presentation/package_label_list.dart';
 import '../../quick_scan/data/quick_scan_repository.dart';
 import '../../quick_scan/data/short_note.dart';
@@ -486,20 +487,18 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
     );
     if (!ok || !mounted) return;
 
-    // Out scan only what was scanned here, and only for staff allowed to out scan.
+    // Out scan only what was scanned here, and only for staff allowed to out scan. The create
+    // records every package of a listed shipment as loaded, so only fully scanned shipments go
+    // with it; a partly scanned one has just its scanned labels out scanned, after the create.
     final access = ref.read(quickScanAccessProvider);
-    var outIds = access.outScan ? _session.outScanIds(_selected) : <String>[];
+    final outIds = access.outScan ? _session.outScanIds(_selected) : <String>[];
+    final partial = access.outScan ? _session.partial(_selected) : <PackageTally>[];
+    final byAwb = {for (final s in picked) s.trackingNumber: s};
     final shorts = <String, String>{}; // shipment id -> remarks for the SHORT exception
-    final withoutOutScan = <String>[];
-    if (access.outScan) {
-      final byAwb = {for (final s in picked) s.trackingNumber: s};
+    if (access.outScan && access.raiseException) {
       for (final t in _session.incomplete(_selected)) {
         final s = byAwb[t.trackingNumber];
         if (s == null) continue;
-        if (!access.raiseException) {
-          withoutOutScan.add(s.displayNo);
-          continue;
-        }
         final note = await showDialog<String>(
           context: context,
           builder: (_) => ShortNoteDialog(
@@ -511,13 +510,6 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
         );
         if (note == null || !mounted) return; // keep scanning
         shorts[s.id] = shortRemarks(t, note, verb: 'loaded');
-      }
-      if (shorts.isNotEmpty) {
-        final all = {...outIds, ...shorts.keys};
-        outIds = [
-          for (final s in picked)
-            if (all.contains(s.id)) s.id,
-        ];
       }
     }
 
@@ -553,30 +545,32 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
           title: 'Manifest created',
         );
       }
-      // The backend out-scans all or nothing: if it did not record the out scan, a short note
-      // must not be raised for a shipment that was never out scanned.
+      // The backend out-scans the listed shipments all or nothing.
       final notRecorded = outIds.isNotEmpty && (sheet.outScannedCount ?? -1) < outIds.length;
       final awbOf = {for (final s in picked) s.id: s.displayNo};
+      final labelNotes = <String>[];
+      final labelsRecorded = await _outScanLabels(sheet.id, partial, byAwb, labelNotes);
       final failed = <String>[]; // shipment ids with a definite failure
       final unconfirmed = <String>[]; // shipment ids whose outcome is unknown
-      if (!notRecorded) {
-        for (final e in shorts.entries) {
-          try {
-            await ref
-                .read(quickScanRepositoryProvider)
-                .raiseShort(shipmentId: e.key, branchId: _branchId, remarks: e.value);
-          } on ApiException catch (err) {
-            (err.outcomeUnknown ? unconfirmed : failed).add(e.key);
-          }
+      // A short note only for a shipment whose scanned labels were recorded as out scanned.
+      for (final e in shorts.entries) {
+        if (!labelsRecorded.contains(e.key)) continue;
+        try {
+          await ref
+              .read(quickScanRepositoryProvider)
+              .raiseShort(shipmentId: e.key, branchId: _branchId, remarks: e.value);
+        } on ApiException catch (err) {
+          (err.outcomeUnknown ? unconfirmed : failed).add(e.key);
         }
       }
       if (!mounted) return;
       final notes = [
         if (notRecorded) 'The out scan was not recorded. Out scan these shipments in Quick Scan.',
-        if (notRecorded && shorts.isNotEmpty)
-          'Short shipments (${shorts.keys.map((k) => awbOf[k]).join(', ')}) must be out scanned in Quick Scan, '
-              'where the short note is recorded.',
-        for (final no in withoutOutScan) 'Not all pieces scanned: $no goes on the manifest without out scan.',
+        ...labelNotes,
+        for (final t in partial)
+          if (labelsRecorded.contains(byAwb[t.trackingNumber]?.id) && !shorts.containsKey(byAwb[t.trackingNumber]?.id))
+            '${byAwb[t.trackingNumber]?.displayNo}: ${t.scanned.length} of ${t.quantity} packages out scanned. '
+                'Out scan the rest on Manifest Finalize before dispatch.',
       ];
       if (notes.isNotEmpty) {
         await showDialog<void>(
@@ -630,6 +624,55 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
         await _loadStock();
       }
     }
+  }
+
+  /// Out scans the scanned labels of partly scanned shipments on the new manifest. Returns the
+  /// ids of shipments whose labels the server recorded (a shipment with no label scanned counts:
+  /// there was nothing to record); adds a note for each one it did not.
+  Future<Set<String>> _outScanLabels(
+    String manifestId,
+    List<PackageTally> partial,
+    Map<String, ShipmentSummary> byAwb,
+    List<String> notes,
+  ) async {
+    final recorded = <String>{};
+    final labels = <(String, String)>[]; // (shipment id, label)
+    for (final t in partial) {
+      final id = byAwb[t.trackingNumber]?.id;
+      if (id == null) continue;
+      if (t.scanned.isEmpty) recorded.add(id);
+      for (final n in t.scanned.toList()..sort()) {
+        labels.add((id, t.packageId(n)));
+      }
+    }
+    if (labels.isEmpty) return recorded;
+    final refused = <String, String>{}; // shipment id -> reason
+    try {
+      final outcomes = await ref
+          .read(thcRepositoryProvider)
+          .outScan(manifestId: manifestId, hubBranchId: _branchId, awbs: [for (final l in labels) l.$2]);
+      for (var i = 0; i < labels.length; i++) {
+        final o = i < outcomes.length ? outcomes[i] : null;
+        if (o == null) {
+          refused.putIfAbsent(labels[i].$1, () => 'no answer');
+        } else if (!o.success && !(o.message ?? '').startsWith('Already out-scanned')) {
+          refused.putIfAbsent(labels[i].$1, () => o.message ?? 'refused');
+        }
+      }
+    } on ApiException catch (e) {
+      for (final l in labels) {
+        refused.putIfAbsent(l.$1, () => e.outcomeUnknown ? 'no answer' : (e.message.isEmpty ? 'refused' : e.message));
+      }
+    }
+    final noOf = {for (final s in byAwb.values) s.id: s.displayNo};
+    for (final (id, _) in labels) {
+      if (recorded.contains(id) || refused.containsKey(id)) continue;
+      recorded.add(id);
+    }
+    for (final e in refused.entries) {
+      notes.add('${noOf[e.key]}: out scan not recorded (${e.value}). Out scan it on Manifest Finalize.');
+    }
+    return recorded;
   }
 
   /// Short notes that failed after the manifest was created: offer a retry for the definite
@@ -691,7 +734,9 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
 
   String _scannedLabel(String id) {
     final t = _session.tallyOf(id);
-    return _session.everyPiece && t != null && !t.complete ? 'Scanned ${t.scanned.length} of ${t.quantity}' : 'Scanned';
+    // Hub staff out scan by package, so a partly scanned shipment shows how far it got.
+    final counts = _session.everyPiece || ref.watch(quickScanAccessProvider).outScan;
+    return counts && t != null && !t.complete ? 'Scanned ${t.scanned.length} of ${t.quantity}' : 'Scanned';
   }
 
   Widget _row(ShipmentSummary s, Map<String, Branch> branches) {
