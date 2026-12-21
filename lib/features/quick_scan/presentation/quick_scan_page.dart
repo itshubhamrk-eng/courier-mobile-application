@@ -61,8 +61,6 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
   bool _loading = false;
   bool _submitting = false;
 
-  /// An out-scan answer was lost, so "already out-scanned" on the next try is our own scan.
-  bool _outScanMaybeSent = false;
   _Done? _done;
 
   /// Shown under the scan box, never as a snack bar: that would cover the submit button.
@@ -113,7 +111,6 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
         _shipment = s;
         _sheet = sheet;
         _tally = tally;
-        _outScanMaybeSent = false;
       });
       if (_problem == null) {
         final r = _count(code, typed: false, sound: false);
@@ -215,7 +212,6 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
     _tally = null;
     _done = null;
     _feedback = null;
-    _outScanMaybeSent = false;
     _cameraOn = false;
     _input.clear();
   });
@@ -316,19 +312,21 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
     if (manifestId == null) {
       throw const ApiException(ApiErrorKind.validation, 'This shipment is not on a manifest.');
     }
-    try {
-      final outcome =
-          (await ref
-                  .read(thcRepositoryProvider)
-                  .outScan(manifestId: manifestId, hubBranchId: _branchId!, awbs: [t.trackingNumber]))
-              .firstOrNull;
-      final alreadyOurs = _outScanMaybeSent && (outcome?.message ?? '').startsWith('Already out-scanned');
-      if (outcome == null || (!outcome.success && !alreadyOurs)) {
-        throw ApiException(ApiErrorKind.validation, outcome?.message ?? 'The shipment could not be out scanned.');
-      }
-    } on ApiException catch (e) {
-      if (e.outcomeUnknown) _outScanMaybeSent = true;
-      rethrow;
+    // The server out-scans package by package and refuses a bare AWB for a shipment
+    // with more than one package, so send each label that was scanned here.
+    final outcomes = await ref
+        .read(thcRepositoryProvider)
+        .outScan(
+          manifestId: manifestId,
+          hubBranchId: _branchId!,
+          awbs: [for (final n in t.scanned.toList()..sort()) t.packageId(n)],
+        );
+    // A label already out (an earlier lost answer, or out-scanned on Manifest Create) is out.
+    final refused = outcomes
+        .where((o) => !o.success && !(o.message ?? '').startsWith('Already out-scanned'))
+        .firstOrNull;
+    if (outcomes.isEmpty || refused != null) {
+      throw ApiException(ApiErrorKind.validation, refused?.message ?? 'The shipment could not be out scanned.');
     }
     await _finish(remarks, asException: true);
   }

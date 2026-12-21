@@ -323,7 +323,9 @@ void main() {
       final body = outScans.single.data as Map;
       expect(body['manifestId'], 'm1');
       expect(body['hubBranchId'], 'branch-1');
-      expect(body['trackingNumbers'], ['AWB100']);
+      expect(body['trackingNumbers'], [
+        for (var n = 1; n <= 8; n++) 'AWB100-00$n',
+      ], reason: 'the server out-scans package by package; a bare AWB is refused for a multi-package shipment');
       expect(exceptions, hasLength(1));
       expect(find.textContaining('The scan is saved, but the short note is not'), findsOneWidget);
       await t.ensureVisible(find.text('Save note again'));
@@ -331,6 +333,28 @@ void main() {
       await t.pumpAndSettle();
       expect(exceptions, hasLength(2));
       expect(outScans, hasLength(1));
+    });
+
+    testWidgets('full out scan sends every label; one refused label fails it, already out-scanned is fine', (t) async {
+      await open(
+        t,
+        server(
+          _shipment(qty: 3, status: 'MANIFEST_CREATED', next: 'branch-2'),
+          outResult: const [
+            {'reference': 'AWB100-001', 'success': false, 'message': 'Already out-scanned.'},
+            {'reference': 'AWB100-002', 'success': true},
+            {'reference': 'AWB100-003', 'success': false, 'message': 'Not on this Manifest Creation.'},
+          ],
+        ),
+        '/quick-scan/out',
+        perms: _hubPerms,
+      );
+      await scanUpTo(t, 3);
+      await submit(t, 'Out Scan');
+
+      expect((outScans.single.data as Map)['trackingNumbers'], ['AWB100-001', 'AWB100-002', 'AWB100-003']);
+      expect(find.textContaining('Not on this Manifest Creation.'), findsWidgets);
+      expect(find.text('Out Scan done'), findsNothing);
     });
 
     testWidgets('a short out scan needs the exception permission', (t) async {
