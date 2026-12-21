@@ -48,6 +48,7 @@ dependencies:
   razorpay_flutter: ^1.4.7
   share_plus: ^13.3.1
   audioplayers: ^6.8.1
+  print_bluetooth_thermal: ^1.2.5
 
 dev_dependencies:
   flutter_test:

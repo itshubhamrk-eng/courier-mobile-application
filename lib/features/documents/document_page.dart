@@ -6,6 +6,7 @@ import 'package:printing/printing.dart';
 
 import '../../core/widgets/state_views.dart';
 import '../../core/widgets/ui.dart';
+import '../printer/thermal_print_sheet.dart';
 import 'document_service.dart';
 import 'pdf_documents.dart';
 
@@ -17,16 +18,26 @@ Future<void> openDocument(
   required String title,
   required String fileName,
   required Future<Uint8List> Function() build,
+  bool bluetoothLabels = false,
 }) => Navigator.of(context).push(
   MaterialPageRoute<void>(
-    builder: (_) => DocumentPage(title: title, fileName: fileName, build: build),
+    builder: (_) => DocumentPage(title: title, fileName: fileName, build: build, bluetoothLabels: bluetoothLabels),
   ),
 );
 
 class DocumentPage extends StatefulWidget {
-  const DocumentPage({super.key, required this.title, required this.fileName, required this.build});
+  const DocumentPage({
+    super.key,
+    required this.title,
+    required this.fileName,
+    required this.build,
+    this.bluetoothLabels = false,
+  });
 
   final String title;
+
+  /// 72×60 mm labels: also offer printing straight to a Bluetooth label printer.
+  final bool bluetoothLabels;
   final String fileName;
   final Future<Uint8List> Function() build;
 
@@ -39,7 +50,21 @@ class _DocumentPageState extends State<DocumentPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(flexibleSpace: const AppBarGradient(), title: Text(widget.title)),
+    appBar: AppBar(
+      flexibleSpace: const AppBarGradient(),
+      title: Text(widget.title),
+      actions: [
+        if (widget.bluetoothLabels)
+          IconButton(
+            tooltip: 'Bluetooth print',
+            icon: const Icon(Icons.bluetooth),
+            onPressed: () async {
+              final pdf = await _pdf;
+              if (context.mounted) await showThermalPrintSheet(context, pdf);
+            },
+          ),
+      ],
+    ),
     body: FutureBuilder<Uint8List>(
       future: _pdf,
       builder: (context, snap) {
@@ -83,4 +108,5 @@ Future<void> openLabels(
   title: 'Labels $shipmentNumber · ${size.title}',
   fileName: 'label-$shipmentNumber-${size.name}.pdf',
   build: () => ref.read(documentServiceProvider).label(shipmentId, size: size),
+  bluetoothLabels: size == LabelSize.thermal72x60,
 );
