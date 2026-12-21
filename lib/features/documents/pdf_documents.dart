@@ -225,143 +225,291 @@ List<String> labelTexts(LabelData d, int n) {
   ];
 }
 
-/// One 4×6 inch label per package.
-Future<Uint8List> buildLabels(LabelData d, pw.ThemeData theme) {
+/// Label stock the app prints on.
+enum LabelSize {
+  /// 4×6 inch shipping label (A6-like), printed through the system print dialog.
+  inch4x6('4 × 6 in'),
+
+  /// 72×60 mm sticker on a 3-inch thermal label printer (DCode 4B-2043PB roll).
+  thermal72x60('72 × 60 mm');
+
+  const LabelSize(this.title);
+  final String title;
+}
+
+/// One label per package, on [size] stock.
+Future<Uint8List> buildLabels(LabelData d, pw.ThemeData theme, {LabelSize size = LabelSize.inch4x6}) {
   final doc = pw.Document(theme: theme, title: 'Label ${shipmentNo(d.shipmentNumber, d.trackingNumber)}');
-  final count = _labelCount(d);
-  const small = pw.TextStyle(fontSize: 7, color: PdfColors.grey700);
-  for (var n = 1; n <= count; n++) {
-    final t = labelText(d, n);
-    doc.addPage(
-      pw.Page(
-        pageFormat: const PdfPageFormat(4 * PdfPageFormat.inch, 6 * PdfPageFormat.inch, marginAll: 10),
-        build: (_) => pw.Container(
-          decoration: pw.BoxDecoration(border: pw.Border.all(width: 1.2)),
-          child: pw.Column(
-            crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-            children: [
-              pw.Container(
-                padding: const pw.EdgeInsets.all(6),
-                color: PdfColors.black,
-                child: pw.Row(
-                  mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                  children: [
-                    pw.Text(
-                      t.company,
-                      style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 11),
-                    ),
-                    pw.Text(t.service, style: const pw.TextStyle(color: PdfColors.white, fontSize: 9)),
-                  ],
-                ),
-              ),
-              pw.Padding(
-                padding: const pw.EdgeInsets.fromLTRB(8, 8, 8, 4),
-                child: pw.Row(
-                  crossAxisAlignment: pw.CrossAxisAlignment.end,
-                  children: [
-                    pw.Expanded(
-                      child: pw.Column(
-                        crossAxisAlignment: pw.CrossAxisAlignment.start,
-                        children: [
-                          pw.Text('SHIPMENT NO.', style: small),
-                          pw.Text(t.shipmentNo, style: pw.TextStyle(fontSize: 20, fontWeight: pw.FontWeight.bold)),
-                        ],
-                      ),
-                    ),
-                    pw.Column(
-                      crossAxisAlignment: pw.CrossAxisAlignment.end,
-                      children: [
-                        pw.Text('BOOKING DATE', style: small),
-                        pw.Text(t.bookingDate, style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold)),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              pw.Padding(
-                // Wider side margins keep a quiet zone so scanners read the bars reliably.
-                padding: const pw.EdgeInsets.fromLTRB(16, 2, 16, 8),
-                child: pw.BarcodeWidget(
-                  barcode: pw.Barcode.code128(),
-                  data: labelBarcode(d, n),
-                  height: 70,
-                  drawText: false,
-                ),
-              ),
-              pw.Container(
-                padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                decoration: const pw.BoxDecoration(
-                  border: pw.Border(top: pw.BorderSide(width: 0.8), bottom: pw.BorderSide(width: 0.8)),
-                ),
-                child: pw.Row(
-                  crossAxisAlignment: pw.CrossAxisAlignment.start,
-                  children: [
-                    pw.Expanded(
-                      child: pw.Column(
-                        crossAxisAlignment: pw.CrossAxisAlignment.start,
-                        children: [
-                          pw.Text('DESTINATION', style: small),
-                          pw.Text(t.destination, style: pw.TextStyle(fontSize: 15, fontWeight: pw.FontWeight.bold)),
-                        ],
-                      ),
-                    ),
-                    pw.Column(
-                      crossAxisAlignment: pw.CrossAxisAlignment.end,
-                      children: [
-                        pw.Text('PKG', style: small),
-                        pw.Text(t.pkg, style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold)),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              pw.Padding(
-                padding: const pw.EdgeInsets.all(8),
-                child: pw.Column(
-                  crossAxisAlignment: pw.CrossAxisAlignment.start,
-                  children: [
-                    pw.Text('TO', style: small),
-                    for (final (i, line) in t.to.indexed)
-                      pw.Text(
-                        line,
-                        maxLines: 3,
-                        style: i == 0
-                            ? pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold)
-                            : const pw.TextStyle(fontSize: 9),
-                      ),
-                  ],
-                ),
-              ),
-              pw.Divider(height: 1, thickness: 0.8),
-              pw.Padding(
-                padding: const pw.EdgeInsets.all(8),
-                child: pw.Column(
-                  crossAxisAlignment: pw.CrossAxisAlignment.start,
-                  children: [
-                    pw.Text('FROM', style: small),
-                    for (final line in t.from) pw.Text(line, style: const pw.TextStyle(fontSize: 9)),
-                  ],
-                ),
-              ),
-              pw.Spacer(),
-              pw.Container(
-                padding: const pw.EdgeInsets.all(6),
-                decoration: const pw.BoxDecoration(border: pw.Border(top: pw.BorderSide(width: 0.8))),
-                child: pw.Row(
-                  mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                  children: [
-                    pw.Text(t.weight, style: const pw.TextStyle(fontSize: 9)),
-                    pw.Text(t.payment, style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
+  for (var n = 1; n <= _labelCount(d); n++) {
+    doc.addPage(switch (size) {
+      LabelSize.inch4x6 => _label4x6(d, n),
+      LabelSize.thermal72x60 => _label72x60(d, n),
+    });
   }
   return doc.save();
+}
+
+/// 72×60 mm sticker: the 4×6 label's blocks, packed for a short wide page. The barcode keeps the
+/// full width (scanners need the quiet zone), the address gets two lines, From shares the footer.
+pw.Page _label72x60(LabelData d, int n) {
+  final t = labelText(d, n);
+  const small = pw.TextStyle(fontSize: 5, color: PdfColors.grey700);
+  pw.Widget field(String head, String value, pw.TextStyle style, {bool end = false}) => pw.Column(
+    crossAxisAlignment: end ? pw.CrossAxisAlignment.end : pw.CrossAxisAlignment.start,
+    children: [
+      pw.Text(head, style: small),
+      pw.Text(value, style: style, maxLines: 1, overflow: pw.TextOverflow.clip),
+    ],
+  );
+  const line = pw.BorderSide(width: 0.6);
+  return pw.Page(
+    pageFormat: const PdfPageFormat(72 * PdfPageFormat.mm, 60 * PdfPageFormat.mm, marginAll: 2 * PdfPageFormat.mm),
+    build: (_) => pw.Container(
+      decoration: pw.BoxDecoration(border: pw.Border.all(width: 0.8)),
+      child: pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+        children: [
+          pw.Container(
+            padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+            color: PdfColors.black,
+            child: pw.Row(
+              children: [
+                pw.Expanded(
+                  child: pw.Text(
+                    t.company,
+                    maxLines: 1,
+                    overflow: pw.TextOverflow.clip,
+                    style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 8),
+                  ),
+                ),
+                pw.SizedBox(width: 4),
+                pw.Text(t.service, maxLines: 1, style: const pw.TextStyle(color: PdfColors.white, fontSize: 6.5)),
+              ],
+            ),
+          ),
+          pw.Padding(
+            padding: const pw.EdgeInsets.fromLTRB(4, 2, 4, 1),
+            child: pw.Row(
+              crossAxisAlignment: pw.CrossAxisAlignment.end,
+              children: [
+                pw.Expanded(
+                  child: field(
+                    'SHIPMENT NO.',
+                    t.shipmentNo,
+                    pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold),
+                  ),
+                ),
+                field(
+                  'BOOKING DATE',
+                  t.bookingDate,
+                  pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold),
+                  end: true,
+                ),
+              ],
+            ),
+          ),
+          pw.Padding(
+            // Side margins are the scanner's quiet zone.
+            padding: const pw.EdgeInsets.fromLTRB(8, 1, 8, 2),
+            child: pw.BarcodeWidget(
+              barcode: pw.Barcode.code128(),
+              data: labelBarcode(d, n),
+              height: 32,
+              drawText: false,
+            ),
+          ),
+          pw.Container(
+            padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 1.5),
+            decoration: const pw.BoxDecoration(
+              border: pw.Border(top: line, bottom: line),
+            ),
+            child: pw.Row(
+              crossAxisAlignment: pw.CrossAxisAlignment.end,
+              children: [
+                pw.Expanded(
+                  child: field('DESTINATION', t.destination, pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold)),
+                ),
+                pw.SizedBox(width: 4),
+                field('PKG', t.pkg, pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold), end: true),
+              ],
+            ),
+          ),
+          pw.Expanded(
+            child: pw.Padding(
+              padding: const pw.EdgeInsets.fromLTRB(4, 1.5, 4, 1),
+              child: pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  pw.Text('TO', style: small),
+                  for (final (i, l) in t.to.indexed)
+                    pw.Text(
+                      l,
+                      maxLines: i == 0 ? 1 : 2,
+                      overflow: pw.TextOverflow.clip,
+                      style: i == 0
+                          ? pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold)
+                          : const pw.TextStyle(fontSize: 6.5),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          pw.Container(
+            padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 1.5),
+            decoration: const pw.BoxDecoration(border: pw.Border(top: line)),
+            child: pw.Row(
+              children: [
+                pw.Expanded(
+                  child: pw.Text(
+                    'FROM ${t.from.where((x) => x.isNotEmpty).join(' · ')}',
+                    maxLines: 1,
+                    overflow: pw.TextOverflow.clip,
+                    style: const pw.TextStyle(fontSize: 6),
+                  ),
+                ),
+                pw.SizedBox(width: 4),
+                pw.Text(t.weight, style: const pw.TextStyle(fontSize: 6.5)),
+                pw.SizedBox(width: 4),
+                pw.Text(t.payment, style: pw.TextStyle(fontSize: 7.5, fontWeight: pw.FontWeight.bold)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// 4×6 inch label, same layout as the web label.
+pw.Page _label4x6(LabelData d, int n) {
+  final t = labelText(d, n);
+  const small = pw.TextStyle(fontSize: 7, color: PdfColors.grey700);
+  return pw.Page(
+    pageFormat: const PdfPageFormat(4 * PdfPageFormat.inch, 6 * PdfPageFormat.inch, marginAll: 10),
+    build: (_) => pw.Container(
+      decoration: pw.BoxDecoration(border: pw.Border.all(width: 1.2)),
+      child: pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+        children: [
+          pw.Container(
+            padding: const pw.EdgeInsets.all(6),
+            color: PdfColors.black,
+            child: pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              children: [
+                pw.Text(
+                  t.company,
+                  style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 11),
+                ),
+                pw.Text(t.service, style: const pw.TextStyle(color: PdfColors.white, fontSize: 9)),
+              ],
+            ),
+          ),
+          pw.Padding(
+            padding: const pw.EdgeInsets.fromLTRB(8, 8, 8, 4),
+            child: pw.Row(
+              crossAxisAlignment: pw.CrossAxisAlignment.end,
+              children: [
+                pw.Expanded(
+                  child: pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.start,
+                    children: [
+                      pw.Text('SHIPMENT NO.', style: small),
+                      pw.Text(t.shipmentNo, style: pw.TextStyle(fontSize: 20, fontWeight: pw.FontWeight.bold)),
+                    ],
+                  ),
+                ),
+                pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.end,
+                  children: [
+                    pw.Text('BOOKING DATE', style: small),
+                    pw.Text(t.bookingDate, style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold)),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          pw.Padding(
+            // Wider side margins keep a quiet zone so scanners read the bars reliably.
+            padding: const pw.EdgeInsets.fromLTRB(16, 2, 16, 8),
+            child: pw.BarcodeWidget(
+              barcode: pw.Barcode.code128(),
+              data: labelBarcode(d, n),
+              height: 70,
+              drawText: false,
+            ),
+          ),
+          pw.Container(
+            padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            decoration: const pw.BoxDecoration(
+              border: pw.Border(top: pw.BorderSide(width: 0.8), bottom: pw.BorderSide(width: 0.8)),
+            ),
+            child: pw.Row(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Expanded(
+                  child: pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.start,
+                    children: [
+                      pw.Text('DESTINATION', style: small),
+                      pw.Text(t.destination, style: pw.TextStyle(fontSize: 15, fontWeight: pw.FontWeight.bold)),
+                    ],
+                  ),
+                ),
+                pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.end,
+                  children: [
+                    pw.Text('PKG', style: small),
+                    pw.Text(t.pkg, style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold)),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          pw.Padding(
+            padding: const pw.EdgeInsets.all(8),
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Text('TO', style: small),
+                for (final (i, line) in t.to.indexed)
+                  pw.Text(
+                    line,
+                    maxLines: 3,
+                    style: i == 0
+                        ? pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold)
+                        : const pw.TextStyle(fontSize: 9),
+                  ),
+              ],
+            ),
+          ),
+          pw.Divider(height: 1, thickness: 0.8),
+          pw.Padding(
+            padding: const pw.EdgeInsets.all(8),
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Text('FROM', style: small),
+                for (final line in t.from) pw.Text(line, style: const pw.TextStyle(fontSize: 9)),
+              ],
+            ),
+          ),
+          pw.Spacer(),
+          pw.Container(
+            padding: const pw.EdgeInsets.all(6),
+            decoration: const pw.BoxDecoration(border: pw.Border(top: pw.BorderSide(width: 0.8))),
+            child: pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              children: [
+                pw.Text(t.weight, style: const pw.TextStyle(fontSize: 9)),
+                pw.Text(t.payment, style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 // ------------------------------------------------------------------ loading sheet / THC

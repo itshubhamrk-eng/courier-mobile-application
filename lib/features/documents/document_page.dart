@@ -7,6 +7,9 @@ import 'package:printing/printing.dart';
 import '../../core/widgets/state_views.dart';
 import '../../core/widgets/ui.dart';
 import 'document_service.dart';
+import 'pdf_documents.dart';
+
+export 'pdf_documents.dart' show LabelSize;
 
 /// Opens a generated PDF with the system print and share actions.
 Future<void> openDocument(
@@ -67,3 +70,17 @@ Future<void> openShipmentCopy(BuildContext context, WidgetRef ref, String shipme
       fileName: 'shipment-copy-$shipmentNumber.pdf',
       build: () => ref.read(documentServiceProvider).shipmentCopy(shipmentId),
     );
+
+/// One label per package of a shipment, on [size] stock.
+Future<void> openLabels(
+  BuildContext context,
+  WidgetRef ref,
+  String shipmentId,
+  String shipmentNumber,
+  LabelSize size,
+) => openDocument(
+  context,
+  title: 'Labels $shipmentNumber · ${size.title}',
+  fileName: 'label-$shipmentNumber-${size.name}.pdf',
+  build: () => ref.read(documentServiceProvider).label(shipmentId, size: size),
+);

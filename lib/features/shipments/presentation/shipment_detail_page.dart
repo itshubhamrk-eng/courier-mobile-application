@@ -44,24 +44,20 @@ class ShipmentDetailPage extends ConsumerWidget {
             PopupMenuButton<String>(
               tooltip: 'Print',
               icon: const Icon(Icons.print_outlined),
-              onSelected: (doc) => doc == 'copy'
-                  ? openShipmentCopy(context, ref, shipmentId, v.shipment.displayNo)
-                  : doc == 'label'
-                  ? openDocument(
-                      context,
-                      title: 'Labels ${v.shipment.displayNo}',
-                      fileName: 'label-${v.shipment.displayNo}.pdf',
-                      build: () => ref.read(documentServiceProvider).label(shipmentId),
-                    )
-                  : openDocument(
-                      context,
-                      title: 'POD ${v.shipment.displayNo}',
-                      fileName: 'pod-${v.shipment.displayNo}.pdf',
-                      build: () => ref.read(documentServiceProvider).pod(shipmentId),
-                    ),
+              onSelected: (doc) => switch ((doc, LabelSize.values.asNameMap()[doc])) {
+                ('copy', _) => openShipmentCopy(context, ref, shipmentId, v.shipment.displayNo),
+                (_, final size?) => openLabels(context, ref, shipmentId, v.shipment.displayNo, size),
+                _ => openDocument(
+                  context,
+                  title: 'POD ${v.shipment.displayNo}',
+                  fileName: 'pod-${v.shipment.displayNo}.pdf',
+                  build: () => ref.read(documentServiceProvider).pod(shipmentId),
+                ),
+              },
               itemBuilder: (_) => [
                 const PopupMenuItem(value: 'copy', child: Text('Shipment copy')),
-                const PopupMenuItem(value: 'label', child: Text('Shipment labels')),
+                for (final size in LabelSize.values)
+                  PopupMenuItem(value: size.name, child: Text('Labels ${size.title}')),
                 if (v.shipment.status == 'DELIVERED')
                   const PopupMenuItem(value: 'pod', child: Text('Proof of delivery')),
               ],

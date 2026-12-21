@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:branch_ops/features/documents/pdf_documents.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 void main() {
@@ -37,6 +38,47 @@ void main() {
     );
     expect(isPdf(pdf), isTrue);
     expect(pages(pdf), 3);
+  });
+
+  test('72x60 mm thermal labels: one sticker-sized page per package, long address still fits', () async {
+    final pdf = await buildLabels(
+      LabelData(
+        companyName: 'Amazing Logistics Private Limited',
+        trackingNumber: '26120000059',
+        shipmentNumber: 'BR01-000026',
+        packages: 3,
+        bookingDate: DateTime(2026, 12, 21),
+        receiverName: 'Diya Desai Enterprises and Sons Wholesale',
+        receiverContact: '9114749731',
+        receiverAddress:
+            'Shop 12, Ganesh Market, Near Old Bus Stand, Main Road, Latur, Maharashtra, '
+            'opposite the big temple with the long name that goes on and on',
+        senderName: 'Sai Gupta',
+        fromLabel: 'Pune Hub, Pune',
+        toLabel: 'Latur Branch 03, Latur',
+        toPincode: '413512',
+        weight: 34.998,
+        paymentMode: 'To Pay',
+        serviceType: 'Surface Express',
+      ),
+      theme,
+      size: LabelSize.thermal72x60,
+    );
+    expect(isPdf(pdf), isTrue);
+    expect(pages(pdf), 3);
+    final box = RegExp(r'/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)').firstMatch(String.fromCharCodes(pdf))!;
+    expect(double.parse(box[1]!), closeTo(72 * PdfPageFormat.mm, 0.5));
+    expect(double.parse(box[2]!), closeTo(60 * PdfPageFormat.mm, 0.5));
+  });
+
+  test('4x6 stays the default label size', () async {
+    final pdf = await buildLabels(
+      const LabelData(companyName: 'T', trackingNumber: 'AL1', shipmentNumber: 'PUN-1', packages: 1),
+      theme,
+    );
+    final box = RegExp(r'/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)').firstMatch(String.fromCharCodes(pdf))!;
+    expect(double.parse(box[1]!), closeTo(4 * PdfPageFormat.inch, 0.5));
+    expect(double.parse(box[2]!), closeTo(6 * PdfPageFormat.inch, 0.5));
   });
 
   test('label prints the shipment no. and booking date, never the AWB as text', () {

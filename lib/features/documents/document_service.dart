@@ -107,7 +107,7 @@ class DocumentService {
     ],
   );
 
-  Future<Uint8List> label(String shipmentId) async {
+  Future<Uint8List> label(String shipmentId, {LabelSize size = LabelSize.inch4x6}) async {
     final s = await _ref.read(shipmentRepositoryProvider).byId(shipmentId);
     final branches = await _branches();
     final modes = await _paymentModes();
@@ -131,6 +131,7 @@ class DocumentService {
         serviceType: services.where((m) => m.id == s.serviceTypeId).firstOrNull?.name,
       ),
       await _pdfTheme(),
+      size: size,
     );
   }
 

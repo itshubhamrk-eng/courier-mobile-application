@@ -7,7 +7,6 @@ import '../../../core/widgets/scanner_page.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../documents/document_page.dart';
-import '../../documents/document_service.dart';
 import '../../shipments/data/shipment_repository.dart';
 import '../../shipments/presentation/shipment_detail_page.dart';
 import '../../../core/widgets/ui.dart';
@@ -148,15 +147,19 @@ class _PrintBar extends ConsumerWidget {
           ),
           const SizedBox(width: 10),
           Expanded(
-            child: OutlinedButton.icon(
-              onPressed: () => openDocument(
-                context,
-                title: 'Labels ${s.displayNo}',
-                fileName: 'label-${s.displayNo}.pdf',
-                build: () => ref.read(documentServiceProvider).label(s.id),
+            child: PopupMenuButton<LabelSize>(
+              tooltip: 'Print labels',
+              onSelected: (size) => openLabels(context, ref, s.id, s.displayNo, size),
+              itemBuilder: (_) => [
+                for (final size in LabelSize.values) PopupMenuItem(value: size, child: Text('Labels ${size.title}')),
+              ],
+              child: IgnorePointer(
+                child: OutlinedButton.icon(
+                  onPressed: () {},
+                  icon: const Icon(Icons.print_outlined, size: 18),
+                  label: const Text('Print labels'),
+                ),
               ),
-              icon: const Icon(Icons.print_outlined, size: 18),
-              label: const Text('Print labels'),
             ),
           ),
         ],
