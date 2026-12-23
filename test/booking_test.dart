@@ -245,6 +245,10 @@ void main() {
       expect(find.text('BK-1 booked'), findsOneWidget);
       expect(find.text('Reprint'), findsOneWidget);
       expect(find.text('1 booked'), findsOneWidget);
+      // The bar goes away by itself; it must not cover later screens.
+      await tester.pump(const Duration(seconds: 7));
+      await tester.pumpAndSettle();
+      expect(find.text('Reprint'), findsNothing);
     });
 
     testWidgets('no client: PAID / TO_PAY is required; picking a client hides it and uses the client\'s mode', (
@@ -326,6 +330,12 @@ void main() {
       await type(tester, 'declared', '60000');
       await tester.pumpAndSettle();
       expect(_field('hsn'), findsOneWidget);
+      // The price comes before the E-Way details are complete; what is missing is named.
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pumpAndSettle();
+      expect((previews.last.data as Map)['ewayBill'], isNull);
+      expect((previews.last.data as Map)['declaredValue'], 60000);
+      expect(find.text('E-Way Bill needed: enter the invoice number.'), findsOneWidget);
       await type(tester, 'invoiceNo-0', 'INV-1');
       await tester.pump(const Duration(milliseconds: 600));
       await tester.pumpAndSettle();

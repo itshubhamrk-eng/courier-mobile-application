@@ -211,6 +211,9 @@ Map<String, dynamic> previewBody(BookingDraft draft, String branchId, {required 
   'receiverName': 'Preview',
   'receiverContact': '0000000000',
   'receiverAddress': 'Preview',
+  // The price does not depend on them, and the server refuses to price half-typed ones.
+  'gst': null,
+  'ewayBill': null,
 };
 
 final bookingRepositoryProvider = Provider<BookingRepository>((ref) => BookingRepository(ref.watch(apiClientProvider)));

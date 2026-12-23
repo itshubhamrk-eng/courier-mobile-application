@@ -439,6 +439,9 @@ class _BookingPageState extends ConsumerState<BookingPage> {
       ..showSnackBar(
         SnackBar(
           behavior: SnackBarBehavior.floating,
+          // A bar with a button stays up for good unless told otherwise, over every later screen.
+          persist: false,
+          duration: const Duration(seconds: 6),
           content: Text('${shipment.shipmentNumber} booked'),
           action: SnackBarAction(
             label: 'Reprint',
