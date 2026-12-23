@@ -29,7 +29,7 @@ final _sixDigits = RegExp(r'^\d{6}$');
 final _digits = [FilteringTextInputFormatter.digitsOnly];
 
 /// Quick Booking (web `/shipments/quick`): one scroll, a Batch kept for every parcel and This parcel,
-/// a lock per field, the server's price for each active service, Book / Book and print.
+/// the server's price for each active service, Book / Book and print.
 class BookingPage extends ConsumerStatefulWidget {
   const BookingPage({super.key});
 
@@ -527,7 +527,6 @@ class _BookingPageState extends ConsumerState<BookingPage> {
   QuickField _field(
     _F f,
     String label, {
-    BookingLock? lock,
     bool required = false,
     TextInputType? keyboard,
     List<TextInputFormatter>? formatters,
@@ -541,16 +540,12 @@ class _BookingPageState extends ConsumerState<BookingPage> {
     ValueChanged<String>? onSubmitted,
     required ValueChanged<String> onChanged,
   }) {
-    final d = ref.watch(bookingDraftProvider);
     return QuickField(
       key: ValueKey('qb-${f.name}'),
       label: label,
       controller: _text[f]!,
       focusNode: _focus[f],
       required: required,
-      locked: lock == null ? null : d.isLocked(lock),
-      lockKey: lock == null ? null : ValueKey('lock-${lock.name}'),
-      onLock: lock == null ? null : () => _set((d) => d.toggleLock(lock)),
       keyboardType: keyboard,
       inputFormatters: formatters,
       maxLength: maxLength,
@@ -614,23 +609,16 @@ class _BookingPageState extends ConsumerState<BookingPage> {
     );
   }
 
-  Widget _sectionHeader(String title, {Widget? trailing}) => Padding(
+  Widget _sectionHeader(String title) => Padding(
     padding: const EdgeInsets.only(bottom: 10),
-    child: Row(
-      children: [
-        Expanded(
-          child: Text(
-            title,
-            style: const TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.6,
-              color: AppColors.textSecondary,
-            ),
-          ),
-        ),
-        ?trailing,
-      ],
+    child: Text(
+      title,
+      style: const TextStyle(
+        fontSize: 11,
+        fontWeight: FontWeight.w700,
+        letterSpacing: 0.6,
+        color: AppColors.textSecondary,
+      ),
     ),
   );
 
@@ -651,18 +639,10 @@ class _BookingPageState extends ConsumerState<BookingPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _sectionHeader(
-            'BATCH · KEPT FOR EVERY PARCEL',
-            trailing: TextButton(
-              style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: EdgeInsets.zero),
-              onPressed: () => _set((d) => d.toggleAllBatch()),
-              child: Text(d.allBatchLocked ? 'Unlock all' : 'Lock all'),
-            ),
-          ),
+          _sectionHeader('BATCH · KEPT FOR EVERY PARCEL'),
           _field(
             _F.client,
             'Credit client (optional)',
-            lock: BookingLock.client,
             hint: 'Search business customers',
             onChanged: (v) {
               if (_d.clientId != null && v != _d.clientName) {
@@ -690,7 +670,6 @@ class _BookingPageState extends ConsumerState<BookingPage> {
           _field(
             _F.consignor,
             'Consignor name',
-            lock: BookingLock.consignor,
             required: true,
             onChanged: (v) => _set((d) => d.copyWith(consignorName: v)),
           ),
@@ -701,7 +680,6 @@ class _BookingPageState extends ConsumerState<BookingPage> {
                 child: _field(
                   _F.senderPincode,
                   'Sender pincode',
-                  lock: BookingLock.senderPincode,
                   required: true,
                   keyboard: TextInputType.number,
                   formatters: _digits,
@@ -716,21 +694,10 @@ class _BookingPageState extends ConsumerState<BookingPage> {
               ),
               const SizedBox(width: 8),
               Expanded(
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: QuickSegment<ParcelType>(
-                        options: const [(ParcelType.document, 'Doc'), (ParcelType.parcel, 'Parcel')],
-                        value: d.parcelType,
-                        onChanged: (t) => _set((d) => d.copyWith(parcelType: t)),
-                      ),
-                    ),
-                    LockButton(
-                      key: const ValueKey('lock-parcelType'),
-                      locked: d.isLocked(BookingLock.parcelType),
-                      onTap: () => _set((d) => d.toggleLock(BookingLock.parcelType)),
-                    ),
-                  ],
+                child: QuickSegment<ParcelType>(
+                  options: const [(ParcelType.document, 'Doc'), (ParcelType.parcel, 'Parcel')],
+                  value: d.parcelType,
+                  onChanged: (t) => _set((d) => d.copyWith(parcelType: t)),
                 ),
               ),
             ],
@@ -803,7 +770,6 @@ class _BookingPageState extends ConsumerState<BookingPage> {
                 child: _field(
                   _F.pieces,
                   'Pieces',
-                  lock: BookingLock.pieces,
                   required: true,
                   keyboard: TextInputType.number,
                   formatters: _digits,
@@ -817,7 +783,6 @@ class _BookingPageState extends ConsumerState<BookingPage> {
                 child: _field(
                   _F.weight,
                   'Weight g',
-                  lock: BookingLock.weight,
                   required: true,
                   keyboard: TextInputType.number,
                   formatters: _digits,
@@ -830,7 +795,6 @@ class _BookingPageState extends ConsumerState<BookingPage> {
           _field(
             _F.consignee,
             'Consignee name',
-            lock: BookingLock.consignee,
             required: true,
             onChanged: (v) => _set((d) => d.copyWith(consigneeName: v)),
           ),
@@ -848,7 +812,6 @@ class _BookingPageState extends ConsumerState<BookingPage> {
                 child: _field(
                   _F.receiverPincode,
                   'Receiver pincode',
-                  lock: BookingLock.receiverPincode,
                   required: true,
                   keyboard: TextInputType.number,
                   formatters: _digits,
@@ -872,7 +835,6 @@ class _BookingPageState extends ConsumerState<BookingPage> {
                 child: _field(
                   _F.phone,
                   'Phone',
-                  lock: BookingLock.phone,
                   required: true,
                   keyboard: TextInputType.phone,
                   maxLength: 16,
@@ -884,7 +846,6 @@ class _BookingPageState extends ConsumerState<BookingPage> {
           _field(
             _F.address,
             'Address',
-            lock: BookingLock.address,
             required: true,
             maxLines: 2,
             onChanged: (v) => _set((d) => d.copyWith(address: v)),
@@ -892,7 +853,6 @@ class _BookingPageState extends ConsumerState<BookingPage> {
           _field(
             _F.declared,
             'Declared value ₹',
-            lock: BookingLock.declared,
             required: true,
             keyboard: const TextInputType.numberWithOptions(decimal: true),
             formatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
@@ -935,9 +895,6 @@ class _BookingPageState extends ConsumerState<BookingPage> {
                   label: 'Invoice no',
                   controller: _invoiceNo[i],
                   maxLength: invoiceTextMax,
-                  locked: i == 0 ? d.isLocked(BookingLock.invoice) : null,
-                  lockKey: const ValueKey('lock-invoice'),
-                  onLock: () => _set((d) => d.toggleLock(BookingLock.invoice)),
                   onChanged: (v) => setLine(i, d.invoices[i].copyWith(no: v)),
                 ),
               ),

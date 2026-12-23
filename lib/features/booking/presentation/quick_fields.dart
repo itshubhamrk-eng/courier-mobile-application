@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 import '../../../core/theme/app_theme.dart';
 
 /// Quick Booking's field box: a bordered text field with its label inside (red * when
-/// required) and, for a lockable field, a lock icon inside its right edge (one tap).
+/// required).
 class QuickField extends StatelessWidget {
   const QuickField({
     super.key,
@@ -14,9 +14,6 @@ class QuickField extends StatelessWidget {
     required this.controller,
     this.focusNode,
     this.required = false,
-    this.locked,
-    this.onLock,
-    this.lockKey,
     this.keyboardType,
     this.inputFormatters,
     this.maxLength,
@@ -36,10 +33,6 @@ class QuickField extends StatelessWidget {
   final FocusNode? focusNode;
   final bool required;
 
-  /// Null for a field without a lock.
-  final bool? locked;
-  final VoidCallback? onLock;
-  final Key? lockKey;
   final TextInputType? keyboardType;
   final List<TextInputFormatter>? inputFormatters;
   final int? maxLength;
@@ -57,7 +50,6 @@ class QuickField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final locked = this.locked;
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: TextField(
@@ -106,44 +98,12 @@ class QuickField extends StatelessWidget {
             borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
           ),
           suffixIconConstraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-          suffixIcon: trailing == null && locked == null
-              ? null
-              // Out of focus order: the keyboard's Next goes to the next field, never to an icon.
-              : ExcludeFocus(
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      ?trailing,
-                      if (locked != null) LockButton(key: lockKey, locked: locked, onTap: onLock),
-                    ],
-                  ),
-                ),
+          // Out of focus order: the keyboard's Next goes to the next field, never to an icon.
+          suffixIcon: trailing == null ? null : ExcludeFocus(child: trailing!),
         ),
       ),
     );
   }
-}
-
-/// The small lock inside a field: grey and open, or red and closed.
-class LockButton extends StatelessWidget {
-  const LockButton({super.key, required this.locked, this.onTap});
-
-  final bool locked;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) => ExcludeFocus(
-    child: IconButton(
-      visualDensity: VisualDensity.compact,
-      tooltip: locked ? 'Unlock field' : 'Keep for next parcel',
-      onPressed: onTap,
-      icon: Icon(
-        locked ? Icons.lock : Icons.lock_open,
-        size: 18,
-        color: locked ? AppColors.primary : AppColors.textSecondary.withValues(alpha: 0.5),
-      ),
-    ),
-  );
 }
 
 /// A two- or three-way choice drawn as one segmented strip.

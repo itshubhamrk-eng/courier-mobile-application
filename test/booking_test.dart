@@ -285,36 +285,28 @@ void main() {
       expect(container.read(bookingDraftProvider).senderPincode, '411001');
     });
 
-    testWidgets('after booking: locked fields stay, unlocked clear, shipment no clears', (tester) async {
+    testWidgets('after booking: the sender side stays, this parcel clears; no lock buttons', (tester) async {
       final container = await open(tester);
       await pickClient(tester);
       await type(tester, 'shipmentNo', 'DKT-9');
       await fillParcel(tester);
-      await tester.ensureVisible(find.byKey(const ValueKey('lock-phone')));
-      await tester.tap(find.byKey(const ValueKey('lock-phone')));
-      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.lock), findsNothing);
+      expect(find.byIcon(Icons.lock_open), findsNothing);
+      expect(find.text('Unlock all'), findsNothing);
       await tapBook(tester);
 
       expect((creates.single.data as Map)['manualShipmentNumber'], 'DKT-9');
       final d = container.read(bookingDraftProvider);
-      expect([d.clientId, d.consignorName, d.senderPincode, d.phone], ['c1', 'Krupa', '411026', '9876543210']);
+      expect([d.clientId, d.consignorName, d.senderPincode, d.phone], ['c1', 'Krupa', '411026', '']);
       expect([d.shipmentNo, d.weightGrams, d.consigneeName, d.receiverPincode, d.declared], ['', '', '', '', '']);
       final phone = tester.widget<TextField>(find.descendant(of: _field('phone'), matching: find.byType(TextField)));
-      expect(phone.controller!.text, '9876543210', reason: 'the screen shows the kept value');
+      expect(phone.controller!.text, isEmpty);
+      final sender = tester.widget<TextField>(
+        find.descendant(of: _field('senderPincode'), matching: find.byType(TextField)),
+      );
+      expect(sender.controller!.text, '411026', reason: 'the screen shows the kept value');
       final weight = tester.widget<TextField>(find.descendant(of: _field('weight'), matching: find.byType(TextField)));
       expect(weight.controller!.text, isEmpty);
-    });
-
-    testWidgets('Unlock all unlocks the batch; booking then clears the client too', (tester) async {
-      final container = await open(tester);
-      await pickClient(tester);
-      await tester.tap(find.text('Unlock all'));
-      await tester.pumpAndSettle();
-      expect(find.text('Lock all'), findsOneWidget);
-      await fillParcel(tester);
-      await tapBook(tester);
-      expect(creates, hasLength(1));
-      expect(container.read(bookingDraftProvider).clientId, isNull);
     });
 
     testWidgets('missing fields: one message listing them, nothing posted', (tester) async {
@@ -468,7 +460,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('keyboard Next skips the lock and scan icons', (tester) async {
+    testWidgets('keyboard Next skips the scan icon', (tester) async {
       await open(tester);
       await type(tester, 'weight', '1500');
       await tester.testTextInput.receiveAction(TextInputAction.next);
