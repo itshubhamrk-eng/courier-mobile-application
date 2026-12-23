@@ -96,7 +96,7 @@ const _operations = [
   ),
 ];
 
-/// Left side menu: a navy panel 12px off the screen edges. Brand on top, the menu (scrolls inside the panel), and the
+/// Left side menu: a maroon panel 12px off the screen edges. Brand on top, the menu (scrolls inside the panel), and the
 /// signed-in user, wallet and Sign out pinned at the bottom.
 class AppDrawer extends ConsumerWidget {
   const AppDrawer({super.key});
@@ -281,7 +281,7 @@ class _Heading extends StatelessWidget {
   );
 }
 
-/// One menu item: a full-width pill. The active item is the only orange pill.
+/// One menu item: a full-width pill. The active item is the only gold pill.
 class _Pill extends StatefulWidget {
   const _Pill({required this.title, required this.icon, required this.onTap, this.active = false});
 
@@ -304,7 +304,7 @@ class _PillState extends State<_Pill> {
     return Padding(
       padding: EdgeInsets.zero,
       child: DecoratedBox(
-        // Visible keyboard focus: 2px orange ring, 2px outside the pill.
+        // Visible keyboard focus: 2px gold ring, 2px outside the pill.
         decoration: ShapeDecoration(
           shape: StadiumBorder(side: BorderSide(color: _focused ? AppColors.focusRing : Colors.transparent, width: 2)),
         ),

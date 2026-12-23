@@ -86,7 +86,7 @@ class _MessageView extends StatelessWidget {
 void showSuccess(BuildContext context, String message) => _snack(context, message, AppColors.success);
 
 void showWarning(BuildContext context, String message) =>
-    _snack(context, message, AppColors.amber, text: AppColors.onAccent);
+    _snack(context, message, AppColors.amber, text: AppColors.textPrimary);
 
 void showFailure(BuildContext context, Object error) =>
     _snack(context, error is ApiException ? error.message : 'Something went wrong.', AppColors.danger);

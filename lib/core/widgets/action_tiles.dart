@@ -90,7 +90,7 @@ class _MainTile extends StatelessWidget {
                   width: 44,
                   height: 44,
                   decoration: BoxDecoration(
-                    color: a.filled ? Colors.white.withValues(alpha: 0.35) : a.color.withValues(alpha: 0.12),
+                    color: a.filled ? Colors.white.withValues(alpha: 0.2) : a.color.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(13),
                   ),
                   child: Icon(a.icon, size: 26, color: a.filled ? AppColors.onAccent : a.color),

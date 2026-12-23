@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- AppColors.primary: the launch screen matches the app's own first page. -->
-    <color name="launch_background">#123B72</color>
+    <!-- White, like the sign-in page: launch screen and app icon background. -->
+    <color name="launch_background">#FFFFFF</color>
 </resources>

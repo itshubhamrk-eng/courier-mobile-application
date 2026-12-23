@@ -39,7 +39,7 @@ final branchWalletProvider = FutureProvider<BranchWallet?>((ref) async {
       );
 });
 
-/// Top bar on the main screens: a navy bar. Menu button, company logo and name,
+/// Top bar on the main screens: a white bar with a gold line. Menu button, company logo and name,
 /// branch, wallet balance.
 class BranchHeader extends ConsumerWidget implements PreferredSizeWidget {
   const BranchHeader({super.key});
@@ -52,9 +52,10 @@ class BranchHeader extends ConsumerWidget implements PreferredSizeWidget {
     final session = ref.watch(sessionProvider);
     final branch = (ref.watch(branchNamesProvider).value ?? const {})[session?.operatingBranchId];
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light,
+      value: SystemUiOverlayStyle.dark,
       child: Material(
-        color: AppColors.primary,
+        color: AppColors.surface,
+        shape: AppColors.barLine,
         child: SafeArea(
           bottom: false,
           child: Container(
@@ -68,7 +69,7 @@ class BranchHeader extends ConsumerWidget implements PreferredSizeWidget {
                   Builder(
                     builder: (context) => IconButton(
                       tooltip: 'Menu',
-                      color: Colors.white,
+                      color: AppColors.primary,
                       icon: const Icon(Icons.menu),
                       onPressed: () => Scaffold.of(context).openDrawer(),
                     ),
@@ -84,13 +85,13 @@ class BranchHeader extends ConsumerWidget implements PreferredSizeWidget {
                           session?.companyName ?? 'Ambox',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Colors.white),
+                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.primary),
                         ),
                         Text(
                           branch?.label ?? 'Your branch',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 12, color: Colors.white70),
+                          style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
                         ),
                       ],
                     ),
@@ -124,7 +125,7 @@ class WalletChip extends ConsumerWidget {
           },
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
+            decoration: BoxDecoration(color: AppColors.primaryLight, borderRadius: BorderRadius.circular(20)),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -146,7 +147,7 @@ class WalletChip extends ConsumerWidget {
       AsyncLoading() => const SizedBox(
         width: 18,
         height: 18,
-        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+        child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.primary),
       ),
       _ => const SizedBox.shrink(),
     };
@@ -168,7 +169,7 @@ class CompanyLogo extends ConsumerWidget {
       width: size,
       height: size,
       alignment: Alignment.center,
-      decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(size * 0.3)),
+      decoration: BoxDecoration(color: AppColors.primaryLight, borderRadius: BorderRadius.circular(size * 0.3)),
       child: Text(
         initials.isEmpty ? 'CS' : initials.toUpperCase(),
         style: TextStyle(color: AppColors.primary, fontWeight: FontWeight.w800, fontSize: size * 0.38),
@@ -216,6 +217,7 @@ PreferredSizeWidget sectionBar(String title, {List<Widget>? actions, PreferredSi
   ),
   backgroundColor: AppColors.background,
   foregroundColor: AppColors.textPrimary,
+  shape: const Border(),
   automaticallyImplyLeading: false,
   toolbarHeight: 48,
   actions: actions,

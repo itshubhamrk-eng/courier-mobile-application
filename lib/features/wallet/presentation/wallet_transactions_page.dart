@@ -179,7 +179,7 @@ class _WalletTransactionsPageState extends ConsumerState<WalletTransactionsPage>
                 ? const SizedBox(
                     width: 20,
                     height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                    child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.primary),
                   )
                 : const Icon(Icons.download_outlined),
           ),

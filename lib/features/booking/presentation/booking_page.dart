@@ -578,8 +578,12 @@ class _BookingPageState extends ConsumerState<BookingPage> {
               padding: const EdgeInsets.only(right: 12),
               child: Chip(
                 label: Text('$_booked booked'),
-                backgroundColor: AppColors.surface,
-                labelStyle: const TextStyle(color: AppColors.success, fontWeight: FontWeight.w600, fontSize: 12),
+                backgroundColor: AppColors.tint(AppColors.success),
+                labelStyle: TextStyle(
+                  color: AppColors.onTint(AppColors.success),
+                  fontWeight: FontWeight.w600,
+                  fontSize: 12,
+                ),
                 side: BorderSide.none,
                 visualDensity: VisualDensity.compact,
               ),

@@ -5,8 +5,8 @@ import '../theme/app_theme.dart';
 /// Label and colour for a courier-service `ShipmentStatus` (or exception / POD
 /// entry status). Unknown values are shown as sent, never guessed.
 ({String label, Color color}) statusStyle(String status) => switch (status) {
-  'BOOKED' => (label: 'Booked', color: AppColors.primary),
-  'READY_FOR_MANIFEST' => (label: 'Ready for Manifest', color: AppColors.primary),
+  'BOOKED' => (label: 'Booked', color: AppColors.neutral),
+  'READY_FOR_MANIFEST' => (label: 'Ready for Manifest', color: AppColors.neutral),
   'MANIFEST_CREATED' => (label: 'Manifest Created', color: AppColors.info),
   'DISPATCHED' => (label: 'Dispatched', color: AppColors.info),
   'IN_SCAN' => (label: 'Received', color: AppColors.info),
@@ -21,9 +21,9 @@ import '../theme/app_theme.dart';
   'DAMAGED' => (label: 'Damaged', color: AppColors.danger),
   'SHORT' => (label: 'Short Received', color: AppColors.danger),
   'RESOLVED' => (label: 'Exception Resolved', color: AppColors.success),
-  'CREATED' => (label: 'Created', color: AppColors.primary),
+  'CREATED' => (label: 'Created', color: AppColors.neutral),
   // Vendor pickups, earnings and statements.
-  'REQUESTED' => (label: 'Requested', color: AppColors.primary),
+  'REQUESTED' => (label: 'Requested', color: AppColors.neutral),
   'ASSIGNED' => (label: 'Assigned', color: AppColors.warning),
   'ACCEPTED' => (label: 'Accepted', color: AppColors.info),
   'OUT_FOR_PICKUP' => (label: 'Out for Pickup', color: AppColors.warning),

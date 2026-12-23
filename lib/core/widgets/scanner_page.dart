@@ -234,7 +234,7 @@ class ScanShutterButton extends StatelessWidget {
     key: const Key('scan-shutter'),
     style: FilledButton.styleFrom(
       backgroundColor: waiting ? Colors.white : AppColors.accent,
-      foregroundColor: AppColors.onAccent,
+      foregroundColor: waiting ? AppColors.textPrimary : AppColors.onAccent,
       shape: const StadiumBorder(),
       padding: large
           ? const EdgeInsets.symmetric(horizontal: 36, vertical: 16)

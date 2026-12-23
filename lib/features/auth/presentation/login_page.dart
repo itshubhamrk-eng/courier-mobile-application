@@ -49,10 +49,10 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     final expired = state is AuthSignedOut && state.expired;
 
     return Scaffold(
-      backgroundColor: AppColors.primary,
-      // Light status bar icons on the navy page.
+      backgroundColor: AppColors.surface,
+      // Dark status bar icons on the white page.
       body: AnnotatedRegion<SystemUiOverlayStyle>(
-        value: SystemUiOverlayStyle.light,
+        value: SystemUiOverlayStyle.dark,
         child: SafeArea(
           child: Center(
             child: SingleChildScrollView(
@@ -70,7 +70,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                         const Text(
                           'Book, load, dispatch and deliver',
                           textAlign: TextAlign.center,
-                          style: TextStyle(color: Colors.white70),
+                          style: TextStyle(color: AppColors.textSecondary),
                         ),
                         const SizedBox(height: 28),
                         Card(

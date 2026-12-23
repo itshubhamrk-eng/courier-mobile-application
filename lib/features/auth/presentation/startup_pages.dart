@@ -15,7 +15,7 @@ class StartupPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(authControllerProvider);
     return Scaffold(
-      backgroundColor: state is AuthRestoreFailed ? null : AppColors.primary,
+      backgroundColor: state is AuthRestoreFailed ? null : AppColors.surface,
       body: SafeArea(
         child: switch (state) {
           AuthRestoreFailed(:final error) => Column(
@@ -40,16 +40,16 @@ class _Splash extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => const AnnotatedRegion<SystemUiOverlayStyle>(
-    value: SystemUiOverlayStyle.light,
+    value: SystemUiOverlayStyle.dark,
     child: Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           AppLogo(),
           SizedBox(height: 28),
-          SizedBox.square(dimension: 26, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white)),
+          SizedBox.square(dimension: 26, child: CircularProgressIndicator(strokeWidth: 2.5, color: AppColors.primary)),
           SizedBox(height: 12),
-          Text('Signing you in…', style: TextStyle(color: Colors.white70)),
+          Text('Signing you in…', style: TextStyle(color: AppColors.textSecondary)),
         ],
       ),
     ),

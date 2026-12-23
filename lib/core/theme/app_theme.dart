@@ -1,34 +1,41 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-/// The app's palette: navy brand, orange for the main action, one colour per status.
+/// The app's palette, from the Ambox logo: maroon brand and main actions, gold lines and
+/// highlights, white bars. One colour per status.
 class AppColors {
   const AppColors._();
 
-  static const primary = Color(0xFF123B72); // royal navy: bars, menu, links, selection
-  static const primaryDark = Color(0xFF0C2A54);
-  static const primaryLight = Color(0xFFE9F0FA); // selected rows, scan field
+  static const primary = Color(0xFF7E1019); // logo maroon: titles, buttons, menu, links, selection
+  static const primaryDark = Color(0xFF5C0A12);
+  static const primaryLight = Color(0xFFFBF1E3); // selected rows, scan field
 
-  /// Main action buttons and highlights. White on it is too faint to read (2.3:1),
-  /// so text and icons on it are [onAccent] (7:1).
-  static const accent = Color(0xFFFF8A24);
-  static const onAccent = textPrimary;
+  /// Main action buttons, and the text on them.
+  static const accent = primary;
+  static const onAccent = Colors.white;
+
+  /// Logo gold: lines and the open menu item. Text on it is [textPrimary].
+  static const gold = Color(0xFFD9A04A);
+
+  /// The same gold, dark enough for icons and marks on white.
+  static const goldDark = Color(0xFFA86E1C);
 
   static const surface = Colors.white;
-  static const background = Color(0xFFF4F7FB);
-  static const textPrimary = Color(0xFF172033);
-  static const textSecondary = Color(0xFF64748B);
-  static const border = Color(0xFFE2E8F0);
+  static const background = Color(0xFFFAF7F4);
+  static const textPrimary = Color(0xFF2A1A1A);
+  static const textSecondary = Color(0xFF6F6462);
+  static const border = Color(0xFFECE4DD);
 
   /// Inset fill: progress tracks and pressed rows.
-  static const field = Color(0xFFEAEFF6);
-  static const shadow = Color(0x40172033);
-  static const cardShadow = [BoxShadow(color: Color(0x0F172033), blurRadius: 6, offset: Offset(0, 2))];
+  static const field = Color(0xFFF3ECE5);
+  static const shadow = Color(0x402A1A1A);
+  static const cardShadow = [BoxShadow(color: Color(0x0F2A1A1A), blurRadius: 6, offset: Offset(0, 2))];
 
   static const success = Color(0xFF16A34A); // delivered
   static const info = Color(0xFF2563EB); // in transit
   static const danger = Color(0xFFDC2626); // failed, cancelled
-  static const neutral = Color(0xFF64748B);
+  /// Booked, created, cancelled: maroon would look like [danger].
+  static const neutral = Color(0xFF6F6462);
 
   /// Pending. Fills, borders and big marks only: as text on white use [warning].
   static const amber = Color(0xFFF59E0B);
@@ -40,19 +47,22 @@ class AppColors {
   static const indigo = info;
   static const purple = primary;
   static const teal = success;
-  static const orange = accent;
+  static const orange = goldDark;
   static const cyan = info;
-  static const pink = accent;
+  static const pink = goldDark;
   static const green = success;
 
-  // Side menu: navy panel, the open page in orange.
+  // Side menu: maroon panel, the open page in gold.
   static const sidebarText = Colors.white;
-  static const sidebarPillBg = accent;
-  static const sidebarPillFg = onAccent;
+  static const sidebarPillBg = gold;
+  static const sidebarPillFg = textPrimary;
   static const sidebarInset = Color(0x1FFFFFFF);
   static const sidebarPressed = Color(0x1FFFFFFF);
-  static const focusRing = accent;
-  static const scrim = Color(0x73172033);
+  static const focusRing = gold;
+
+  /// Gold line under the white top bars.
+  static const barLine = Border(bottom: BorderSide(color: gold, width: 2));
+  static const scrim = Color(0x732A1A1A);
 
   /// Pale fill behind [c], for badges and icon wells.
   static Color tint(Color c) => (c == warning ? amber : c).withValues(alpha: 0.12);
@@ -81,14 +91,20 @@ class AppTheme {
       scaffoldBackgroundColor: AppColors.background,
       textTheme: base.textTheme.apply(bodyColor: AppColors.textPrimary, displayColor: AppColors.textPrimary),
       appBarTheme: const AppBarTheme(
-        backgroundColor: AppColors.primary,
-        foregroundColor: Colors.white,
+        backgroundColor: AppColors.surface,
+        foregroundColor: AppColors.primary,
         surfaceTintColor: Colors.transparent,
+        shape: AppColors.barLine,
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
-        titleTextStyle: TextStyle(fontFamily: 'Roboto', fontSize: 20, fontWeight: FontWeight.w700, color: Colors.white),
-        systemOverlayStyle: SystemUiOverlayStyle.light,
+        titleTextStyle: TextStyle(
+          fontFamily: 'Roboto',
+          fontSize: 20,
+          fontWeight: FontWeight.w700,
+          color: AppColors.primary,
+        ),
+        systemOverlayStyle: SystemUiOverlayStyle.dark,
       ),
       cardTheme: CardThemeData(
         color: AppColors.surface,
@@ -155,10 +171,9 @@ class AppTheme {
         ),
       ),
       tabBarTheme: const TabBarThemeData(
-        // On the navy app bar; `sectionTabs` sets its own colours for the light one.
-        labelColor: Colors.white,
-        unselectedLabelColor: Colors.white70,
-        indicatorColor: AppColors.accent,
+        labelColor: AppColors.primary,
+        unselectedLabelColor: AppColors.textSecondary,
+        indicatorColor: AppColors.primary,
         dividerColor: Colors.transparent,
         labelStyle: TextStyle(fontWeight: FontWeight.w700),
       ),
