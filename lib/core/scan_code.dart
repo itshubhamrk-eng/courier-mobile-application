@@ -27,3 +27,25 @@ bool matchesScan({required String trackingNumber, required String shipmentNumber
   final c = scanCandidates(raw).map((s) => s.toLowerCase());
   return c.contains(trackingNumber.toLowerCase()) || c.contains(shipmentNumber.toLowerCase());
 }
+
+/// `<shipment no.>-2`, `<shipment no.> 2` or `<shipment no.>-002`: the label prints the shipment
+/// no. and the package number, not the AWB, so this is what someone types off a label the camera
+/// cannot read.
+final _typedPackage = RegExp(r'^(.+?)[\s/-]+(\d{1,3})$');
+
+/// A typed `<shipment no.>-<package>` as that label's package id (`<AWB>-002`) when it names one
+/// of [shipments]; any other value unchanged. A number that is itself a shipment wins.
+String asPackageId(String raw, Iterable<({String trackingNumber, String shipmentNumber})> shipments) {
+  final code = raw.trim();
+  bool same(String a, String b) => a.toLowerCase() == b.toLowerCase();
+  if (shipments.any((s) => same(s.trackingNumber, code) || same(s.shipmentNumber, code))) return code;
+  final m = _typedPackage.firstMatch(code);
+  if (m == null) return code;
+  final name = m.group(1)!;
+  for (final s in shipments) {
+    if (same(s.shipmentNumber, name) || same(s.trackingNumber, name)) {
+      return '${s.trackingNumber}-${m.group(2)!.padLeft(3, '0')}';
+    }
+  }
+  return code;
+}

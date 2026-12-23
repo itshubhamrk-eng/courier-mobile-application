@@ -232,17 +232,19 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
   Future<void> _add() async {
     final raw = _scan.text.trim();
     if (raw.isEmpty || _loading) return;
+    // `<shipment no.>-1`, typed off a label, is that label's package id.
+    final code = asPackageId(raw, _stock.map((s) => s.scanKey));
     // A scanner gun types the label and presses Enter: for anyone whose scans count (partners,
     // hub staff who out scan), a label that names a waiting shipment is a scan, not a hand tick.
     final scanned =
         _partner ||
         (ref.read(quickScanAccessProvider).outScan &&
             _stock.any(
-              (s) => matchesScan(trackingNumber: s.trackingNumber, shipmentNumber: s.shipmentNumber, raw: raw),
+              (s) => matchesScan(trackingNumber: s.trackingNumber, shipmentNumber: s.shipmentNumber, raw: code),
             ));
     if (scanned) {
       if (_partner) _session.everyPiece = true;
-      final f = _cameraCode(raw);
+      final f = _cameraCode(code);
       setState(() {
         _scan.clear();
         _filter = '';
@@ -258,7 +260,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
     final rows = _visible;
     final hit =
         _stock
-            .where((s) => matchesScan(trackingNumber: s.trackingNumber, shipmentNumber: s.shipmentNumber, raw: raw))
+            .where((s) => matchesScan(trackingNumber: s.trackingNumber, shipmentNumber: s.shipmentNumber, raw: code))
             .firstOrNull ??
         (rows.length == 1 ? rows.first : null);
     if (hit != null) return _pick(hit);

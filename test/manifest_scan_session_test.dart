@@ -86,4 +86,23 @@ void main() {
     expect(m.isScanned('s1'), isFalse);
     expect(m.tallyOf('s1'), isNull);
   });
+
+  test('a package typed as printed on the label: shipment no. and package number', () {
+    final m = ManifestScanSession()..everyPiece = true;
+    for (final typed in ['sn-s1-1', 'SN-s1 2', 'SN-s1-003']) {
+      expect(m.onCode(typed, eligible).ok, isTrue, reason: typed);
+    }
+    expect(m.outScanIds({'s1'}), ['s1']);
+    expect(m.onCode('SN-s1-4', eligible).message, contains('out of range'));
+  });
+
+  test('a number that is itself a shipment is never read as a package of another', () {
+    final both = [
+      const ShipmentSummary(id: 'a', shipmentNumber: 'B1', trackingNumber: 'X', status: 'BOOKED', packages: 3),
+      const ShipmentSummary(id: 'b', shipmentNumber: 'B1-2', trackingNumber: 'Y', status: 'BOOKED', packages: 1),
+    ];
+    final m = ManifestScanSession();
+    m.onCode('B1-2', both);
+    expect(m.lastAddedId, 'b');
+  });
 }

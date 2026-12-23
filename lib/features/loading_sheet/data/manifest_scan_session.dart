@@ -27,8 +27,9 @@ class ManifestScanSession {
   ScanFeedback onCode(String raw, List<ShipmentSummary> eligible) {
     lastAddedId = null;
     ShipmentSummary? s;
+    final code = asPackageId(raw, eligible.map((e) => e.scanKey));
     for (final e in eligible) {
-      if (matchesScan(trackingNumber: e.trackingNumber, shipmentNumber: e.shipmentNumber, raw: raw)) {
+      if (matchesScan(trackingNumber: e.trackingNumber, shipmentNumber: e.shipmentNumber, raw: code)) {
         s = e;
         break;
       }
@@ -40,7 +41,7 @@ class ManifestScanSession {
       () =>
           PackageTally(trackingNumber: s!.trackingNumber, shipmentNumber: s.shipmentNumber, quantity: s.packages ?? 1),
     );
-    final ack = tally.scan(raw);
+    final ack = tally.scan(code);
 
     if (everyPiece) {
       switch (ack) {
@@ -55,7 +56,7 @@ class ManifestScanSession {
         case ScanAck.duplicate:
           return const ScanFeedback('Already scanned.');
         case ScanAck.needsPackage:
-          return ScanFeedback('Scan a package label (e.g. ${tally.packageId(1)}) for ${s.displayNo}.');
+          return ScanFeedback('Scan a package label, or type ${s.displayNo}-1, for ${s.displayNo}.');
         case ScanAck.outOfRange:
           return ScanFeedback('That package number is out of range for ${s.displayNo}.');
         case ScanAck.wrongShipment:

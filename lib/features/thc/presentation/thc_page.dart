@@ -126,7 +126,7 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
   num? _amount(String k) => num.tryParse(_amounts[k]!.text.trim());
 
   Future<void> _outScan(String raw, SheetWithShipments data) async {
-    final awb = raw.trim();
+    final awb = asPackageId(raw, data.shipments.map((s) => s.scanKey));
     _scan.clear();
     if (awb.isEmpty || _scanning) return;
     final onSheet = data.shipments
@@ -134,7 +134,7 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
         .firstOrNull;
     if (onSheet == null) {
       ScanSound.error();
-      showFailure(context, ApiException(ApiErrorKind.validation, '$awb is not on this manifest.'));
+      showFailure(context, ApiException(ApiErrorKind.validation, '${raw.trim()} is not on this manifest.'));
       return;
     }
     if (_outScanned.contains(onSheet.id)) {

@@ -31,7 +31,9 @@ class PackageTally {
   /// tracking link) names no package, so it only counts when there is just one.
   /// [typed] also accepts the bare package number (an unreadable label).
   ScanAck scan(String raw, {bool typed = false}) {
-    final value = scanCandidates(raw).first;
+    final value = asPackageId(scanCandidates(raw).first, [
+      (trackingNumber: trackingNumber, shipmentNumber: shipmentNumber),
+    ]);
     if (matchesScan(trackingNumber: trackingNumber, shipmentNumber: shipmentNumber, raw: value) &&
         awbFromPackageId(value)?.toLowerCase() != trackingNumber.toLowerCase()) {
       return quantity == 1 ? _add(1) : ScanAck.needsPackage;

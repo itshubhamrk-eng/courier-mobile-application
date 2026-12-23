@@ -47,6 +47,10 @@ class ShipmentSummary {
   final String? receiverContact;
   final String? paymentModeId;
 
+  /// Its two numbers, for matching a scanned or typed value (`asPackageId`).
+  ({String trackingNumber, String shipmentNumber}) get scanKey =>
+      (trackingNumber: trackingNumber, shipmentNumber: shipmentNumber);
+
   /// Shipment number shown to users (tracking number if there is none).
   String get displayNo => shipmentNo(shipmentNumber, trackingNumber);
 
