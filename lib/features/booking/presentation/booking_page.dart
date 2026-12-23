@@ -578,7 +578,7 @@ class _BookingPageState extends ConsumerState<BookingPage> {
               padding: const EdgeInsets.only(right: 12),
               child: Chip(
                 label: Text('$_booked booked'),
-                backgroundColor: AppColors.success.withValues(alpha: 0.12),
+                backgroundColor: AppColors.surface,
                 labelStyle: const TextStyle(color: AppColors.success, fontWeight: FontWeight.w600, fontSize: 12),
                 side: BorderSide.none,
                 visualDensity: VisualDensity.compact,
@@ -635,9 +635,9 @@ class _BookingPageState extends ConsumerState<BookingPage> {
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
       decoration: BoxDecoration(
-        color: AppColors.primaryLight,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.primary.withValues(alpha: 0.15)),
+        border: Border.all(color: AppColors.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1067,7 +1067,7 @@ class _BookingPageState extends ConsumerState<BookingPage> {
         : [service.name, if (service.daysLabel.isNotEmpty) service.daysLabel].join(' · ');
     return Material(
       color: AppColors.surface,
-      elevation: 8,
+      shape: const Border(top: BorderSide(color: AppColors.border)),
       child: SafeArea(
         top: false,
         child: Padding(
@@ -1106,7 +1106,7 @@ class _BookingPageState extends ConsumerState<BookingPage> {
                     Expanded(
                       flex: 2,
                       child: OutlinedButton(
-                        style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                        style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
                         onPressed: () => _book(print: false),
                         child: _submitting
                             ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
@@ -1117,12 +1117,12 @@ class _BookingPageState extends ConsumerState<BookingPage> {
                     Expanded(
                       flex: 3,
                       child: FilledButton(
-                        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
                         onPressed: () => _book(print: true),
                         child: _submitting
                             ? const SizedBox.square(
                                 dimension: 18,
-                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.onAccent),
                               )
                             : const Text('Book and print'),
                       ),

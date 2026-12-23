@@ -85,7 +85,7 @@ class _TopupRequestPageState extends ConsumerState<TopupRequestPage> {
   Widget build(BuildContext context) {
     final wallet = ref.watch(walletProvider).value;
     return Scaffold(
-      appBar: AppBar(flexibleSpace: const AppBarGradient(), title: const Text('Request Top-up')),
+      appBar: AppBar(title: const Text('Request Top-up')),
       body: ResponsiveBody(
         child: !ref.watch(walletAccessProvider).requestTopup
             ? const EmptyView(message: 'Only a branch manager can request a top-up.', icon: Icons.lock_outline)
@@ -167,7 +167,7 @@ class _TopupRequestPageState extends ConsumerState<TopupRequestPage> {
                           ? const SizedBox(
                               width: 20,
                               height: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
+                              child: CircularProgressIndicator(strokeWidth: 2.5, color: AppColors.onAccent),
                             )
                           : const Icon(Icons.send),
                       label: Text(_busy ? 'Sending…' : 'Send request'),
@@ -246,7 +246,10 @@ class _TopupRequestsPageState extends ConsumerState<TopupRequestsPage> {
         actions: [
           TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancel')),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: approve ? AppColors.success : AppColors.danger),
+            style: FilledButton.styleFrom(
+              backgroundColor: approve ? AppColors.success : AppColors.danger,
+              foregroundColor: Colors.white,
+            ),
             onPressed: () => Navigator.pop(d, c.text.trim()),
             child: Text(approve ? 'Approve' : 'Reject'),
           ),
@@ -265,7 +268,6 @@ class _TopupRequestsPageState extends ConsumerState<TopupRequestsPage> {
     };
     return Scaffold(
       appBar: AppBar(
-        flexibleSpace: const AppBarGradient(),
         title: const Text('Top-up Requests'),
         actions: [
           IconButton(
@@ -392,6 +394,7 @@ class _TopupRequestsPageState extends ConsumerState<TopupRequestsPage> {
                                     style: FilledButton.styleFrom(
                                       minimumSize: const Size(0, 38),
                                       backgroundColor: AppColors.success,
+                                      foregroundColor: Colors.white,
                                     ),
                                     onPressed: _deciding == null ? () => _decide(r, true) : null,
                                     icon: _deciding == r.id
@@ -433,7 +436,7 @@ Future<void> _openProof(BuildContext context, WidgetRef ref, String url) {
   return Navigator.of(context).push(
     MaterialPageRoute<void>(
       builder: (_) => Scaffold(
-        appBar: AppBar(flexibleSpace: const AppBarGradient(), title: const Text('Proof of payment')),
+        appBar: AppBar(title: const Text('Proof of payment')),
         backgroundColor: Colors.black,
         body: InteractiveViewer(
           child: Center(

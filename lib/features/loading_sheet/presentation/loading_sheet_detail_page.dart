@@ -39,7 +39,6 @@ class LoadingSheetDetailPage extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        flexibleSpace: const AppBarGradient(),
         title: Text(data.value?.sheet.number ?? 'Manifest'),
         actions: [
           if (data.value case final v?)
@@ -68,7 +67,6 @@ class LoadingSheetDetailPage extends ConsumerWidget {
               padding: const EdgeInsets.all(16),
               children: [
                 HeroCard(
-                  colors: const [AppColors.purple, AppColors.indigo],
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -77,12 +75,19 @@ class LoadingSheetDetailPage extends ConsumerWidget {
                           Expanded(
                             child: Text(
                               value.sheet.number,
-                              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: Colors.white),
+                              style: const TextStyle(
+                                fontSize: 22,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.textPrimary,
+                              ),
                             ),
                           ),
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
+                            decoration: BoxDecoration(
+                              color: AppColors.tint(statusStyle(value.sheet.status).color),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
                             child: Text(
                               statusStyle(value.sheet.status).label,
                               style: TextStyle(
@@ -98,7 +103,6 @@ class LoadingSheetDetailPage extends ConsumerWidget {
                       RouteStrip(
                         from: branches[value.sheet.bookingBranchId]?.label ?? '–',
                         to: branches[value.sheet.deliveryBranchId]?.label ?? '–',
-                        onDark: true,
                       ),
                       const SizedBox(height: 14),
                       Text(
@@ -106,12 +110,12 @@ class LoadingSheetDetailPage extends ConsumerWidget {
                           'Created ${Fmt.dateTime(value.sheet.createdAt)}',
                           if (value.sheet.dispatchedAt != null) 'Dispatched ${Fmt.dateTime(value.sheet.dispatchedAt)}',
                         ].join('\n'),
-                        style: const TextStyle(color: Colors.white70, fontSize: 12),
+                        style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
                       ),
                       if (value.sheet.remarks != null)
                         Text(
                           'Remarks: ${value.sheet.remarks}',
-                          style: const TextStyle(color: Colors.white70, fontSize: 12),
+                          style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
                         ),
                     ],
                   ),

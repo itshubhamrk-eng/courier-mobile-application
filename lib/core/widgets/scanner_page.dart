@@ -9,7 +9,6 @@ import '../scan_sound.dart';
 import 'movable_shutter.dart';
 import 'scan_trigger.dart';
 import '../theme/app_theme.dart';
-import 'ui.dart';
 
 /// What a continuous scan did, shown over the camera.
 class ScanFeedback {
@@ -95,7 +94,6 @@ class _ScannerPageState extends State<ScannerPage> {
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: Colors.black,
     appBar: AppBar(
-      flexibleSpace: const AppBarGradient(),
       title: Text(widget.title),
       actions: [IconButton(tooltip: 'Torch', icon: const Icon(Icons.flash_on), onPressed: _controller.toggleTorch)],
     ),
@@ -235,8 +233,8 @@ class ScanShutterButton extends StatelessWidget {
   Widget build(BuildContext context) => FilledButton.icon(
     key: const Key('scan-shutter'),
     style: FilledButton.styleFrom(
-      backgroundColor: waiting ? AppColors.warning : AppColors.primary,
-      foregroundColor: Colors.white,
+      backgroundColor: waiting ? Colors.white : AppColors.accent,
+      foregroundColor: AppColors.onAccent,
       shape: const StadiumBorder(),
       padding: large
           ? const EdgeInsets.symmetric(horizontal: 36, vertical: 16)

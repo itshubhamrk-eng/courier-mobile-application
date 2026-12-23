@@ -121,18 +121,17 @@ class InfoRow extends StatelessWidget {
 
 /// Origin to destination with a dotted connector.
 class RouteStrip extends StatelessWidget {
-  const RouteStrip({super.key, required this.from, required this.to, this.fromSub, this.toSub, this.onDark = false});
+  const RouteStrip({super.key, required this.from, required this.to, this.fromSub, this.toSub});
 
   final String from;
   final String to;
   final String? fromSub;
   final String? toSub;
-  final bool onDark;
 
   @override
   Widget build(BuildContext context) {
-    final fg = onDark ? Colors.white : AppColors.textPrimary;
-    final sub = onDark ? Colors.white70 : AppColors.textSecondary;
+    final fg = AppColors.textPrimary;
+    final sub = AppColors.textSecondary;
     Widget end(String title, String? subtitle, CrossAxisAlignment align) => Expanded(
       child: Column(
         crossAxisAlignment: align,
@@ -164,7 +163,7 @@ class RouteStrip extends StatelessWidget {
               Icon(Icons.trip_origin, size: 14, color: sub),
               for (var i = 0; i < 5; i++)
                 Container(width: 4, height: 2, margin: const EdgeInsets.symmetric(horizontal: 2), color: sub),
-              Icon(Icons.location_on, size: 18, color: onDark ? Colors.white : AppColors.danger),
+              Icon(Icons.location_on, size: 18, color: AppColors.danger),
             ],
           ),
         ),
@@ -186,7 +185,12 @@ class MetricTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-    decoration: BoxDecoration(color: color.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(12)),
+    decoration: BoxDecoration(
+      color: AppColors.surface,
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(color: AppColors.border),
+      boxShadow: AppColors.cardShadow,
+    ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -195,7 +199,7 @@ class MetricTile extends StatelessWidget {
           value,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: color),
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
         ),
         Text(
           label,
@@ -208,46 +212,23 @@ class MetricTile extends StatelessWidget {
   );
 }
 
-/// Gradient header card used at the top of detail screens.
+/// White card at the top of a detail screen: the record's number, route or balance.
 class HeroCard extends StatelessWidget {
-  const HeroCard({super.key, required this.child, this.colors = const [Color(0xFFE02550), AppColors.primaryDark]});
+  const HeroCard({super.key, required this.child});
 
   final Widget child;
-  final List<Color> colors;
 
   @override
-  Widget build(BuildContext context) => Container(
-    margin: const EdgeInsets.only(bottom: 14),
-    padding: const EdgeInsets.all(18),
-    decoration: BoxDecoration(
-      gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: colors),
-      borderRadius: BorderRadius.circular(20),
-      boxShadow: [BoxShadow(color: colors.first.withValues(alpha: 0.3), blurRadius: 16, offset: const Offset(0, 6))],
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 14),
+    child: Card(
+      child: Padding(padding: const EdgeInsets.all(16), child: child),
     ),
-    child: child,
   );
 }
 
-/// The web app's crimson gradient (sidebar, logo, primary badges).
-const brandGradient = LinearGradient(
-  begin: Alignment.topLeft,
-  end: Alignment.bottomRight,
-  colors: [Color(0xFFE02550), AppColors.primaryDark, Color(0xFF7A0E33)],
-  stops: [0, 0.55, 1],
-);
-
-/// Paints [brandGradient] behind an AppBar (`flexibleSpace`).
-class AppBarGradient extends StatelessWidget {
-  const AppBarGradient({super.key});
-
-  @override
-  Widget build(BuildContext context) => const SizedBox.expand(
-    child: DecoratedBox(decoration: BoxDecoration(gradient: brandGradient)),
-  );
-}
-
-/// List card with a coloured left edge and an icon badge: used for sheets, runs
-/// and other records so each list has its own colour.
+/// List card with an icon badge: used for sheets, runs and other records, each list
+/// with its own badge colour.
 class AccentCard extends StatelessWidget {
   const AccentCard({
     super.key,
@@ -271,38 +252,28 @@ class AccentCard extends StatelessWidget {
     clipBehavior: Clip.antiAlias,
     child: InkWell(
       onTap: onTap,
-      child: IntrinsicHeight(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
         child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(width: 4, color: color),
+            IconBadge(icon, color: color, size: 40),
+            const SizedBox(width: 12),
             Expanded(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    IconBadge(icon, color: color, size: 40),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-                              ),
-                              ?trailing,
-                            ],
-                          ),
-                          const SizedBox(height: 4),
-                          ...children,
-                        ],
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
                       ),
-                    ),
-                  ],
-                ),
+                      ?trailing,
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  ...children,
+                ],
               ),
             ),
           ],
@@ -312,7 +283,7 @@ class AccentCard extends StatelessWidget {
   );
 }
 
-/// Decoration for the "scan or type AWB" box: tinted, with a gradient camera button.
+/// Decoration for the "scan or type AWB" box: tinted, with a red camera button.
 InputDecoration scanDecoration(String hint, {required VoidCallback? onScan, bool busy = false}) => InputDecoration(
   hintText: hint,
   filled: true,
@@ -327,7 +298,7 @@ InputDecoration scanDecoration(String hint, {required VoidCallback? onScan, bool
     child: busy
         ? const Padding(padding: EdgeInsets.all(8), child: CircularProgressIndicator(strokeWidth: 2))
         : DecoratedBox(
-            decoration: BoxDecoration(gradient: brandGradient, borderRadius: BorderRadius.circular(10)),
+            decoration: BoxDecoration(color: AppColors.primary, borderRadius: BorderRadius.circular(10)),
             child: IconButton(
               tooltip: 'Scan',
               icon: const Icon(Icons.camera_alt_outlined, color: Colors.white),
@@ -363,11 +334,9 @@ class PickTile extends StatelessWidget {
     padding: const EdgeInsets.only(bottom: 10),
     child: Material(
       color: selected ? color.withValues(alpha: 0.08) : AppColors.surface,
-      elevation: selected ? 0 : 2,
-      shadowColor: AppColors.shadow,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: selected ? color : Colors.transparent, width: 1.5),
+        side: BorderSide(color: selected ? color : AppColors.border, width: selected ? 1.5 : 1),
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -426,7 +395,11 @@ class TotalChip extends StatelessWidget {
     child: Container(
       margin: const EdgeInsets.symmetric(horizontal: 4),
       padding: const EdgeInsets.symmetric(vertical: 8),
-      decoration: BoxDecoration(color: color.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(12)),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.border),
+      ),
       child: Column(
         children: [
           Text(
@@ -463,67 +436,6 @@ class InfoBanner extends StatelessWidget {
           ),
         ),
       ],
-    ),
-  );
-}
-
-/// Web dashboard "Quick Actions" button: white card, tinted icon well, dark label.
-class QuickActionTile extends StatelessWidget {
-  const QuickActionTile({
-    super.key,
-    required this.label,
-    required this.icon,
-    required this.onTap,
-    this.color = AppColors.primary,
-  });
-
-  final String label;
-  final IconData icon;
-  final VoidCallback onTap;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) => Material(
-    color: AppColors.surface,
-    borderRadius: BorderRadius.circular(16),
-    clipBehavior: Clip.antiAlias,
-    elevation: 0,
-    child: Ink(
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.border),
-        boxShadow: const [BoxShadow(color: AppColors.shadow, blurRadius: 10, offset: Offset(0, 3))],
-      ),
-      child: InkWell(
-        onTap: onTap,
-        splashColor: AppColors.primaryLight,
-        highlightColor: AppColors.primaryLight,
-        child: Padding(
-          padding: const EdgeInsets.all(8),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(color: color.withValues(alpha: 0.12), shape: BoxShape.circle),
-                child: Icon(icon, color: color, size: 22),
-              ),
-              const SizedBox(height: 8),
-              Flexible(
-                child: Text(
-                  label,
-                  textAlign: TextAlign.center,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
     ),
   );
 }

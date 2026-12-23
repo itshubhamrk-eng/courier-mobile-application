@@ -64,7 +64,7 @@ class _ShortNoteDialogState extends State<ShortNoteDialog> {
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Keep scanning')),
         FilledButton(
-          style: FilledButton.styleFrom(backgroundColor: AppColors.warning, minimumSize: const Size(0, 44)),
+          style: FilledButton.styleFrom(backgroundColor: AppColors.amber, minimumSize: const Size(0, 44)),
           onPressed: () => Navigator.pop(context, _note.text.trim()),
           child: Text(widget.confirmLabel),
         ),

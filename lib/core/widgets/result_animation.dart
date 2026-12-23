@@ -9,7 +9,7 @@ import '../theme/app_theme.dart';
 
 enum ResultKind {
   success(AppColors.success),
-  warning(AppColors.warning),
+  warning(AppColors.amber),
   failure(AppColors.danger);
 
   const ResultKind(this.color);
@@ -27,15 +27,12 @@ enum ResultKind {
 /// Animated outcome of a submit: the disc pops in, then the tick, "!" or cross is drawn.
 /// Success throws a burst in the app colours; failure shakes. Plays once, with a haptic.
 class ResultMark extends StatefulWidget {
-  const ResultMark(this.kind, {super.key, this.size = 72, this.onDark = false});
+  const ResultMark(this.kind, {super.key, this.size = 72});
 
   final ResultKind kind;
 
   /// Diameter of the disc; the burst needs twice this and is painted around it.
   final double size;
-
-  /// White disc with a coloured mark, for gradient cards.
-  final bool onDark;
 
   @override
   State<ResultMark> createState() => _ResultMarkState();
@@ -84,10 +81,7 @@ class _ResultMarkState extends State<ResultMark> with SingleTickerProviderStateM
               : 0.0;
           return Transform.translate(
             offset: Offset(shake, 0),
-            child: CustomPaint(
-              size: Size.square(widget.size),
-              painter: _MarkPainter(_c.value, widget.kind, onDark: widget.onDark),
-            ),
+            child: CustomPaint(size: Size.square(widget.size), painter: _MarkPainter(_c.value, widget.kind)),
           );
         },
       ),
@@ -96,11 +90,10 @@ class _ResultMarkState extends State<ResultMark> with SingleTickerProviderStateM
 }
 
 class _MarkPainter extends CustomPainter {
-  const _MarkPainter(this.t, this.kind, {required this.onDark});
+  const _MarkPainter(this.t, this.kind);
 
   final double t;
   final ResultKind kind;
-  final bool onDark;
 
   static const _burst = [
     AppColors.primary,
@@ -120,7 +113,7 @@ class _MarkPainter extends CustomPainter {
     final pop = _part(0, 0.45, Curves.easeOutBack);
     final draw = _part(0.3, 0.7, Curves.easeOut);
     final out = _part(0.3, 1, Curves.easeOutCubic);
-    final base = onDark ? Colors.white : kind.color;
+    final base = kind.color;
 
     // Ring that spreads and fades.
     if (out > 0 && out < 1) {
@@ -138,10 +131,7 @@ class _MarkPainter extends CustomPainter {
           canvas.drawCircle(
             c + Offset(math.cos(a), math.sin(a)) * r * (1 + (i.isEven ? 0.75 : 0.5) * out),
             r * 0.15 * (1 - 0.5 * out),
-            Paint()
-              ..color = (onDark ? Colors.white : _burst[i % _burst.length]).withValues(
-                alpha: 1 - _part(0.65, 1, Curves.linear),
-              ),
+            Paint()..color = _burst[i % _burst.length].withValues(alpha: 1 - _part(0.65, 1, Curves.linear)),
           );
         }
       }
@@ -155,7 +145,7 @@ class _MarkPainter extends CustomPainter {
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round
       ..strokeWidth = r * 0.17
-      ..color = onDark ? kind.color : Colors.white;
+      ..color = Colors.white;
     Offset p(double x, double y) => c + Offset(x * r, y * r);
     final path = Path();
     switch (kind) {
@@ -176,7 +166,7 @@ class _MarkPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_MarkPainter old) => old.t != t || old.kind != kind || old.onDark != onDark;
+  bool shouldRepaint(_MarkPainter old) => old.t != t || old.kind != kind;
 }
 
 /// What is being done, for submits that move a shipment.
@@ -200,11 +190,10 @@ enum ResultScene {
 /// Plays [scene] along a road, then the [ResultMark]. On failure the mover stops short
 /// of where it was going, so the picture itself says the job did not complete.
 class ResultSceneView extends StatefulWidget {
-  const ResultSceneView(this.scene, this.kind, {super.key, this.onDark = false});
+  const ResultSceneView(this.scene, this.kind, {super.key});
 
   final ResultScene scene;
   final ResultKind kind;
-  final bool onDark;
 
   @override
   State<ResultSceneView> createState() => _ResultSceneViewState();
@@ -235,9 +224,9 @@ class _ResultSceneViewState extends State<ResultSceneView> with SingleTickerProv
   Widget build(BuildContext context) {
     final failed = widget.kind == ResultKind.failure;
     final scene = widget.scene;
-    final place = widget.onDark ? Colors.white70 : AppColors.indigo;
-    final mover = widget.onDark ? Colors.white : AppColors.orange;
-    final road = widget.onDark ? Colors.white38 : AppColors.border;
+    final place = AppColors.indigo;
+    final mover = AppColors.orange;
+    final road = AppColors.border;
     Widget still(IconData i, double left) => Positioned(
       left: left,
       top: 0,
@@ -296,10 +285,7 @@ class _ResultSceneViewState extends State<ResultSceneView> with SingleTickerProv
                     ),
                   ),
                   const SizedBox(height: 24),
-                  SizedBox(
-                    height: 56,
-                    child: _c.isCompleted ? ResultMark(widget.kind, size: 56, onDark: widget.onDark) : null,
-                  ),
+                  SizedBox(height: 56, child: _c.isCompleted ? ResultMark(widget.kind, size: 56) : null),
                 ],
               );
             },

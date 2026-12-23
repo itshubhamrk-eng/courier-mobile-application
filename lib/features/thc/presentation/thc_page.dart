@@ -39,7 +39,7 @@ class ThcPage extends ConsumerWidget {
     if (manifestId != null) return _ThcForm(manifestId: manifestId!, justDispatched: justDispatched);
     final open = ref.watch(loadingSheetsProvider('CREATED'));
     return Scaffold(
-      appBar: AppBar(flexibleSpace: const AppBarGradient(), title: const Text('Manifest Finalize')),
+      appBar: AppBar(title: const Text('Manifest Finalize')),
       body: ResponsiveBody(
         child: switch (open) {
           AsyncData(:final value) when value.isEmpty => const EmptyView(
@@ -353,7 +353,7 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
     final branches = ref.watch(branchNamesProvider).value ?? const <String, Branch>{};
 
     return Scaffold(
-      appBar: AppBar(flexibleSpace: const AppBarGradient(), title: const Text('Manifest Finalize')),
+      appBar: AppBar(title: const Text('Manifest Finalize')),
       body: ResponsiveBody(
         child: switch (data) {
           AsyncData(:final value) when _result != null => _ResultView(result: _result!, sheet: value),
@@ -547,7 +547,7 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
                 ? const SizedBox(
                     width: 20,
                     height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
+                    child: CircularProgressIndicator(strokeWidth: 2.5, color: AppColors.onAccent),
                   )
                 : const Icon(Icons.receipt_long_outlined),
             label: Text(_submitting ? 'Finalizing…' : 'Finalize Manifest'),
@@ -752,7 +752,7 @@ class _Heading extends StatelessWidget {
   );
 }
 
-/// Field-coloured tile for tappable rows inside a [SectionCard].
+/// Outlined tile for tappable rows inside a [SectionCard].
 class _Inset extends StatelessWidget {
   const _Inset({required this.child});
 
@@ -760,8 +760,11 @@ class _Inset extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Material(
-    color: AppColors.field,
-    borderRadius: BorderRadius.circular(12),
+    color: AppColors.surface,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(12),
+      side: const BorderSide(color: AppColors.border),
+    ),
     clipBehavior: Clip.antiAlias,
     child: child,
   );

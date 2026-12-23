@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/config/env.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/widgets/ui.dart';
+import '../../../core/widgets/app_logo.dart';
 import '../../../core/widgets/submit_button.dart';
 import '../application/auth_controller.dart';
 
@@ -48,8 +49,10 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     final expired = state is AuthSignedOut && state.expired;
 
     return Scaffold(
-      body: DecoratedBox(
-        decoration: const BoxDecoration(gradient: brandGradient),
+      backgroundColor: AppColors.primary,
+      // Light status bar icons on the navy page.
+      body: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.light,
         child: SafeArea(
           child: Center(
             child: SingleChildScrollView(
@@ -62,27 +65,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Center(
-                          child: Container(
-                            width: 84,
-                            height: 84,
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(26),
-                              boxShadow: const [
-                                BoxShadow(color: Color(0x33000000), blurRadius: 18, offset: Offset(0, 8)),
-                              ],
-                            ),
-                            child: const Icon(Icons.local_shipping_rounded, size: 46, color: AppColors.primary),
-                          ),
-                        ),
+                        const Center(child: AppLogo()),
                         const SizedBox(height: 16),
-                        const Text(
-                          'Ambox',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: Colors.white),
-                        ),
-                        const SizedBox(height: 4),
                         const Text(
                           'Book, load, dispatch and deliver',
                           textAlign: TextAlign.center,
@@ -90,7 +74,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                         ),
                         const SizedBox(height: 28),
                         Card(
-                          elevation: 8,
                           child: Padding(
                             padding: const EdgeInsets.all(20),
                             child: Column(

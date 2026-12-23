@@ -165,7 +165,7 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
     final data = ref.watch(loadingSheetDetailProvider(widget.manifestId));
     final branches = ref.watch(branchNamesProvider).value ?? const <String, Branch>{};
     return Scaffold(
-      appBar: AppBar(flexibleSpace: const AppBarGradient(), title: Text(data.value?.sheet.number ?? 'Receive')),
+      appBar: AppBar(title: Text(data.value?.sheet.number ?? 'Receive')),
       body: ResponsiveBody(
         child: switch (data) {
           AsyncData() when _result != null => _ResultView(result: _result!),
@@ -235,26 +235,30 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
                     children: [
                       const Text(
                         'INCOMING FROM',
-                        style: TextStyle(color: Colors.white70, fontSize: 12, letterSpacing: 1),
+                        style: TextStyle(color: AppColors.textSecondary, fontSize: 12, letterSpacing: 1),
                       ),
                       Text(
                         branches[value.sheet.bookingBranchId]?.label ?? '–',
-                        style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800),
+                        style: const TextStyle(color: AppColors.textPrimary, fontSize: 18, fontWeight: FontWeight.w800),
                       ),
                       const SizedBox(height: 14),
                       Row(
                         children: [
                           Text(
                             '$done / $total',
-                            style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800),
+                            style: const TextStyle(
+                              color: AppColors.textPrimary,
+                              fontSize: 22,
+                              fontWeight: FontWeight.w800,
+                            ),
                           ),
                           const SizedBox(width: 8),
-                          const Text('received', style: TextStyle(color: Colors.white70)),
+                          const Text('received', style: TextStyle(color: AppColors.textSecondary)),
                         ],
                       ),
                       Text(
                         '${t.packagesScanned} of ${t.packagesTotal} packages scanned',
-                        style: const TextStyle(color: Colors.white70),
+                        style: const TextStyle(color: AppColors.textSecondary),
                       ),
                       const SizedBox(height: 8),
                       ClipRRect(
@@ -262,8 +266,8 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
                         child: LinearProgressIndicator(
                           value: t.packagesTotal == 0 ? 0 : t.packagesScanned / t.packagesTotal,
                           minHeight: 8,
-                          backgroundColor: Colors.white24,
-                          color: Colors.white,
+                          backgroundColor: AppColors.field,
+                          color: AppColors.primary,
                         ),
                       ),
                     ],
@@ -333,7 +337,7 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
                         ? const SizedBox(
                             width: 20,
                             height: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
+                            child: CircularProgressIndicator(strokeWidth: 2.5, color: AppColors.onAccent),
                           )
                         : const Icon(Icons.inventory_outlined),
                     label: Text(_submitting ? 'Saving…' : 'Confirm receipt'),

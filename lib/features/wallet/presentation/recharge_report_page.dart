@@ -196,7 +196,6 @@ class _RechargeReportPageState extends ConsumerState<RechargeReportPage> {
     final access = ref.watch(walletAccessProvider);
     return Scaffold(
       appBar: AppBar(
-        flexibleSpace: const AppBarGradient(),
         title: const Text('Recharge Report'),
         actions: [
           IconButton(

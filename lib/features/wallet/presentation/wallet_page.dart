@@ -32,7 +32,6 @@ class WalletPage extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        flexibleSpace: const AppBarGradient(),
         title: const Text('Branch Wallet'),
         actions: [IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh), onPressed: () => refreshWallet(ref))],
       ),
@@ -122,7 +121,12 @@ class _Body extends ConsumerWidget {
       ('Transactions', Icons.receipt_long_outlined, AppColors.purple, () => context.push('/wallet/transactions')),
       ('Top-up requests', Icons.fact_check_outlined, AppColors.teal, () => context.push('/wallet/topup-requests')),
       if (access.rechargeReport)
-        ('Recharge report', Icons.assessment_outlined, AppColors.orange, () => context.push('/wallet/recharge-report')),
+        (
+          'Recharge report',
+          Icons.assessment_outlined,
+          AppColors.warning,
+          () => context.push('/wallet/recharge-report'),
+        ),
       if (access.manualMoney) ('Credit', Icons.add_circle_outline, AppColors.success, () => manual(true)),
       if (access.manualMoney) ('Debit', Icons.remove_circle_outline, AppColors.danger, () => manual(false)),
     ];
@@ -139,28 +143,31 @@ class _Body extends ConsumerWidget {
                   Expanded(
                     child: Text(
                       s.branchName ?? 'Branch wallet',
-                      style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700),
+                      style: const TextStyle(color: AppColors.textPrimary, fontSize: 16, fontWeight: FontWeight.w700),
                     ),
                   ),
-                  _WhitePill(statusLabel(s.status)),
+                  _StatusPill(statusLabel(s.status)),
                 ],
               ),
               const SizedBox(height: 4),
               Text(
                 [s.walletNumber, ?s.branchCode].join(' · '),
-                style: const TextStyle(color: Colors.white70, fontSize: 12),
+                style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
               ),
               const SizedBox(height: 18),
-              const Text('AVAILABLE BALANCE', style: TextStyle(color: Colors.white70, fontSize: 11, letterSpacing: 1)),
+              const Text(
+                'AVAILABLE BALANCE',
+                style: TextStyle(color: AppColors.textSecondary, fontSize: 11, letterSpacing: 1),
+              ),
               FittedBox(
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerLeft,
                 child: Text(
                   Fmt.money(s.available),
-                  style: const TextStyle(color: Colors.white, fontSize: 34, fontWeight: FontWeight.w800),
+                  style: const TextStyle(color: AppColors.textPrimary, fontSize: 34, fontWeight: FontWeight.w800),
                 ),
               ),
-              const Text('Spendable now', style: TextStyle(color: Colors.white70, fontSize: 12)),
+              const Text('Spendable now', style: TextStyle(color: AppColors.textSecondary, fontSize: 12)),
             ],
           ),
         ),
@@ -211,7 +218,7 @@ class _Body extends ConsumerWidget {
               label: 'Month debit',
               amount: s.monthDebit,
               icon: Icons.calendar_month_outlined,
-              color: AppColors.pink,
+              color: AppColors.primary,
             ),
             BalanceTile(
               label: 'Last recharge',
@@ -267,15 +274,15 @@ class _Body extends ConsumerWidget {
 
 String statusLabel(String s) => prettyToken(s);
 
-class _WhitePill extends StatelessWidget {
-  const _WhitePill(this.text);
+class _StatusPill extends StatelessWidget {
+  const _StatusPill(this.text);
 
   final String text;
 
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
+    decoration: BoxDecoration(color: AppColors.tint(AppColors.success), borderRadius: BorderRadius.circular(20)),
     child: Text(
       text,
       style: const TextStyle(color: AppColors.success, fontWeight: FontWeight.w700, fontSize: 12),
@@ -293,8 +300,11 @@ class _ActionChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Material(
-    color: color.withValues(alpha: 0.1),
-    borderRadius: BorderRadius.circular(12),
+    color: AppColors.surface,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(12),
+      side: const BorderSide(color: AppColors.border),
+    ),
     child: InkWell(
       borderRadius: BorderRadius.circular(12),
       onTap: onTap,

@@ -385,7 +385,7 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
         if (await _confirmDiscard() && context.mounted) Navigator.of(context).pop();
       },
       child: Scaffold(
-        appBar: AppBar(flexibleSpace: const AppBarGradient(), title: Text('Quick ${_mode.label}')),
+        appBar: AppBar(title: Text('Quick ${_mode.label}')),
         body: ResponsiveBody(
           child: !allowed
               ? EmptyView(message: 'Your role cannot ${_mode.label.toLowerCase()} shipments.', icon: Icons.lock_outline)
@@ -513,7 +513,7 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
                           ? const SizedBox(
                               width: 20,
                               height: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
+                              child: CircularProgressIndicator(strokeWidth: 2.5, color: AppColors.onAccent),
                             )
                           : Icon(_mode.icon),
                       label: Text(_submitting ? 'Saving…' : _mode.label),
@@ -534,7 +534,7 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
         child: Column(
           children: [
             const SizedBox(height: 18),
-            ResultSceneView(_mode.scene, d.short ? ResultKind.warning : ResultKind.success, onDark: true),
+            ResultSceneView(_mode.scene, d.short ? ResultKind.warning : ResultKind.success),
             const SizedBox(height: 22),
             Text(
               !d.received
@@ -542,10 +542,10 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
                   : d.short
                   ? '${_mode.label} done, short'
                   : '${_mode.label} done',
-              style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800),
+              style: const TextStyle(color: AppColors.textPrimary, fontSize: 20, fontWeight: FontWeight.w800),
             ),
-            Text(_shipment!.displayNo, style: const TextStyle(color: Colors.white, fontSize: 16)),
-            Text('${d.scanned} of ${d.quantity} packages', style: const TextStyle(color: Colors.white70)),
+            Text(_shipment!.displayNo, style: const TextStyle(color: AppColors.textPrimary, fontSize: 16)),
+            Text('${d.scanned} of ${d.quantity} packages', style: const TextStyle(color: AppColors.textSecondary)),
           ],
         ),
       ),
@@ -658,13 +658,17 @@ class _ShipmentCard extends ConsumerWidget {
                       children: [
                         Text(
                           s.displayNo,
-                          style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800),
+                          style: const TextStyle(
+                            color: AppColors.textPrimary,
+                            fontSize: 22,
+                            fontWeight: FontWeight.w800,
+                          ),
                         ),
                       ],
                     ),
                   ),
                   Container(
-                    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
+                    decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(20)),
                     child: StatusBadge(s.status),
                   ),
                 ],
@@ -673,7 +677,6 @@ class _ShipmentCard extends ConsumerWidget {
               RouteStrip(
                 from: s.s('fromCity') ?? branches[s.bookingBranchId]?.label ?? '–',
                 to: s.s('toCity') ?? branches[s.deliveryBranchId]?.label ?? '–',
-                onDark: true,
               ),
             ],
           ),

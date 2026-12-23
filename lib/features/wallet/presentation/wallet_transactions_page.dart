@@ -170,7 +170,6 @@ class _WalletTransactionsPageState extends ConsumerState<WalletTransactionsPage>
     final active = _filter.activeCount;
     return Scaffold(
       appBar: AppBar(
-        flexibleSpace: const AppBarGradient(),
         title: const Text('Wallet Transactions'),
         actions: [
           IconButton(

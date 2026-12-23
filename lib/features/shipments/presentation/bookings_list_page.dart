@@ -194,47 +194,36 @@ class ShipmentTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = shipment;
-    final color = statusStyle(s.status).color;
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap ?? () => context.push('/shipments/${s.id}'),
-        child: IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(width: 4, color: color),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(s.displayNo, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-                          ),
-                          StatusBadge(s.status),
-                          ?trailing,
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      RouteStrip(from: s.fromCity ?? '–', to: s.toCity ?? '–'),
-                      const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 14,
-                        runSpacing: 4,
-                        children: [
-                          if (s.receiverName != null) _Fact(Icons.person_outline, s.receiverName!),
-                          if (s.packages != null) _Fact(Icons.inventory_2_outlined, '${s.packages} pkg'),
-                          if (s.chargeableWeight != null) _Fact(Icons.scale_outlined, Fmt.kg(s.chargeableWeight)),
-                          _Fact(Icons.event_outlined, Fmt.date(s.bookingDate ?? s.createdDate)),
-                        ],
-                      ),
-                    ],
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(s.displayNo, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
                   ),
-                ),
+                  StatusBadge(s.status),
+                  ?trailing,
+                ],
+              ),
+              const SizedBox(height: 10),
+              RouteStrip(from: s.fromCity ?? '–', to: s.toCity ?? '–'),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 14,
+                runSpacing: 4,
+                children: [
+                  if (s.receiverName != null) _Fact(Icons.person_outline, s.receiverName!),
+                  if (s.packages != null) _Fact(Icons.inventory_2_outlined, '${s.packages} pkg'),
+                  if (s.chargeableWeight != null) _Fact(Icons.scale_outlined, Fmt.kg(s.chargeableWeight)),
+                  _Fact(Icons.event_outlined, Fmt.date(s.bookingDate ?? s.createdDate)),
+                ],
               ),
             ],
           ),

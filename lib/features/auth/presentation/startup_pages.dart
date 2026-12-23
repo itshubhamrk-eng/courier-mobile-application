@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/app_logo.dart';
 import '../../../core/widgets/state_views.dart';
 import '../application/auth_controller.dart';
 
@@ -12,6 +15,7 @@ class StartupPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(authControllerProvider);
     return Scaffold(
+      backgroundColor: state is AuthRestoreFailed ? null : AppColors.primary,
       body: SafeArea(
         child: switch (state) {
           AuthRestoreFailed(:final error) => Column(
@@ -24,11 +28,32 @@ class StartupPage extends ConsumerWidget {
               ),
             ],
           ),
-          _ => const LoadingView(message: 'Signing you in…'),
+          _ => const _Splash(),
         },
       ),
     );
   }
+}
+
+class _Splash extends StatelessWidget {
+  const _Splash();
+
+  @override
+  Widget build(BuildContext context) => const AnnotatedRegion<SystemUiOverlayStyle>(
+    value: SystemUiOverlayStyle.light,
+    child: Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AppLogo(),
+          SizedBox(height: 28),
+          SizedBox.square(dimension: 26, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white)),
+          SizedBox(height: 12),
+          Text('Signing you in…', style: TextStyle(color: Colors.white70)),
+        ],
+      ),
+    ),
+  );
 }
 
 /// Signed in, but the account is not staffed at a branch or hub.

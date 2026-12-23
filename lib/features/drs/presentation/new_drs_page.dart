@@ -199,7 +199,7 @@ class _NewDrsPageState extends ConsumerState<NewDrsPage> {
     final picked = _list.where((s) => _selected.contains(s.id)).toList();
 
     return Scaffold(
-      appBar: AppBar(flexibleSpace: const AppBarGradient(), title: const Text('New DRS')),
+      appBar: AppBar(title: const Text('New DRS')),
       body: ResponsiveBody(
         child: Column(
           children: [
@@ -227,8 +227,11 @@ class _NewDrsPageState extends ConsumerState<NewDrsPage> {
                     color: AppColors.orange,
                     children: [
                       Material(
-                        color: AppColors.field,
-                        borderRadius: BorderRadius.circular(12),
+                        color: AppColors.surface,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          side: const BorderSide(color: AppColors.border),
+                        ),
                         clipBehavior: Clip.antiAlias,
                         child: ListTile(
                           leading: const IconBadge(Icons.delivery_dining_outlined, color: AppColors.orange),
@@ -413,7 +416,7 @@ class _NewDrsPageState extends ConsumerState<NewDrsPage> {
                       ? const SizedBox(
                           width: 20,
                           height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
+                          child: CircularProgressIndicator(strokeWidth: 2.5, color: AppColors.onAccent),
                         )
                       : const Icon(Icons.assignment_turned_in_outlined),
                   label: Text(_submitting ? 'Generating…' : 'Generate DRS (${picked.length})'),
@@ -439,11 +442,7 @@ class _ResultPage extends ConsumerWidget {
     final failed = result.results.where((o) => !o.success).toList();
     final branchId = ref.watch(sessionProvider)?.operatingBranchId;
     return Scaffold(
-      appBar: AppBar(
-        flexibleSpace: const AppBarGradient(),
-        title: const Text('DRS generated'),
-        automaticallyImplyLeading: false,
-      ),
+      appBar: AppBar(title: const Text('DRS generated'), automaticallyImplyLeading: false),
       body: ResponsiveBody(
         child: ListView(
           padding: const EdgeInsets.all(20),

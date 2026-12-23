@@ -5,12 +5,12 @@ import '../theme/app_theme.dart';
 /// Label and colour for a courier-service `ShipmentStatus` (or exception / POD
 /// entry status). Unknown values are shown as sent, never guessed.
 ({String label, Color color}) statusStyle(String status) => switch (status) {
-  'BOOKED' => (label: 'Booked', color: AppColors.info),
-  'READY_FOR_MANIFEST' => (label: 'Ready for Manifest', color: AppColors.info),
-  'MANIFEST_CREATED' => (label: 'Manifest Created', color: AppColors.primary),
-  'DISPATCHED' => (label: 'Dispatched', color: AppColors.primary),
-  'IN_SCAN' => (label: 'Received', color: AppColors.primary),
-  'OUT_FOR_DELIVERY' => (label: 'Out for Delivery', color: AppColors.warning),
+  'BOOKED' => (label: 'Booked', color: AppColors.primary),
+  'READY_FOR_MANIFEST' => (label: 'Ready for Manifest', color: AppColors.primary),
+  'MANIFEST_CREATED' => (label: 'Manifest Created', color: AppColors.info),
+  'DISPATCHED' => (label: 'Dispatched', color: AppColors.info),
+  'IN_SCAN' => (label: 'Received', color: AppColors.info),
+  'OUT_FOR_DELIVERY' => (label: 'Out for Delivery', color: AppColors.info),
   'DELIVERED' => (label: 'Delivered', color: AppColors.success),
   'RETURNED' || 'RTO' => (label: 'Returned (RTO)', color: AppColors.danger),
   'CANCELLED' => (label: 'Cancelled', color: AppColors.neutral),
@@ -21,13 +21,13 @@ import '../theme/app_theme.dart';
   'DAMAGED' => (label: 'Damaged', color: AppColors.danger),
   'SHORT' => (label: 'Short Received', color: AppColors.danger),
   'RESOLVED' => (label: 'Exception Resolved', color: AppColors.success),
-  'CREATED' => (label: 'Created', color: AppColors.info),
+  'CREATED' => (label: 'Created', color: AppColors.primary),
   // Vendor pickups, earnings and statements.
-  'REQUESTED' => (label: 'Requested', color: AppColors.info),
+  'REQUESTED' => (label: 'Requested', color: AppColors.primary),
   'ASSIGNED' => (label: 'Assigned', color: AppColors.warning),
   'ACCEPTED' => (label: 'Accepted', color: AppColors.info),
   'OUT_FOR_PICKUP' => (label: 'Out for Pickup', color: AppColors.warning),
-  'PICKED_UP' => (label: 'Picked Up', color: AppColors.primary),
+  'PICKED_UP' => (label: 'Picked Up', color: AppColors.info),
   'ACCRUED' => (label: 'Earned', color: AppColors.success),
   'UNRATED' => (label: 'No Rate', color: AppColors.warning),
   'BILLED' => (label: 'Billed', color: AppColors.info),
@@ -59,10 +59,10 @@ class StatusBadge extends StatelessWidget {
     final style = statusStyle(status);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(color: style.color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(20)),
+      decoration: BoxDecoration(color: AppColors.tint(style.color), borderRadius: BorderRadius.circular(20)),
       child: Text(
         style.label,
-        style: TextStyle(color: style.color, fontSize: 12, fontWeight: FontWeight.w600),
+        style: TextStyle(color: AppColors.onTint(style.color), fontSize: 12, fontWeight: FontWeight.w600),
       ),
     );
   }

@@ -37,7 +37,6 @@ class ShipmentDetailPage extends ConsumerWidget {
     final outForDelivery = view.value?.shipment.status == 'OUT_FOR_DELIVERY';
     return Scaffold(
       appBar: AppBar(
-        flexibleSpace: const AppBarGradient(),
         title: Text(view.value?.shipment.displayNo ?? 'Shipment'),
         actions: [
           if (view.value case final v?)
@@ -124,11 +123,15 @@ class ShipmentViewBody extends ConsumerWidget {
                       children: [
                         const Text(
                           'SHIPMENT NO.',
-                          style: TextStyle(fontSize: 12, color: Colors.white70, letterSpacing: 1),
+                          style: TextStyle(fontSize: 12, color: AppColors.textSecondary, letterSpacing: 1),
                         ),
                         SelectableText(
                           s.displayNo,
-                          style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: Colors.white),
+                          style: const TextStyle(
+                            fontSize: 24,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.textPrimary,
+                          ),
                         ),
                       ],
                     ),
@@ -142,7 +145,6 @@ class ShipmentViewBody extends ConsumerWidget {
                 fromSub: s.s('pickupPincode'),
                 to: s.s('toCity') ?? branch(s.deliveryBranchId) ?? '–',
                 toSub: s.s('deliveryPincode'),
-                onDark: true,
               ),
               const SizedBox(height: 16),
               Row(
@@ -412,10 +414,10 @@ class _HeroStatus extends StatelessWidget {
     final style = statusStyle(status);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
+      decoration: BoxDecoration(color: AppColors.tint(style.color), borderRadius: BorderRadius.circular(20)),
       child: Text(
         style.label,
-        style: TextStyle(color: style.color, fontWeight: FontWeight.w700, fontSize: 12),
+        style: TextStyle(color: AppColors.onTint(style.color), fontWeight: FontWeight.w700, fontSize: 12),
       ),
     );
   }
@@ -432,7 +434,7 @@ class _HeroFact extends StatelessWidget {
   Widget build(BuildContext context) => Expanded(
     child: Row(
       children: [
-        Icon(icon, size: 18, color: Colors.white70),
+        Icon(icon, size: 18, color: AppColors.textSecondary),
         const SizedBox(width: 6),
         Flexible(
           child: Text.rich(
@@ -440,11 +442,11 @@ class _HeroFact extends StatelessWidget {
               children: [
                 TextSpan(
                   text: '$label  ',
-                  style: const TextStyle(color: Colors.white70, fontSize: 12),
+                  style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
                 ),
                 TextSpan(
                   text: value,
-                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 13),
+                  style: const TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.w600, fontSize: 13),
                 ),
               ],
             ),
@@ -484,7 +486,7 @@ Future<void> openShipmentFile(BuildContext context, WidgetRef ref, ShipmentFile 
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => Scaffold(
-          appBar: AppBar(flexibleSpace: const AppBarGradient(), title: Text(f.label)),
+          appBar: AppBar(title: Text(f.label)),
           backgroundColor: Colors.black,
           body: InteractiveViewer(
             child: Center(

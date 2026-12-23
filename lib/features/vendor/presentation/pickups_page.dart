@@ -158,7 +158,9 @@ class _PickupCardState extends ConsumerState<PickupCard> {
     Widget action(String label, IconData icon, VoidCallback onTap, {bool primary = true, Color? color}) => Expanded(
       child: primary
           ? FilledButton.icon(
-              style: color == null ? null : FilledButton.styleFrom(backgroundColor: color),
+              style: color == null
+                  ? null
+                  : FilledButton.styleFrom(backgroundColor: color, foregroundColor: Colors.white),
               onPressed: _busy ? null : onTap,
               icon: Icon(icon, size: 18),
               label: Text(label),

@@ -993,7 +993,6 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
 
     return Scaffold(
       appBar: AppBar(
-        flexibleSpace: const AppBarGradient(),
         title: Text(manifestCreateLabel(ref.watch(sessionProvider))),
         actions: [
           IconButton(tooltip: 'Refresh', onPressed: _loading ? null : _loadStock, icon: const Icon(Icons.refresh)),
@@ -1119,7 +1118,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
               child: Container(
                 decoration: const BoxDecoration(
                   color: AppColors.surface,
-                  boxShadow: [BoxShadow(color: AppColors.shadow, blurRadius: 12, offset: Offset(0, -2))],
+                  border: Border(top: BorderSide(color: AppColors.border)),
                 ),
                 padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
                 child: Column(
@@ -1143,7 +1142,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
                             ? const SizedBox(
                                 width: 20,
                                 height: 20,
-                                child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
+                                child: CircularProgressIndicator(strokeWidth: 2.5, color: AppColors.onAccent),
                               )
                             : const Icon(Icons.local_shipping_outlined),
                         label: Text(
@@ -1167,7 +1166,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
                             ? const SizedBox(
                                 width: 20,
                                 height: 20,
-                                child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
+                                child: CircularProgressIndicator(strokeWidth: 2.5, color: AppColors.onAccent),
                               )
                             : const Icon(Icons.playlist_add_check),
                         label: Text(

@@ -1,5 +1,3 @@
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -41,88 +39,64 @@ final branchWalletProvider = FutureProvider<BranchWallet?>((ref) async {
       );
 });
 
-/// Top bar on the main screens: a rounded glass bar with a crimson bottom line, so it
-/// reads as one system with the crimson side menu. Menu button, company logo and name,
+/// Top bar on the main screens: a navy bar. Menu button, company logo and name,
 /// branch, wallet balance.
 class BranchHeader extends ConsumerWidget implements PreferredSizeWidget {
   const BranchHeader({super.key});
 
   @override
-  Size get preferredSize => const Size.fromHeight(kToolbarHeight + 16);
+  Size get preferredSize => const Size.fromHeight(kToolbarHeight + 6);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final session = ref.watch(sessionProvider);
     final branch = (ref.watch(branchNamesProvider).value ?? const {})[session?.operatingBranchId];
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.dark,
-      child: SafeArea(
-        bottom: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(22),
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-              child: Container(
-                height: kToolbarHeight + 4,
-                decoration: BoxDecoration(
-                  color: AppColors.glass,
-                  borderRadius: BorderRadius.circular(22),
-                  border: Border.all(color: AppColors.border),
-                ),
-                child: Stack(
-                  children: [
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                      child: Container(height: 3, color: AppColors.sidebarPillFg),
+      value: SystemUiOverlayStyle.light,
+      child: Material(
+        color: AppColors.primary,
+        child: SafeArea(
+          bottom: false,
+          child: Container(
+            height: preferredSize.height,
+            padding: const EdgeInsets.only(left: 4, right: 12),
+            // The bar's height is fixed, so very large phone text stops growing here.
+            child: MediaQuery.withClampedTextScaling(
+              maxScaleFactor: 1.3,
+              child: Row(
+                children: [
+                  Builder(
+                    builder: (context) => IconButton(
+                      tooltip: 'Menu',
+                      color: Colors.white,
+                      icon: const Icon(Icons.menu),
+                      onPressed: () => Scaffold.of(context).openDrawer(),
                     ),
-                    Padding(
-                      padding: const EdgeInsets.only(right: 10, bottom: 3),
-                      child: Row(
-                        children: [
-                          Builder(
-                            builder: (context) => IconButton(
-                              tooltip: 'Menu',
-                              color: AppColors.textPrimary,
-                              icon: const Icon(Icons.menu),
-                              onPressed: () => Scaffold.of(context).openDrawer(),
-                            ),
-                          ),
-                          CompanyLogo(name: session?.companyName ?? '', url: session?.companyLogo, size: 34),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  session?.companyName ?? 'Ambox',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.textPrimary,
-                                  ),
-                                ),
-                                Text(
-                                  branch?.label ?? 'Your branch',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const WalletChip(),
-                        ],
-                      ),
+                  ),
+                  CompanyLogo(name: session?.companyName ?? '', url: session?.companyLogo, size: 34),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          session?.companyName ?? 'Ambox',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Colors.white),
+                        ),
+                        Text(
+                          branch?.label ?? 'Your branch',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 12, color: Colors.white70),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                  const WalletChip(),
+                ],
               ),
             ),
           ),
@@ -150,19 +124,16 @@ class WalletChip extends ConsumerWidget {
           },
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(
-              color: AppColors.sidebarPillFg.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(20),
-            ),
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.account_balance_wallet_outlined, size: 16, color: AppColors.sidebarPillFg),
+                const Icon(Icons.account_balance_wallet_outlined, size: 16, color: AppColors.primary),
                 const SizedBox(width: 6),
                 Text(
                   Fmt.money(w.available),
                   style: TextStyle(
-                    color: w.available < 0 ? AppColors.danger : AppColors.sidebarPillFg,
+                    color: w.available < 0 ? AppColors.danger : AppColors.primary,
                     fontWeight: FontWeight.w700,
                     fontSize: 13,
                   ),
@@ -175,7 +146,7 @@ class WalletChip extends ConsumerWidget {
       AsyncLoading() => const SizedBox(
         width: 18,
         height: 18,
-        child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.sidebarPillFg),
+        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
       ),
       _ => const SizedBox.shrink(),
     };
@@ -234,29 +205,30 @@ class CompanyLogo extends ConsumerWidget {
   }
 }
 
-/// White section bar for a tab's own title (and tabs) under the branch header.
+/// Section bar for a tab's own title (and tabs) under the branch header.
 PreferredSizeWidget sectionBar(String title, {List<Widget>? actions, PreferredSizeWidget? bottom}) => AppBar(
-  title: Text(
-    title,
-    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.indigo),
+  title: Text(title),
+  titleTextStyle: const TextStyle(
+    fontFamily: 'Roboto',
+    fontSize: 20,
+    fontWeight: FontWeight.w700,
+    color: AppColors.textPrimary,
   ),
-  automaticallyImplyLeading: false,
-  backgroundColor: AppColors.surface,
+  backgroundColor: AppColors.background,
   foregroundColor: AppColors.textPrimary,
-  surfaceTintColor: Colors.transparent,
+  automaticallyImplyLeading: false,
   toolbarHeight: 48,
-  elevation: 0,
-  shape: const Border(bottom: BorderSide(color: AppColors.border)),
   actions: actions,
   bottom: bottom,
 );
 
-/// Tab bar coloured for [sectionBar].
+/// Tab bar for [sectionBar].
 TabBar sectionTabs(List<Widget> tabs) => TabBar(
-  labelColor: AppColors.indigo,
+  labelColor: AppColors.primary,
   unselectedLabelColor: AppColors.textSecondary,
-  indicatorColor: AppColors.indigo,
+  dividerColor: AppColors.border,
   indicatorWeight: 3,
-  labelStyle: const TextStyle(fontWeight: FontWeight.w700),
+  // Narrow, so "Manifest Receive (In-scan)" fits on half a phone.
+  labelPadding: const EdgeInsets.symmetric(horizontal: 4),
   tabs: tabs,
 );

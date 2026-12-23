@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
 
-/// Dashboard count card, tinted in its operation's colour. [value] null shows
+/// Dashboard count card, its icon in the operation's colour. [value] null shows
 /// a dash (figure could not be loaded).
 class StatCard extends StatelessWidget {
   const StatCard({
@@ -23,10 +23,10 @@ class StatCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: Color.alphaBlend(color.withValues(alpha: 0.09), AppColors.surface),
+      color: AppColors.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: color.withValues(alpha: 0.22)),
+        side: const BorderSide(color: AppColors.border),
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -39,17 +39,13 @@ class StatCard extends StatelessWidget {
               Container(
                 width: 30,
                 height: 30,
-                decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(9)),
-                child: Icon(icon, color: Colors.white, size: 18),
+                decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(9)),
+                child: Icon(icon, color: color, size: 18),
               ),
               const SizedBox(height: 8),
               Text(
                 value?.toString() ?? '–',
-                style: TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w800,
-                  color: Color.lerp(color, Colors.black, 0.25),
-                ),
+                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
               ),
               // Flexible: a long label ellipsizes instead of overflowing a fixed-height grid cell.
               Flexible(

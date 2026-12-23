@@ -85,15 +85,22 @@ class _MessageView extends StatelessWidget {
 
 void showSuccess(BuildContext context, String message) => _snack(context, message, AppColors.success);
 
-void showWarning(BuildContext context, String message) => _snack(context, message, AppColors.warning);
+void showWarning(BuildContext context, String message) =>
+    _snack(context, message, AppColors.amber, text: AppColors.onAccent);
 
 void showFailure(BuildContext context, Object error) =>
     _snack(context, error is ApiException ? error.message : 'Something went wrong.', AppColors.danger);
 
-void _snack(BuildContext context, String message, Color color) {
+void _snack(BuildContext context, String message, Color color, {Color text = Colors.white}) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(message), backgroundColor: color, behavior: SnackBarBehavior.floating));
+    ..showSnackBar(
+      SnackBar(
+        content: Text(message, style: TextStyle(color: text)),
+        backgroundColor: color,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
 }
 
 /// Yes/no dialog for irreversible actions (finalize, generate THC/DRS, deliver).

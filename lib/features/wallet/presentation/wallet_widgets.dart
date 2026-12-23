@@ -68,7 +68,12 @@ class BalanceTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(12),
-    decoration: BoxDecoration(color: color.withValues(alpha: 0.09), borderRadius: BorderRadius.circular(14)),
+    decoration: BoxDecoration(
+      color: AppColors.surface,
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(color: AppColors.border),
+      boxShadow: AppColors.cardShadow,
+    ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -361,7 +366,7 @@ class _ManualMoneySheetState extends ConsumerState<_ManualMoneySheet> {
               ),
               const SizedBox(height: 8),
               FilledButton.icon(
-                style: FilledButton.styleFrom(backgroundColor: color),
+                style: FilledButton.styleFrom(backgroundColor: color, foregroundColor: Colors.white),
                 onPressed: _busy ? null : _save,
                 icon: _busy
                     ? const SizedBox(

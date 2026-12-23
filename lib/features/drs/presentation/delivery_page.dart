@@ -204,7 +204,7 @@ class _RunsTab extends ConsumerWidget {
                         children: [
                           _Count('${r.shipmentCount} total', AppColors.indigo),
                           _Count('${r.deliveredCount} delivered', AppColors.success),
-                          _Count('${r.pendingCount} pending', AppColors.orange),
+                          _Count('${r.pendingCount} pending', AppColors.warning),
                           if (r.failedCount > 0) _Count('${r.failedCount} failed', AppColors.danger),
                         ],
                       ),

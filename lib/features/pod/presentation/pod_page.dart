@@ -239,7 +239,7 @@ class _PodPageState extends ConsumerState<PodPage> {
   Widget build(BuildContext context) {
     if (_done != null) return _DoneView(shipment: _done!);
     return Scaffold(
-      appBar: AppBar(flexibleSpace: const AppBarGradient(), title: const Text('Proof of Delivery')),
+      appBar: AppBar(title: const Text('Proof of Delivery')),
       body: ResponsiveBody(
         child: ListView(
           padding: const EdgeInsets.all(16),
@@ -430,7 +430,7 @@ class _PodPageState extends ConsumerState<PodPage> {
               ? const SizedBox(
                   width: 20,
                   height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
+                  child: CircularProgressIndicator(strokeWidth: 2.5, color: AppColors.onAccent),
                 )
               : const Icon(Icons.task_alt),
           label: Text(_delivering ? 'Completing…' : 'Complete delivery'),
@@ -503,11 +503,7 @@ class _DoneView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      flexibleSpace: const AppBarGradient(),
-      title: const Text('Proof of Delivery'),
-      automaticallyImplyLeading: false,
-    ),
+    appBar: AppBar(title: const Text('Proof of Delivery'), automaticallyImplyLeading: false),
     body: ResponsiveBody(
       child: ListView(
         padding: const EdgeInsets.all(20),

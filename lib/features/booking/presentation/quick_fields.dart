@@ -80,7 +80,7 @@ class QuickField extends StatelessWidget {
                 if (required)
                   const TextSpan(
                     text: ' *',
-                    style: TextStyle(color: AppColors.primary),
+                    style: TextStyle(color: AppColors.danger),
                   ),
               ],
             ),

@@ -26,12 +26,8 @@ class VendorEarningsPage extends ConsumerWidget {
     length: 2,
     child: Scaffold(
       appBar: AppBar(
-        flexibleSpace: const AppBarGradient(),
         title: const Text('Earnings & Billing'),
         bottom: const TabBar(
-          labelColor: Colors.white,
-          unselectedLabelColor: Colors.white70,
-          indicatorColor: Colors.white,
           tabs: [
             Tab(text: 'Earnings'),
             Tab(text: 'Statements'),

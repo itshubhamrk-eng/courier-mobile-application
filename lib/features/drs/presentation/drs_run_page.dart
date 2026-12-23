@@ -58,7 +58,6 @@ class DrsRunPage extends ConsumerWidget {
       length: _filters.length,
       child: Scaffold(
         appBar: AppBar(
-          flexibleSpace: const AppBarGradient(),
           title: Text(detail.value?.drsNumber ?? 'Delivery run'),
           actions: [
             IconButton(
@@ -83,9 +82,6 @@ class DrsRunPage extends ConsumerWidget {
           ],
           bottom: TabBar(
             isScrollable: true,
-            labelColor: Colors.white,
-            unselectedLabelColor: Colors.white70,
-            indicatorColor: Colors.white,
             tabs: [
               for (final (f, label) in _filters)
                 Tab(text: '$label (${detail.value?.rows.where((r) => matches(f, r)).length ?? 0})'),
@@ -101,8 +97,9 @@ class DrsRunPage extends ConsumerWidget {
                   margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    gradient: LinearGradient(colors: [AppColors.primaryLight, AppColors.primaryLight]),
-                    borderRadius: BorderRadius.circular(14),
+                    color: AppColors.surface,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: AppColors.border),
                   ),
                   child: Row(
                     children: [
@@ -125,7 +122,7 @@ class DrsRunPage extends ConsumerWidget {
                       ),
                       Text(
                         '${value.rows.where((r) => r.status == 'DELIVERED').length}/${value.rows.length}',
-                        style: const TextStyle(color: AppColors.orange, fontWeight: FontWeight.w800, fontSize: 18),
+                        style: const TextStyle(color: AppColors.warning, fontWeight: FontWeight.w800, fontSize: 18),
                       ),
                     ],
                   ),

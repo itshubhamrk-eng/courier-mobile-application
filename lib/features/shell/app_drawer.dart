@@ -96,8 +96,7 @@ const _operations = [
   ),
 ];
 
-/// Left side menu: a floating crimson panel 12px off the screen edges, like the web
-/// portal's sidebar. Brand on top, the menu (scrolls inside the panel), and the
+/// Left side menu: a navy panel 12px off the screen edges. Brand on top, the menu (scrolls inside the panel), and the
 /// signed-in user, wallet and Sign out pinned at the bottom.
 class AppDrawer extends ConsumerWidget {
   const AppDrawer({super.key});
@@ -136,11 +135,7 @@ class AppDrawer extends ConsumerWidget {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(12, 12, 0, 12),
           child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: AppColors.sidebarGradient,
-              borderRadius: BorderRadius.circular(28),
-              boxShadow: const [BoxShadow(color: AppColors.sidebarShadow, blurRadius: 40, offset: Offset(0, 10))],
-            ),
+            decoration: BoxDecoration(color: AppColors.primary, borderRadius: BorderRadius.circular(16)),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(14, 20, 14, 20),
               child: Column(
@@ -238,7 +233,7 @@ class _Brand extends StatelessWidget {
             width: 38,
             height: 38,
             padding: const EdgeInsets.all(3),
-            decoration: BoxDecoration(color: AppColors.sidebarPillBg, borderRadius: BorderRadius.circular(10)),
+            decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(10)),
             child: CompanyLogo(name: name, url: logoUrl, size: 32),
           )
         else
@@ -246,10 +241,10 @@ class _Brand extends StatelessWidget {
             width: 38,
             height: 38,
             alignment: Alignment.center,
-            decoration: const BoxDecoration(color: AppColors.sidebarPillBg, shape: BoxShape.circle),
+            decoration: const BoxDecoration(color: AppColors.surface, shape: BoxShape.circle),
             child: Text(
               _initials(name),
-              style: const TextStyle(color: AppColors.sidebarPillFg, fontWeight: FontWeight.w800, fontSize: 15),
+              style: const TextStyle(color: AppColors.primary, fontWeight: FontWeight.w800, fontSize: 15),
             ),
           ),
         const SizedBox(width: 12),
@@ -286,7 +281,7 @@ class _Heading extends StatelessWidget {
   );
 }
 
-/// One menu item: a full-width pill. The active item is the only solid white pill.
+/// One menu item: a full-width pill. The active item is the only orange pill.
 class _Pill extends StatefulWidget {
   const _Pill({required this.title, required this.icon, required this.onTap, this.active = false});
 
@@ -309,49 +304,41 @@ class _PillState extends State<_Pill> {
     return Padding(
       padding: EdgeInsets.zero,
       child: DecoratedBox(
-        // Visible keyboard focus: 2px indigo ring, 2px outside the pill.
+        // Visible keyboard focus: 2px orange ring, 2px outside the pill.
         decoration: ShapeDecoration(
           shape: StadiumBorder(side: BorderSide(color: _focused ? AppColors.focusRing : Colors.transparent, width: 2)),
         ),
         child: Padding(
           padding: const EdgeInsets.all(2),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(999),
-              boxShadow: widget.active
-                  ? const [BoxShadow(color: AppColors.sidebarPillShadow, blurRadius: 14, offset: Offset(0, 4))]
-                  : null,
-            ),
-            child: Material(
-              color: widget.active ? AppColors.sidebarPillBg : Colors.transparent,
-              shape: pill,
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                customBorder: pill,
-                onTap: widget.onTap,
-                onFocusChange: (f) => setState(() => _focused = f),
-                hoverColor: widget.active ? null : AppColors.sidebarPressed,
-                highlightColor: widget.active ? null : AppColors.sidebarPressed,
-                splashColor: widget.active ? null : AppColors.sidebarPressed,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 44),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    child: Row(
-                      children: [
-                        Icon(widget.icon, size: 20, color: fg),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            widget.title,
-                            maxLines: 1,
-                            softWrap: false,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(color: fg, fontSize: 15, fontWeight: FontWeight.w600),
-                          ),
+          child: Material(
+            color: widget.active ? AppColors.sidebarPillBg : Colors.transparent,
+            shape: pill,
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              customBorder: pill,
+              onTap: widget.onTap,
+              onFocusChange: (f) => setState(() => _focused = f),
+              hoverColor: widget.active ? null : AppColors.sidebarPressed,
+              highlightColor: widget.active ? null : AppColors.sidebarPressed,
+              splashColor: widget.active ? null : AppColors.sidebarPressed,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 44),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: Row(
+                    children: [
+                      Icon(widget.icon, size: 20, color: fg),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          widget.title,
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: fg, fontSize: 15, fontWeight: FontWeight.w600),
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -376,7 +363,7 @@ class _UserCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(12),
-    decoration: BoxDecoration(color: AppColors.sidebarInset, borderRadius: BorderRadius.circular(20)),
+    decoration: BoxDecoration(color: AppColors.sidebarInset, borderRadius: BorderRadius.circular(16)),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -386,10 +373,10 @@ class _UserCard extends StatelessWidget {
               width: 38,
               height: 38,
               alignment: Alignment.center,
-              decoration: const BoxDecoration(color: AppColors.sidebarPillBg, shape: BoxShape.circle),
+              decoration: const BoxDecoration(color: AppColors.surface, shape: BoxShape.circle),
               child: Text(
                 _initials(name),
-                style: const TextStyle(color: AppColors.sidebarPillFg, fontWeight: FontWeight.w800, fontSize: 14),
+                style: const TextStyle(color: AppColors.primary, fontWeight: FontWeight.w800, fontSize: 14),
               ),
             ),
             const SizedBox(width: 10),

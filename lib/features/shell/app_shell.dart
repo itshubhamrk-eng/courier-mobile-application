@@ -6,7 +6,6 @@ import 'app_drawer.dart';
 import 'branch_header.dart';
 import '../vendor/data/vendor_repository.dart';
 import '../../core/theme/app_theme.dart';
-import '../../core/widgets/ui.dart';
 
 /// Main screens: branch header on top, side menu on the left (like the web app),
 /// bottom bar for the four most used areas on every screen size.
@@ -66,7 +65,7 @@ class ComingSoonPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(flexibleSpace: const AppBarGradient(), title: Text(title), automaticallyImplyLeading: showBack),
+    appBar: AppBar(title: Text(title), automaticallyImplyLeading: showBack),
     body: Center(
       child: Padding(
         padding: const EdgeInsets.all(24),

@@ -189,7 +189,7 @@ class _WalletRechargePageState extends ConsumerState<WalletRechargePage> {
         if (!didPop) showSuccess(context, 'Please wait, the payment is being processed.');
       },
       child: Scaffold(
-        appBar: AppBar(flexibleSpace: const AppBarGradient(), title: const Text('Recharge Wallet')),
+        appBar: AppBar(title: const Text('Recharge Wallet')),
         body: ResponsiveBody(
           child: !access.recharge
               ? const EmptyView(message: 'Your role cannot recharge the wallet.', icon: Icons.lock_outline)
@@ -215,14 +215,17 @@ class _WalletRechargePageState extends ConsumerState<WalletRechargePage> {
                 children: [
                   Text(
                     w.branchName ?? 'Branch wallet',
-                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+                    style: const TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.w700),
                   ),
-                  Text(w.walletNumber, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                  Text(w.walletNumber, style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
                   const SizedBox(height: 12),
-                  const Text('AVAILABLE', style: TextStyle(color: Colors.white70, fontSize: 11, letterSpacing: 1)),
+                  const Text(
+                    'AVAILABLE',
+                    style: TextStyle(color: AppColors.textSecondary, fontSize: 11, letterSpacing: 1),
+                  ),
                   Text(
                     Fmt.money(w.available),
-                    style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w800),
+                    style: const TextStyle(color: AppColors.textPrimary, fontSize: 26, fontWeight: FontWeight.w800),
                   ),
                 ],
               ),
@@ -311,7 +314,7 @@ class _WalletRechargePageState extends ConsumerState<WalletRechargePage> {
                   ? const SizedBox(
                       width: 20,
                       height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
+                      child: CircularProgressIndicator(strokeWidth: 2.5, color: AppColors.onAccent),
                     )
                   : const Icon(Icons.lock_outline),
               label: Text(switch (_phase) {
@@ -408,10 +411,10 @@ class _HeroMini extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.end,
     children: [
-      Text(label, style: const TextStyle(color: Colors.white70, fontSize: 11)),
+      Text(label, style: const TextStyle(color: AppColors.textSecondary, fontSize: 11)),
       Text(
         value,
-        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+        style: const TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.w700),
       ),
     ],
   );

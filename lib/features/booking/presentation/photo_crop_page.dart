@@ -4,7 +4,6 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_theme.dart';
-import '../../../core/widgets/ui.dart';
 
 sealed class CropResult {
   const CropResult();
@@ -120,7 +119,6 @@ class _PhotoCropPageState extends State<PhotoCropPage> {
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: Colors.black,
     appBar: AppBar(
-      flexibleSpace: const AppBarGradient(),
       title: const Text('Crop photo'),
       actions: [
         IconButton(tooltip: 'Rotate', onPressed: _rotate, icon: const Icon(Icons.rotate_90_degrees_cw_outlined)),

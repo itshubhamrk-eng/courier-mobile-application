@@ -5,10 +5,12 @@ import 'package:intl/intl.dart';
 
 import '../../../core/auth/permissions.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/action_tiles.dart';
 import '../../../core/widgets/stat_card.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/ui.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../drs/presentation/delivery_page.dart';
 import '../../loading_sheet/presentation/new_loading_sheet_page.dart';
 import '../../masters/data/masters.dart';
 import '../data/dashboard_repository.dart';
@@ -27,6 +29,7 @@ class DashboardPage extends ConsumerWidget {
 
     Future<void> refresh() {
       ref.invalidate(branchWalletProvider);
+      ref.invalidate(incomingSheetsProvider);
       return ref.refresh(dashboardCountsProvider.future);
     }
 
@@ -66,34 +69,66 @@ class _Body extends ConsumerWidget {
     void open(String route) => context.push(route);
 
     final scan = ref.watch(quickScanAccessProvider);
-    final actions = <_QuickAction>[
+    final canReceive = can(Permissions.manifestRead);
+    // Null while loading or when it could not be read: the button then shows no number.
+    final coming = canReceive ? ref.watch(incomingSheetsProvider).value?.length : null;
+
+    final main = <MainAction>[
       if (can(Permissions.shipmentCreate))
-        const _QuickAction('Book Shipment', Icons.add_box_outlined, '/bookings/new', AppColors.primary),
-      if (can(Permissions.shipmentRead)) const _QuickAction('Track Shipment', Icons.search, '/track', AppColors.cyan),
-      if (scan.inScan)
-        const _QuickAction('Quick In-scan', Icons.move_to_inbox_outlined, '/quick-scan/in', AppColors.green),
-      if (scan.outScan)
-        const _QuickAction('Quick Out Scan', Icons.outbox_outlined, '/quick-scan/out', AppColors.orange),
-      if (can(Permissions.manifestCreate))
-        _QuickAction(
-          manifestCreateLabel(ref.watch(sessionProvider)),
-          Icons.playlist_add_outlined,
-          '/loading-sheets/new',
-          AppColors.indigo,
+        MainAction(
+          'Book Shipment',
+          'New parcel',
+          Icons.add_box_outlined,
+          AppColors.accent,
+          () => open('/bookings/new'),
+          filled: true,
         ),
-      if (can(Permissions.manifestDispatch))
-        const _QuickAction('Manifest Finalize', Icons.local_shipping_outlined, '/thc', AppColors.teal),
-      if (can(Permissions.deliveryAssign))
-        const _QuickAction('Generate DRS', Icons.assignment_outlined, '/drs/new', AppColors.purple),
+      if (can(Permissions.manifestCreate))
+        MainAction(
+          manifestCreateLabel(session),
+          _note(counts.pendingLoading, (n) => '$n waiting to load', none: 'Nothing waiting', unknown: 'Load a vehicle'),
+          Icons.local_shipping_outlined,
+          AppColors.indigo,
+          () => open('/loading-sheets/new'),
+        ),
+      if (canReceive)
+        MainAction(
+          'Manifest Receive',
+          _note(
+            coming,
+            (n) => n == 1 ? '1 manifest coming' : '$n manifests coming',
+            none: 'Nothing coming',
+            unknown: 'In-scan arrivals',
+          ),
+          Icons.move_to_inbox_outlined,
+          AppColors.green,
+          // A bottom tab: switch to it, as the side menu does.
+          () => context.go('/delivery'),
+        ),
       if (can(Permissions.deliveryUpload))
-        const _QuickAction('Upload POD', Icons.photo_camera_outlined, '/pod', AppColors.pink),
+        MainAction(
+          'Upload POD',
+          _note(counts.pendingPod, (n) => '$n pending', none: 'All uploaded', unknown: 'Delivery photo'),
+          Icons.photo_camera_outlined,
+          AppColors.orange,
+          () => open('/pod'),
+        ),
+    ];
+    final more = <MoreAction>[
+      if (can(Permissions.shipmentRead)) const MoreAction('Track Shipment', Icons.search, '/track', AppColors.cyan),
+      if (scan.inScan) const MoreAction('Quick In-scan', Icons.qr_code_scanner, '/quick-scan/in', AppColors.green),
+      if (scan.outScan) const MoreAction('Quick Out Scan', Icons.outbox_outlined, '/quick-scan/out', AppColors.orange),
+      if (can(Permissions.manifestDispatch))
+        const MoreAction('Manifest Finalize', Icons.fact_check_outlined, '/thc', AppColors.teal),
+      if (can(Permissions.deliveryAssign))
+        const MoreAction('Generate DRS', Icons.assignment_outlined, '/drs/new', AppColors.purple),
     ];
 
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
       children: [
-        _TodayBanner(branch: branch, counts: counts),
+        _TodayStrip(branch: branch, counts: counts),
         if (counts.failures.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 12),
@@ -102,147 +137,205 @@ class _Body extends ConsumerWidget {
               style: const TextStyle(color: AppColors.danger),
             ),
           ),
-        if (actions.isNotEmpty) ...[
-          const _Heading('Quick actions'),
-          _Grid(extent: 96, children: [for (final a in actions) _QuickActionTile(action: a)]),
-        ],
-        const _Heading('Booking & loading', color: AppColors.primary),
-        _Grid(
-          children: [
-            StatCard(
-              label: "Today's bookings",
-              value: counts.todayBookings,
-              icon: Icons.inventory_2_outlined,
-              color: AppColors.primary,
-              onTap: () => open('/bookings'),
-            ),
-            StatCard(
-              label: 'Waiting for loading',
-              value: counts.pendingLoading,
-              icon: Icons.pending_actions_outlined,
-              color: AppColors.orange,
-              onTap: () => open('/loading-sheets/new'),
-            ),
-            StatCard(
-              label: 'Open manifests',
-              value: counts.loadingSheetsOpen,
-              icon: Icons.list_alt_outlined,
-              color: AppColors.indigo,
-              onTap: () => open('/loading-sheets'),
-            ),
-          ],
-        ),
-        const _Heading('On the road', color: AppColors.teal),
-        _Grid(
-          children: [
-            StatCard(
-              label: 'Pending dispatch',
-              value: counts.pendingDispatch,
-              icon: Icons.schedule_send_outlined,
-              color: AppColors.amber,
-              onTap: () => open('/thc'),
-            ),
-            StatCard(
-              label: 'Dispatched manifests',
-              value: counts.thcInTransit,
-              icon: Icons.local_shipping_outlined,
-              color: AppColors.teal,
-              onTap: () => open('/loading-sheets'),
-            ),
-            StatCard(
-              label: 'Waiting for DRS',
-              value: counts.pendingDrs,
-              icon: Icons.assignment_ind_outlined,
-              color: AppColors.purple,
-              onTap: () => open('/drs/new'),
-            ),
-          ],
-        ),
-        const _Heading('Delivery', color: AppColors.green),
-        _Grid(
-          children: [
-            StatCard(
-              label: 'Out for delivery',
-              value: counts.outForDelivery,
-              icon: Icons.delivery_dining_outlined,
-              color: AppColors.cyan,
-              onTap: () => open('/delivery'),
-            ),
-            StatCard(
-              label: 'Delivered today',
-              value: counts.deliveredToday,
-              icon: Icons.task_alt,
-              color: AppColors.green,
-              onTap: () => open('/delivery'),
-            ),
-            StatCard(
-              label: 'POD to upload',
-              value: counts.pendingPod,
-              icon: Icons.photo_camera_outlined,
-              color: AppColors.pink,
-              onTap: () => open('/pod'),
-            ),
-          ],
-        ),
+        if (main.isNotEmpty) ...[const SizedBox(height: 12), MainActions(actions: main)],
+        if (more.isNotEmpty) ...[const _Heading('More actions'), MoreActions(actions: more)],
+        const SizedBox(height: 16),
+        _AllCounts(counts: counts),
       ],
+    );
+  }
+
+  /// Second line of a big button: the pending number, or words when it is zero or unknown.
+  static String _note(int? n, String Function(int) some, {required String none, required String unknown}) =>
+      switch (n) {
+        null => unknown,
+        0 => none,
+        _ => some(n),
+      };
+}
+
+/// Every branch count, folded away below the buttons.
+class _AllCounts extends StatelessWidget {
+  const _AllCounts({required this.counts});
+
+  final DashboardCounts counts;
+
+  @override
+  Widget build(BuildContext context) {
+    void open(String route) => context.push(route);
+    return Material(
+      color: AppColors.surface,
+      elevation: 1.5,
+      shadowColor: AppColors.shadow,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: AppColors.border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: ExpansionTile(
+        shape: const Border(),
+        collapsedShape: const Border(),
+        leading: const Icon(Icons.bar_chart, color: AppColors.primary),
+        title: const Text('All counts and pending work', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+        childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 14),
+        children: [
+          const _Heading('Booking & loading', color: AppColors.primary),
+          _Grid(
+            children: [
+              StatCard(
+                label: "Today's bookings",
+                value: counts.todayBookings,
+                icon: Icons.inventory_2_outlined,
+                color: AppColors.primary,
+                onTap: () => open('/bookings'),
+              ),
+              StatCard(
+                label: 'Waiting for loading',
+                value: counts.pendingLoading,
+                icon: Icons.pending_actions_outlined,
+                color: AppColors.orange,
+                onTap: () => open('/loading-sheets/new'),
+              ),
+              StatCard(
+                label: 'Open manifests',
+                value: counts.loadingSheetsOpen,
+                icon: Icons.list_alt_outlined,
+                color: AppColors.indigo,
+                onTap: () => open('/loading-sheets'),
+              ),
+            ],
+          ),
+          const _Heading('On the road', color: AppColors.teal),
+          _Grid(
+            children: [
+              StatCard(
+                label: 'Pending dispatch',
+                value: counts.pendingDispatch,
+                icon: Icons.schedule_send_outlined,
+                color: AppColors.amber,
+                onTap: () => open('/thc'),
+              ),
+              StatCard(
+                label: 'Dispatched manifests',
+                value: counts.thcInTransit,
+                icon: Icons.local_shipping_outlined,
+                color: AppColors.teal,
+                onTap: () => open('/loading-sheets'),
+              ),
+              StatCard(
+                label: 'Waiting for DRS',
+                value: counts.pendingDrs,
+                icon: Icons.assignment_ind_outlined,
+                color: AppColors.purple,
+                onTap: () => open('/drs/new'),
+              ),
+            ],
+          ),
+          const _Heading('Delivery', color: AppColors.green),
+          _Grid(
+            children: [
+              StatCard(
+                label: 'Out for delivery',
+                value: counts.outForDelivery,
+                icon: Icons.delivery_dining_outlined,
+                color: AppColors.cyan,
+                onTap: () => open('/delivery?tab=runs'),
+              ),
+              StatCard(
+                label: 'Delivered today',
+                value: counts.deliveredToday,
+                icon: Icons.task_alt,
+                color: AppColors.green,
+                onTap: () => open('/delivery?tab=runs'),
+              ),
+              StatCard(
+                label: 'POD to upload',
+                value: counts.pendingPod,
+                icon: Icons.photo_camera_outlined,
+                color: AppColors.pink,
+                onTap: () => open('/pod'),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }
 
-/// Gradient banner: branch, date and the two headline figures.
-class _TodayBanner extends StatelessWidget {
-  const _TodayBanner({required this.branch, required this.counts});
+/// White strip on top: branch, date and today's three headline figures.
+class _TodayStrip extends StatelessWidget {
+  const _TodayStrip({required this.branch, required this.counts});
 
   final Branch? branch;
   final DashboardCounts counts;
 
   @override
   Widget build(BuildContext context) {
-    Widget figure(int? v, String label) => Expanded(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            v?.toString() ?? '–',
-            style: const TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.w800),
+    Widget figure(int? v, String label, String route) => Expanded(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: () => context.push(route),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+          child: Column(
+            children: [
+              Text(
+                v?.toString() ?? '–',
+                style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: AppColors.primary),
+              ),
+              Text(
+                label,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+              ),
+            ],
           ),
-          Text(label, style: const TextStyle(color: Colors.white70, fontSize: 12)),
-        ],
+        ),
       ),
     );
 
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-      decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), gradient: brandGradient),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.storefront_outlined, color: Colors.white, size: 18),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  branch?.label ?? 'Your branch',
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+    return Material(
+      key: const Key('today-strip'),
+      color: AppColors.surface,
+      elevation: 1.5,
+      shadowColor: AppColors.shadow,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: AppColors.border),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.storefront_outlined, color: AppColors.primary, size: 18),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    branch?.label ?? 'Your branch',
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
                 ),
-              ),
-              Text(
-                DateFormat('EEE, d MMM').format(DateTime.now()),
-                style: const TextStyle(color: Colors.white70, fontSize: 12),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              figure(counts.todayBookings, 'booked today'),
-              figure(counts.outForDelivery, 'out for delivery'),
-              figure(counts.deliveredToday, 'delivered today'),
-            ],
-          ),
-        ],
+                Text(
+                  DateFormat('EEE, d MMM').format(DateTime.now()),
+                  style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                figure(counts.todayBookings, 'Booked today', '/bookings'),
+                figure(counts.outForDelivery, 'Out for delivery', '/delivery?tab=runs'),
+                figure(counts.deliveredToday, 'Delivered today', '/delivery?tab=runs'),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -251,10 +344,9 @@ class _TodayBanner extends StatelessWidget {
 /// Tile grid: three columns on a phone, more on a tablet (a short row fills the width);
 /// cell height grows with the phone's font size.
 class _Grid extends StatelessWidget {
-  const _Grid({required this.children, this.extent = 118});
+  const _Grid({required this.children});
 
   final List<Widget> children;
-  final double extent;
 
   @override
   Widget build(BuildContext context) {
@@ -268,35 +360,12 @@ class _Grid extends StatelessWidget {
           crossAxisCount: gridColumns(c.maxWidth, count: children.length, min: 3),
           mainAxisSpacing: 10,
           crossAxisSpacing: 10,
-          mainAxisExtent: textScale * extent,
+          mainAxisExtent: textScale * 118,
         ),
         children: children,
       ),
     );
   }
-}
-
-class _QuickAction {
-  const _QuickAction(this.label, this.icon, this.route, this.color);
-
-  final String label;
-  final IconData icon;
-  final String route;
-  final Color color;
-}
-
-class _QuickActionTile extends StatelessWidget {
-  const _QuickActionTile({required this.action});
-
-  final _QuickAction action;
-
-  @override
-  Widget build(BuildContext context) => QuickActionTile(
-    label: action.label,
-    icon: action.icon,
-    color: action.color,
-    onTap: () => context.push(action.route),
-  );
 }
 
 class _Heading extends StatelessWidget {

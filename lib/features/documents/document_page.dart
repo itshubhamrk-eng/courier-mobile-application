@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:printing/printing.dart';
 
 import '../../core/widgets/state_views.dart';
-import '../../core/widgets/ui.dart';
 import '../printer/thermal_print_sheet.dart';
 import 'document_service.dart';
 import 'pdf_documents.dart';
@@ -51,7 +50,6 @@ class _DocumentPageState extends State<DocumentPage> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      flexibleSpace: const AppBarGradient(),
       title: Text(widget.title),
       actions: [
         if (widget.bluetoothLabels)

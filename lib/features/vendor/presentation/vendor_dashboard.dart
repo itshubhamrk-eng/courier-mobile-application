@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import '../../../core/auth/permissions.dart';
 import '../../../core/format.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/action_tiles.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/ui.dart';
 import '../../auth/application/auth_controller.dart';
@@ -70,63 +71,95 @@ class _Body extends ConsumerWidget {
         .where((p) => p.status == 'ASSIGNED')
         .toList();
 
-    final actions = [
-      ('Pickups', Icons.inventory_2_outlined, '/pickups', AppColors.primary, true),
+    String note(int n, String some, String none) => n == 0 ? none : '$n $some';
+    final main = [
+      MainAction(
+        'Pickups',
+        note(d.openPickups, 'open', 'None open'),
+        Icons.inventory_2_outlined,
+        AppColors.accent,
+        () => context.go('/pickups'),
+        filled: true,
+      ),
       if (can(Permissions.shipmentCreate))
-        ('Book Shipment', Icons.add_box_outlined, '/bookings/new', AppColors.indigo, false),
+        MainAction(
+          'Book Shipment',
+          'New parcel',
+          Icons.add_box_outlined,
+          AppColors.indigo,
+          () => context.push('/bookings/new'),
+        ),
       // Partners send what they booked to their hub on a manifest, scanning every package.
       if (can(Permissions.manifestCreate))
-        (manifestCreateLabel(session), Icons.playlist_add_outlined, '/loading-sheets/new', AppColors.purple, false),
-      if (scan.inScan) ('Quick In-scan', Icons.move_to_inbox_outlined, '/quick-scan/in', AppColors.green, false),
-      if (can(Permissions.deliveryAssign)) ('Generate DRS', Icons.directions_run, '/drs/new', AppColors.orange, false),
-      if (can(Permissions.deliveryUpload)) ('Upload POD', Icons.photo_camera_outlined, '/pod', AppColors.pink, false),
-      if (can(Permissions.shipmentRead)) ('Track Shipment', Icons.search, '/track', AppColors.cyan, false),
-      ('Earnings', Icons.payments_outlined, '/vendor/earnings', AppColors.teal, false),
-      if (wallet.view) ('Wallet', Icons.account_balance_wallet_outlined, '/wallet', AppColors.purple, false),
+        MainAction(
+          manifestCreateLabel(session),
+          'Send to hub',
+          Icons.local_shipping_outlined,
+          AppColors.green,
+          () => context.push('/loading-sheets/new'),
+        ),
+      if (can(Permissions.deliveryUpload))
+        MainAction(
+          'Upload POD',
+          note(d.podPending, 'pending', 'All uploaded'),
+          Icons.photo_camera_outlined,
+          AppColors.orange,
+          () => context.push('/pod'),
+        ),
+    ];
+    final more = [
+      if (scan.inScan) const MoreAction('Quick In-scan', Icons.qr_code_scanner, '/quick-scan/in', AppColors.green),
+      if (can(Permissions.deliveryAssign))
+        const MoreAction('Generate DRS', Icons.assignment_outlined, '/drs/new', AppColors.purple),
+      if (can(Permissions.shipmentRead)) const MoreAction('Track Shipment', Icons.search, '/track', AppColors.cyan),
+      const MoreAction('Earnings', Icons.payments_outlined, '/vendor/earnings', AppColors.teal),
+      if (wallet.view) const MoreAction('Wallet', Icons.account_balance_wallet_outlined, '/wallet', AppColors.purple),
     ];
 
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
       children: [
-        Container(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-          decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), gradient: brandGradient),
+        HeroCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
-                  const Icon(Icons.handshake_outlined, color: Colors.white, size: 18),
+                  const Icon(Icons.handshake_outlined, color: AppColors.primary, size: 18),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
                       branch?.label ?? 'Your vendor branch',
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+                      style: const TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.w600),
                     ),
                   ),
                   Text(
                     DateFormat('EEE, d MMM').format(DateTime.now()),
-                    style: const TextStyle(color: Colors.white70, fontSize: 12),
+                    style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
                   ),
                 ],
               ),
               const SizedBox(height: 12),
-              const Text('EARNED THIS MONTH', style: TextStyle(color: Colors.white70, fontSize: 11, letterSpacing: 1)),
+              const Text(
+                'EARNED THIS MONTH',
+                style: TextStyle(color: AppColors.textSecondary, fontSize: 11, letterSpacing: 1),
+              ),
               Text(
                 Fmt.money(d.earnedThisMonth ?? 0),
-                style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w800),
+                style: const TextStyle(color: AppColors.textPrimary, fontSize: 26, fontWeight: FontWeight.w800),
               ),
               const SizedBox(height: 8),
               Text(
                 'Payable ${Fmt.money(d.outstanding ?? 0)} · Paid this month ${Fmt.money(d.paidThisMonth ?? 0)}',
-                style: const TextStyle(color: Colors.white, fontSize: 12),
+                style: const TextStyle(color: AppColors.textPrimary, fontSize: 12),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 16),
+        MainActions(actions: main),
+        const SizedBox(height: 14),
         Row(
           spacing: 10,
           children: [
@@ -186,27 +219,9 @@ class _Body extends ConsumerWidget {
           child: Text('* this month', style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
         ),
         const SizedBox(height: 14),
-        const Text('Quick actions', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+        const Text('More actions', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
         const SizedBox(height: 10),
-        LayoutBuilder(
-          builder: (context, c) => GridView.count(
-            crossAxisCount: gridColumns(c.maxWidth, count: actions.length, min: 3),
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            mainAxisSpacing: 10,
-            crossAxisSpacing: 10,
-            childAspectRatio: 1.15,
-            children: [
-              for (final (label, icon, route, color, tab) in actions)
-                QuickActionTile(
-                  label: label,
-                  icon: icon,
-                  color: color,
-                  onTap: () => tab ? context.go(route) : context.push(route),
-                ),
-            ],
-          ),
-        ),
+        MoreActions(actions: more),
         if (waiting.isNotEmpty) ...[
           const SizedBox(height: 20),
           InkWell(

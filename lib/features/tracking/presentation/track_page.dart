@@ -79,7 +79,7 @@ class _TrackPageState extends ConsumerState<TrackPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(flexibleSpace: const AppBarGradient(), title: const Text('Track Shipment')),
+    appBar: AppBar(title: const Text('Track Shipment')),
     body: ResponsiveBody(
       child: Column(
         children: [

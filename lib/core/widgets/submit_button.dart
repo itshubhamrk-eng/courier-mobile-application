@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../theme/app_theme.dart';
+
 /// Primary button that disables itself while [onPressed] runs, so a double tap
 /// cannot send the same booking, THC, DRS or delivery twice.
 class SubmitButton extends StatefulWidget {
@@ -32,7 +34,11 @@ class _SubmitButtonState extends State<SubmitButton> {
   Widget build(BuildContext context) {
     final enabled = widget.onPressed != null && !_busy;
     final child = _busy
-        ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
+        ? const SizedBox(
+            width: 22,
+            height: 22,
+            child: CircularProgressIndicator(strokeWidth: 2.5, color: AppColors.onAccent),
+          )
         : Text(widget.label);
     return widget.icon == null || _busy
         ? FilledButton(onPressed: enabled ? _run : null, child: child)
