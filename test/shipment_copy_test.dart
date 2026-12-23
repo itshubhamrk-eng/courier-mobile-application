@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:branch_ops/router.dart';
 
+import 'package:branch_ops/features/documents/document_service.dart';
 import 'package:branch_ops/features/documents/pdf_documents.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -51,6 +52,21 @@ void main() {
     await rootBundle.load('assets/fonts/Roboto-Regular.ttf'),
     await rootBundle.load('assets/fonts/Roboto-Bold.ttf'),
   );
+
+  test('the printed total is the net amount: extra charges are already in it', () {
+    final a = copyAmounts({
+      'netAmount': 450,
+      'gstAmount': 68.4,
+      'otherCharges': 20,
+      'appointmentDeliveryCharge': 10,
+      'doorDeliveryCharge': 15,
+      'toPayCharge': 50,
+      'dodCodCharge': 5,
+    })!;
+    expect(a.total, 450);
+    expect(a.beforeGst, closeTo(381.6, 0.001));
+    expect(copyAmounts(null), isNull);
+  });
 
   test('shipment copy: one A4 page with customer, POD and office copies', () async {
     final bytes = await buildShipmentCopy(data(), await theme());

@@ -166,20 +166,7 @@ class DocumentService {
         ? 'PAID'
         : null;
 
-    // Same roll-up as the web copy: net amount plus the extra charges it leaves out.
-    num? total;
-    num? gst;
-    if (charges != null) {
-      final net = jNum(charges['netAmount']) ?? 0;
-      final extra = [
-        'otherCharges',
-        'appointmentDeliveryCharge',
-        'doorDeliveryCharge',
-        'toPayCharge',
-      ].fold<num>(0, (sum, k) => sum + (jNum(charges[k]) ?? 0));
-      total = net + extra;
-      gst = jNum(charges['gstAmount']) ?? 0;
-    }
+    final amounts = copyAmounts(charges);
     final single = s.items.length == 1 ? s.items.single : null;
     final actual = s.items.isEmpty ? s.n('chargeableWeight') : s.items.fold<num>(0, (t, i) => t + (i.weight ?? 0));
 
@@ -206,9 +193,9 @@ class DocumentService {
         invoiceValue: s.n('invoiceValue'),
         declaredValue: s.n('declaredValue'),
         paymentMode: modeText,
-        totalCharges: total == null ? null : total - (gst ?? 0),
-        gst: gst,
-        netTotal: total,
+        totalCharges: amounts?.beforeGst,
+        gst: amounts?.gst,
+        netTotal: amounts?.total,
         remarks: s.s('remarks'),
         bookedBy: s.s('createdByName'),
       ),
@@ -346,4 +333,14 @@ class DocumentService {
       return null;
     }
   }
+}
+
+/// The shipment copy's three amounts, null when the charges could not be read. The server's net
+/// amount already includes other, appointment, door-delivery, To-Pay and DOD/COD charges, so it
+/// is the total to print as it stands.
+({num beforeGst, num gst, num total})? copyAmounts(Map<String, dynamic>? charges) {
+  if (charges == null) return null;
+  final total = jNum(charges['netAmount']) ?? 0;
+  final gst = jNum(charges['gstAmount']) ?? 0;
+  return (beforeGst: total - gst, gst: gst, total: total);
 }
