@@ -29,7 +29,7 @@ void main() {
     });
   });
 
-  group('quick booking screen', () {
+  group('booking screen', () {
     late List<RequestOptions> creates;
     late List<RequestOptions> previews;
     late List<RequestOptions> links;
@@ -220,7 +220,7 @@ void main() {
 
     testWidgets('fills a parcel, shows the Standard price and books once with the request body', (tester) async {
       await open(tester);
-      expect(find.text('Quick booking'), findsOneWidget);
+      expect(find.text('Booking'), findsOneWidget);
       expect(find.text('BATCH · KEPT FOR EVERY PARCEL'), findsOneWidget);
       expect(find.text('THIS PARCEL'), findsOneWidget);
       await type(tester, 'consignor', 'Asha');

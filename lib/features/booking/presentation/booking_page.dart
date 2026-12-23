@@ -568,7 +568,7 @@ class _BookingPageState extends ConsumerState<BookingPage> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text('Quick booking'),
+        title: const Text('Booking'),
         actions: [
           if (_booked > 0)
             Padding(
