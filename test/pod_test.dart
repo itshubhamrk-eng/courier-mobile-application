@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:branch_ops/core/network/api_client.dart';
 import 'package:branch_ops/core/network/auth_interceptor.dart';
 import 'package:branch_ops/core/storage/secure_store.dart';
+import 'package:branch_ops/core/widgets/signature_pad.dart';
 import 'package:branch_ops/app.dart';
 import 'package:branch_ops/features/auth/application/auth_controller.dart';
 import 'package:branch_ops/features/pod/presentation/pod_page.dart';
@@ -23,6 +24,7 @@ Map<String, dynamic> _shipment({String status = 'OUT_FOR_DELIVERY'}) => {
   'receiverName': 'Ravi Kumar',
   'receiverContact': '9123456780',
   'receiverAddress': 'MG Road',
+  'paymentModeId': 'pm-topay',
 };
 
 /// Valid 1×1 PNG.
@@ -40,12 +42,14 @@ class _Server {
     this.deliverTimesOut = false,
     this.failTimesOut = false,
     this.failLands = true,
+    this.chargesFail = false,
     List<Map<String, dynamic>>? attempts,
   }) : attempts = attempts ?? [];
 
   String status;
   Map<String, dynamic>? existingPod;
   final bool uploadTimesOut;
+  final bool chargesFail;
   final bool deliverTimesOut;
   final uploads = <RequestOptions>[];
   final delivers = <RequestOptions>[];
@@ -65,6 +69,19 @@ class _Server {
         );
       case '/api/v1/shipments/s1':
         return (status: 200, body: ok(_shipment(status: status)));
+      case '/api/v1/shipments/s1/charges':
+        return chargesFail
+            ? (status: 500, body: errorBody('Down'))
+            : (status: 200, body: ok({'netAmount': 450, 'toPayCharge': 50}));
+      case '/api/v1/master/payment-modes':
+        return (
+          status: 200,
+          body: ok({
+            'content': [
+              {'id': 'pm-topay', 'code': 'TO_PAY', 'name': 'To pay', 'collectAtDelivery': true},
+            ],
+          }),
+        );
       case '/api/v1/shipments/track/AWB1':
         return (status: 200, body: ok(_shipment(status: status)));
       case '/api/v1/shipments/s1/pod/verification':
@@ -331,5 +348,52 @@ void main() {
     expect(find.textContaining('Shop closed'), findsOneWidget);
     expect(find.text('Attempt 3 of 3: Customer refused'), findsOneWidget);
     expect(find.textContaining('Returned to origin'), findsOneWidget);
+  });
+
+  testWidgets('shows the amount to collect, from the charges', (tester) async {
+    await _open(tester, _Server());
+    await tester.pump(const Duration(milliseconds: 10)); // payment modes load after the shipment shows
+    await tester.pumpAndSettle();
+    expect(find.text('Collect ₹450.00 (To-Pay)'), findsOneWidget);
+  });
+
+  testWidgets('charges not readable: the POD still opens and says the amount is missing', (tester) async {
+    await _open(tester, _Server(chargesFail: true));
+    await tester.pump(const Duration(milliseconds: 10));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('amount not loaded'), findsOneWidget);
+    expect(find.text('Take photo'), findsOneWidget);
+  });
+
+  testWidgets('signature: an up or down stroke draws instead of scrolling the page', (tester) async {
+    final pad = SignaturePadController();
+    final scroll = ScrollController();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ListView(
+            controller: scroll,
+            children: [
+              const SizedBox(height: 300),
+              SignaturePad(controller: pad),
+              const SizedBox(height: 2000),
+            ],
+          ),
+        ),
+      ),
+    );
+    final g = await tester.startGesture(tester.getCenter(find.byType(SignaturePad)));
+    for (var i = 0; i < 6; i++) {
+      await g.moveBy(const Offset(0, -10));
+      await tester.pump();
+    }
+    await g.up();
+    await tester.pumpAndSettle();
+    expect(pad.isEmpty, isFalse);
+    expect(scroll.offset, 0);
+    // Outside the box the page still scrolls.
+    await tester.dragFrom(const Offset(200, 100), const Offset(0, -80));
+    await tester.pumpAndSettle();
+    expect(scroll.offset, greaterThan(0));
   });
 }

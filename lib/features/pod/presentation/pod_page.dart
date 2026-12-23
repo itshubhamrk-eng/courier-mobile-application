@@ -45,6 +45,9 @@ class _PodPageState extends ConsumerState<PodPage> {
   final _remarks = TextEditingController();
   final _signature = SignaturePadController();
 
+  /// What the customer owes when it is collected at delivery; null when it could not be read.
+  num? _netAmount;
+
   ShipmentDetail? _shipment;
   bool _loading = false;
   Object? _error;
@@ -97,10 +100,16 @@ class _PodPageState extends ConsumerState<PodPage> {
       }
       // An earlier POD (e.g. from a lost answer) is reused instead of uploading a duplicate.
       final pod = await ref.read(podRepositoryProvider).latest(s.id);
+      // The shipment itself carries no amount; what to collect is in its charges.
+      final net = await repo
+          .charges(s.id)
+          .then<num?>((c) => c.netAmount)
+          .catchError((_) => null, test: (e) => e is ApiException);
       if (!mounted) return;
       _receiver.text = s.s('receiverName') ?? '';
       setState(() {
         _shipment = s;
+        _netAmount = net;
         _pod = pod;
       });
     } catch (e) {
@@ -287,7 +296,7 @@ class _PodPageState extends ConsumerState<PodPage> {
 
   List<Widget> _shipmentSection(ShipmentDetail s) {
     final modes = ref.watch(paymentModesProvider).value ?? const <Option>[];
-    final collect = collectLabel(s.paymentModeId, s.n('netAmount'), modes);
+    final collect = collectLabel(s.paymentModeId, _netAmount, modes);
     final podReady = _pod != null && _pod!.usable && !_replacing;
 
     return [

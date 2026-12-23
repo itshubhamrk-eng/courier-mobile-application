@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
@@ -67,9 +68,18 @@ class _SignaturePadState extends State<SignaturePad> {
         borderRadius: BorderRadius.circular(10),
         child: RepaintBoundary(
           key: c._key,
-          child: GestureDetector(
-            onPanStart: (d) => setState(() => c._strokes.add([d.localPosition])),
-            onPanUpdate: (d) => setState(() => c._strokes.last.add(d.localPosition)),
+          // Claims the finger at once: a plain pan detector loses an up or down stroke to the
+          // page's own scrolling.
+          child: RawGestureDetector(
+            gestures: {
+              _StrokeRecognizer: GestureRecognizerFactoryWithHandlers<_StrokeRecognizer>(
+                _StrokeRecognizer.new,
+                (r) => r
+                  ..dragStartBehavior = DragStartBehavior.down
+                  ..onStart = ((d) => setState(() => c._strokes.add([d.localPosition])))
+                  ..onUpdate = ((d) => setState(() => c._strokes.last.add(d.localPosition))),
+              ),
+            },
             child: CustomPaint(
               painter: _Painter(c._strokes),
               child: c.isEmpty
@@ -82,6 +92,15 @@ class _SignaturePadState extends State<SignaturePad> {
         ),
       ),
     );
+  }
+}
+
+/// A pan that wins as soon as the finger touches the box.
+class _StrokeRecognizer extends PanGestureRecognizer {
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    super.addAllowedPointer(event);
+    resolve(GestureDisposition.accepted);
   }
 }
 
