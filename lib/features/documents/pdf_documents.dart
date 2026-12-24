@@ -230,11 +230,18 @@ enum LabelSize {
   /// 4×6 inch shipping label (A6-like), printed through the system print dialog.
   inch4x6('4 × 6 in'),
 
-  /// 72×60 mm sticker on a 3-inch thermal label printer (DCode 4B-2043PB roll).
-  thermal72x60('72 × 60 mm');
+  /// 75×75 mm sticker on a 3-inch thermal label printer (DCode 4B-2043PB). The print head is
+  /// 72 mm wide, so the page is the middle 72 mm of the sticker.
+  thermal75x75('75 × 75 mm', roll: (widthMm: 72, heightMm: 75)),
 
-  const LabelSize(this.title);
+  /// 72×60 mm sticker on the same printer.
+  thermal72x60('72 × 60 mm', roll: (widthMm: 72, heightMm: 60));
+
+  const LabelSize(this.title, {this.roll});
   final String title;
+
+  /// What a Bluetooth label printer prints per sticker; null for other stock.
+  final ({int widthMm, int heightMm})? roll;
 }
 
 /// One label per package, on [size] stock.
@@ -243,27 +250,44 @@ Future<Uint8List> buildLabels(LabelData d, pw.ThemeData theme, {LabelSize size =
   for (var n = 1; n <= _labelCount(d); n++) {
     doc.addPage(switch (size) {
       LabelSize.inch4x6 => _label4x6(d, n),
-      LabelSize.thermal72x60 => _label72x60(d, n),
+      LabelSize.thermal75x75 || LabelSize.thermal72x60 => _stickerLabel(d, n, size),
     });
   }
   return doc.save();
 }
 
-/// 72×60 mm sticker: the 4×6 label's blocks, packed for a short wide page. The barcode keeps the
-/// full width (scanners need the quiet zone), the address gets two lines, From shares the footer.
-pw.Page _label72x60(LabelData d, int n) {
+/// Thermal sticker: the 4×6 label's blocks, packed for a short wide page. The barcode keeps the
+/// full width (scanners need the quiet zone). All text is black: a thermal head prints greys as
+/// broken, faint letters. The taller 75×75 mm sticker gets larger type, more lines for the
+/// destination and address, and From on a line of its own.
+pw.Page _stickerLabel(LabelData d, int n, LabelSize size) {
   final t = labelText(d, n);
-  const small = pw.TextStyle(fontSize: 5, color: PdfColors.grey700);
-  pw.Widget field(String head, String value, pw.TextStyle style, {bool end = false}) => pw.Column(
+  final roll = size.roll!;
+  final tall = roll.heightMm >= 75;
+  double f(double pt) => tall ? pt * 1.2 : pt;
+  pw.TextStyle bold(double pt, {PdfColor color = PdfColors.black}) =>
+      pw.TextStyle(fontSize: f(pt), fontWeight: pw.FontWeight.bold, color: color);
+  final small = pw.TextStyle(fontSize: f(5));
+  pw.Widget field(String head, String value, pw.TextStyle style, {bool end = false, int lines = 1}) => pw.Column(
     crossAxisAlignment: end ? pw.CrossAxisAlignment.end : pw.CrossAxisAlignment.start,
     children: [
       pw.Text(head, style: small),
-      pw.Text(value, style: style, maxLines: 1, overflow: pw.TextOverflow.clip),
+      pw.Text(value, style: style, maxLines: lines, overflow: pw.TextOverflow.clip),
     ],
+  );
+  final from = pw.Text(
+    'FROM ${t.from.where((x) => x.isNotEmpty).join(' · ')}',
+    maxLines: 1,
+    overflow: pw.TextOverflow.clip,
+    style: pw.TextStyle(fontSize: f(6)),
   );
   const line = pw.BorderSide(width: 0.6);
   return pw.Page(
-    pageFormat: const PdfPageFormat(72 * PdfPageFormat.mm, 60 * PdfPageFormat.mm, marginAll: 2 * PdfPageFormat.mm),
+    pageFormat: PdfPageFormat(
+      roll.widthMm * PdfPageFormat.mm,
+      roll.heightMm * PdfPageFormat.mm,
+      marginAll: 2 * PdfPageFormat.mm,
+    ),
     build: (_) => pw.Container(
       decoration: pw.BoxDecoration(border: pw.Border.all(width: 0.8)),
       child: pw.Column(
@@ -279,11 +303,11 @@ pw.Page _label72x60(LabelData d, int n) {
                     t.company,
                     maxLines: 1,
                     overflow: pw.TextOverflow.clip,
-                    style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 8),
+                    style: bold(8, color: PdfColors.white),
                   ),
                 ),
                 pw.SizedBox(width: 4),
-                pw.Text(t.service, maxLines: 1, style: const pw.TextStyle(color: PdfColors.white, fontSize: 6.5)),
+                pw.Text(t.service, maxLines: 1, style: bold(6.5, color: PdfColors.white)),
               ],
             ),
           ),
@@ -292,19 +316,8 @@ pw.Page _label72x60(LabelData d, int n) {
             child: pw.Row(
               crossAxisAlignment: pw.CrossAxisAlignment.end,
               children: [
-                pw.Expanded(
-                  child: field(
-                    'SHIPMENT NO.',
-                    t.shipmentNo,
-                    pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold),
-                  ),
-                ),
-                field(
-                  'BOOKING DATE',
-                  t.bookingDate,
-                  pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold),
-                  end: true,
-                ),
+                pw.Expanded(child: field('SHIPMENT NO.', t.shipmentNo, bold(12))),
+                field('BOOKING DATE', t.bookingDate, bold(8), end: true),
               ],
             ),
           ),
@@ -314,7 +327,7 @@ pw.Page _label72x60(LabelData d, int n) {
             child: pw.BarcodeWidget(
               barcode: pw.Barcode.code128(),
               data: labelBarcode(d, n),
-              height: 32,
+              height: tall ? 42 : 32,
               drawText: false,
             ),
           ),
@@ -326,11 +339,9 @@ pw.Page _label72x60(LabelData d, int n) {
             child: pw.Row(
               crossAxisAlignment: pw.CrossAxisAlignment.end,
               children: [
-                pw.Expanded(
-                  child: field('DESTINATION', t.destination, pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold)),
-                ),
+                pw.Expanded(child: field('DESTINATION', t.destination, bold(9), lines: tall ? 2 : 1)),
                 pw.SizedBox(width: 4),
-                field('PKG', t.pkg, pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold), end: true),
+                field('PKG', t.pkg, bold(13), end: true),
               ],
             ),
           ),
@@ -344,11 +355,9 @@ pw.Page _label72x60(LabelData d, int n) {
                   for (final (i, l) in t.to.indexed)
                     pw.Text(
                       l,
-                      maxLines: i == 0 ? 1 : 2,
+                      maxLines: i == 0 ? 1 : (tall ? 3 : 2),
                       overflow: pw.TextOverflow.clip,
-                      style: i == 0
-                          ? pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold)
-                          : const pw.TextStyle(fontSize: 6.5),
+                      style: i == 0 ? bold(8.5) : pw.TextStyle(fontSize: f(6.5)),
                     ),
                 ],
               ),
@@ -357,20 +366,18 @@ pw.Page _label72x60(LabelData d, int n) {
           pw.Container(
             padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 1.5),
             decoration: const pw.BoxDecoration(border: pw.Border(top: line)),
-            child: pw.Row(
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.stretch,
               children: [
-                pw.Expanded(
-                  child: pw.Text(
-                    'FROM ${t.from.where((x) => x.isNotEmpty).join(' · ')}',
-                    maxLines: 1,
-                    overflow: pw.TextOverflow.clip,
-                    style: const pw.TextStyle(fontSize: 6),
-                  ),
+                if (tall) from,
+                pw.Row(
+                  children: [
+                    pw.Expanded(child: tall ? pw.Text(t.weight, style: bold(7.5)) : from),
+                    pw.SizedBox(width: 4),
+                    if (!tall) ...[pw.Text(t.weight, style: bold(6.5)), pw.SizedBox(width: 4)],
+                    pw.Text(t.payment, style: bold(7.5)),
+                  ],
                 ),
-                pw.SizedBox(width: 4),
-                pw.Text(t.weight, style: const pw.TextStyle(fontSize: 6.5)),
-                pw.SizedBox(width: 4),
-                pw.Text(t.payment, style: pw.TextStyle(fontSize: 7.5, fontWeight: pw.FontWeight.bold)),
               ],
             ),
           ),

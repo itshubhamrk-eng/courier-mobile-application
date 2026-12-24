@@ -41,6 +41,8 @@ Uint8List tsplJob(
   void cmd(String s) => out.add(latin1.encode('$s\r\n'));
   cmd('SIZE $widthMm mm,$heightMm mm');
   cmd('GAP $gapMm mm,0 mm');
+  // A little darker than the usual default of 8, so small text prints solid.
+  cmd('DENSITY 10');
   cmd('DIRECTION ${upsideDown ? 1 : 0}');
   cmd('REFERENCE 0,0');
   for (final p in pages) {

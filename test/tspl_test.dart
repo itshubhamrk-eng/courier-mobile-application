@@ -39,7 +39,7 @@ void main() {
     final page = MonoBitmap.fromRgba(16, 2, rgba(16, 2, (x, y) => true));
     final job = tsplJob([page, page], widthMm: 72, heightMm: 60, gapMm: 3);
     final text = latin1.decode(job);
-    expect(text, startsWith('SIZE 72 mm,60 mm\r\nGAP 3 mm,0 mm\r\nDIRECTION 0\r\nREFERENCE 0,0\r\n'));
+    expect(text, startsWith('SIZE 72 mm,60 mm\r\nGAP 3 mm,0 mm\r\nDENSITY 10\r\nDIRECTION 0\r\nREFERENCE 0,0\r\n'));
     expect('CLS\r\n'.allMatches(text).length, 2);
     expect('PRINT 1,1\r\n'.allMatches(text).length, 2);
     final header = utf8.encode('BITMAP 0,0,2,2,0,');

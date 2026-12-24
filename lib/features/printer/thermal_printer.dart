@@ -1,10 +1,10 @@
-import 'dart:typed_data';
-
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:print_bluetooth_thermal/print_bluetooth_thermal.dart';
 import 'package:printing/printing.dart';
 
 import '../../core/storage/secure_store.dart';
+import '../documents/pdf_documents.dart' show LabelSize;
 import 'tspl.dart';
 
 /// A Bluetooth device the phone is paired with.
@@ -18,9 +18,17 @@ abstract class BtPort {
   Future<List<BtDevice>> paired();
   Future<bool> connect(String mac);
   Future<bool> write(List<int> bytes);
+
+  /// Opens the phone's Bluetooth settings, where printers are paired.
+  Future<void> openBluetoothSettings();
+
+  /// Opens Ambox's own page in the phone's settings, where permissions are allowed.
+  Future<void> openAppSettings();
 }
 
 class PluginBtPort implements BtPort {
+  static const _settings = MethodChannel('branch_ops/settings');
+
   @override
   Future<bool> permission() => PrintBluetoothThermal.isPermissionBluetoothGranted;
   @override
@@ -32,7 +40,13 @@ class PluginBtPort implements BtPort {
   @override
   Future<bool> connect(String mac) => PrintBluetoothThermal.connect(macPrinterAddress: mac);
   @override
-  Future<bool> write(List<int> bytes) => PrintBluetoothThermal.writeBytes(bytes);
+  // The Android plugin takes only a plain list: a Uint8List arrives there as a byte array,
+  // which it refuses without sending anything.
+  Future<bool> write(List<int> bytes) => PrintBluetoothThermal.writeBytes([...bytes]);
+  @override
+  Future<void> openBluetoothSettings() => _settings.invokeMethod('bluetooth');
+  @override
+  Future<void> openAppSettings() => _settings.invokeMethod('app');
 }
 
 final btPortProvider = Provider<BtPort>((_) => PluginBtPort());
@@ -51,13 +65,16 @@ final pdfToMonoProvider = Provider<PdfToMono>(
 typedef PrinterChoice = ({String name, String mac, bool upsideDown});
 
 class PrinterException implements Exception {
-  const PrinterException(this.message);
+  const PrinterException(this.message, {this.needsPermission = false});
   final String message;
+
+  /// Android's Nearby devices permission is refused; it can be allowed in the app's settings.
+  final bool needsPermission;
   @override
   String toString() => message;
 }
 
-/// Prints 72×60 mm labels on a TSPL label printer (DCode 4B-2043PB) over Bluetooth.
+/// Prints sticker labels on a TSPL label printer (DCode 4B-2043PB) over Bluetooth.
 class ThermalPrinter {
   ThermalPrinter(this._ref);
   final Ref _ref;
@@ -76,12 +93,18 @@ class ThermalPrinter {
     return (mac: parts[0], upsideDown: parts[1] == '1', name: parts.sublist(2).join('\n'));
   }
 
+  Future<void> openBluetoothSettings() => _bt.openBluetoothSettings();
+  Future<void> openAppSettings() => _bt.openAppSettings();
+
   Future<void> save(PrinterChoice p) =>
       _ref.read(secureStoreProvider).writeValue(_key, '${p.mac}\n${p.upsideDown ? 1 : 0}\n${p.name}');
 
   Future<void> _ready() async {
     if (!await _bt.permission()) {
-      throw const PrinterException('Allow Nearby devices (Bluetooth) for Ambox to print labels.');
+      throw const PrinterException(
+        'Allow Nearby devices (Bluetooth) for Ambox to print labels.',
+        needsPermission: true,
+      );
     }
     if (!await _bt.enabled()) throw const PrinterException('Turn on Bluetooth to print labels.');
   }
@@ -94,16 +117,26 @@ class ThermalPrinter {
     return [...all.where(printer), ...all.where((d) => !printer(d))];
   }
 
-  /// Prints every page of [pdf] (72×60 mm labels) on [p]; returns how many were sent.
-  Future<int> printLabels(Uint8List pdf, PrinterChoice p) async {
+  /// Prints every page of [pdf] ([size] stickers) on [p]; returns how many were sent.
+  Future<int> printLabels(Uint8List pdf, PrinterChoice p, LabelSize size) async {
+    final roll = size.roll!;
     await _ready();
     final pages = await _ref.read(pdfToMonoProvider)(pdf, dpi);
     if (pages.isEmpty) throw const PrinterException('Nothing to print.');
     if (!await _bt.connect(p.mac)) {
       throw PrinterException('Could not connect to ${p.name}. Check it is on, near the phone, and paired.');
     }
-    final job = tsplJob(pages, widthMm: 72, heightMm: 60, gapMm: 3, upsideDown: p.upsideDown);
-    if (!await _bt.write(job)) throw PrinterException('${p.name} stopped answering. Print again.');
+    // One label at a time: the plugin sends on the app's main thread.
+    for (final (i, page) in pages.indexed) {
+      final job = tsplJob([page], widthMm: roll.widthMm, heightMm: roll.heightMm, gapMm: 3, upsideDown: p.upsideDown);
+      if (!await _bt.write(job)) {
+        throw PrinterException(
+          i == 0
+              ? '${p.name} stopped answering. Print again.'
+              : '${p.name} stopped answering after $i of ${pages.length} labels.',
+        );
+      }
+    }
     return pages.length;
   }
 }

@@ -1,6 +1,8 @@
 package com.softech.branch_ops
 
+import android.content.Intent
 import android.net.Uri
+import android.provider.Settings
 import com.google.mlkit.common.MlKitException
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
@@ -23,6 +25,20 @@ class MainActivity : FlutterActivity() {
                     call.method != "read" -> result.notImplemented()
                     path == null -> result.error("bad_image", "No photo", null)
                     else -> readText(path, result)
+                }
+            }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "branch_ops/settings")
+            .setMethodCallHandler { call, result ->
+                val intent = when (call.method) {
+                    "bluetooth" -> Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+                    "app" -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
+                    else -> null
+                }
+                if (intent == null) {
+                    result.notImplemented()
+                } else {
+                    startActivity(intent)
+                    result.success(null)
                 }
             }
     }

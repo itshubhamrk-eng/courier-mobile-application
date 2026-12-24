@@ -3,19 +3,28 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../documents/pdf_documents.dart' show LabelSize;
 import 'thermal_printer.dart';
 
-/// Bottom sheet that prints a 72×60 mm label PDF on a paired Bluetooth label printer.
-Future<void> showThermalPrintSheet(BuildContext context, Uint8List pdf) => showModalBottomSheet<void>(
+/// Bottom sheet that prints a label PDF of [size] stickers on a paired Bluetooth label printer.
+/// [onOtherPrinter] offers the phone's own print screen as well (Wi-Fi printers, save as PDF).
+Future<void> showThermalPrintSheet(
+  BuildContext context,
+  Uint8List pdf,
+  LabelSize size, {
+  VoidCallback? onOtherPrinter,
+}) => showModalBottomSheet<void>(
   context: context,
   isScrollControlled: true,
   showDragHandle: true,
-  builder: (_) => ThermalPrintSheet(pdf: pdf),
+  builder: (_) => ThermalPrintSheet(pdf: pdf, size: size, onOtherPrinter: onOtherPrinter),
 );
 
 class ThermalPrintSheet extends ConsumerStatefulWidget {
-  const ThermalPrintSheet({super.key, required this.pdf});
+  const ThermalPrintSheet({super.key, required this.pdf, required this.size, this.onOtherPrinter});
   final Uint8List pdf;
+  final LabelSize size;
+  final VoidCallback? onOtherPrinter;
 
   @override
   ConsumerState<ThermalPrintSheet> createState() => _ThermalPrintSheetState();
@@ -27,18 +36,42 @@ class _ThermalPrintSheetState extends ConsumerState<ThermalPrintSheet> {
   bool _upsideDown = false;
   bool _busy = false;
   String? _error;
+  bool _needsPermission = false;
+
+  /// Set while the user is in the phone's settings; the list is read again when they come back.
+  bool _inSettings = false;
+  late final AppLifecycleListener _lifecycle;
 
   ThermalPrinter get _printer => ref.read(thermalPrinterProvider);
 
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        if (!_inSettings) return;
+        _inSettings = false;
+        _load();
+      },
+    );
     _load();
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  Future<void> _openSettings() async {
+    _inSettings = true;
+    await (_needsPermission ? _printer.openAppSettings() : _printer.openBluetoothSettings());
   }
 
   Future<void> _load() async {
     setState(() {
       _error = null;
+      _needsPermission = false;
       _devices = null;
     });
     try {
@@ -54,6 +87,7 @@ class _ThermalPrintSheetState extends ConsumerState<ThermalPrintSheet> {
       if (mounted) {
         setState(() {
           _error = e.message;
+          _needsPermission = e.needsPermission;
           _devices = const [];
         });
       }
@@ -69,7 +103,7 @@ class _ThermalPrintSheetState extends ConsumerState<ThermalPrintSheet> {
     });
     try {
       await _printer.save(choice);
-      final n = await _printer.printLabels(widget.pdf, choice);
+      final n = await _printer.printLabels(widget.pdf, choice, widget.size);
       if (!mounted) return;
       final messenger = ScaffoldMessenger.of(context);
       Navigator.of(context).pop();
@@ -92,9 +126,9 @@ class _ThermalPrintSheetState extends ConsumerState<ThermalPrintSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('Print on Bluetooth printer', style: theme.textTheme.titleMedium),
+            Text('Select Printer', style: theme.textTheme.titleMedium),
             const SizedBox(height: 4),
-            Text('72 × 60 mm label roll', style: theme.textTheme.bodySmall),
+            Text('${widget.size.title} label roll', style: theme.textTheme.bodySmall),
             const SizedBox(height: 8),
             if (devices == null)
               const Padding(
@@ -105,24 +139,28 @@ class _ThermalPrintSheetState extends ConsumerState<ThermalPrintSheet> {
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 12),
                 child: Text(
-                  'No paired printer. Turn the printer on, pair it in Android Settings › Bluetooth '
-                  '(PIN 0000), then tap Refresh.',
+                  'No paired printer. Turn the printer on, tap Pair printer, choose it in the '
+                  'Bluetooth list (PIN 0000), then come back here.',
                 ),
               )
             else
-              RadioGroup<String>(
-                groupValue: _mac,
-                onChanged: (v) => _busy ? null : setState(() => _mac = v),
-                child: Column(
-                  children: [
-                    for (final d in devices)
-                      RadioListTile<String>(
-                        value: d.mac,
-                        title: Text(d.name),
-                        subtitle: Text(d.mac),
-                        contentPadding: EdgeInsets.zero,
-                      ),
-                  ],
+              // Phones often have many paired devices: the list scrolls, the buttons stay in view.
+              Flexible(
+                child: RadioGroup<String>(
+                  groupValue: _mac,
+                  onChanged: (v) => _busy ? null : setState(() => _mac = v),
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: [
+                      for (final d in devices)
+                        RadioListTile<String>(
+                          value: d.mac,
+                          title: Text(d.name),
+                          subtitle: Text(d.mac),
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                    ],
+                  ),
                 ),
               ),
             if (devices != null && devices.isNotEmpty)
@@ -139,24 +177,37 @@ class _ThermalPrintSheetState extends ConsumerState<ThermalPrintSheet> {
                 child: Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
               ),
             const SizedBox(height: 8),
-            Row(
-              children: [
-                TextButton.icon(
-                  onPressed: _busy ? null : _load,
-                  icon: const Icon(Icons.refresh),
-                  label: const Text('Refresh'),
-                ),
-                const Spacer(),
-                if (devices != null && devices.isNotEmpty)
-                  FilledButton.icon(
-                    onPressed: _busy || _mac == null ? null : _print,
-                    icon: _busy
-                        ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                        : const Icon(Icons.print),
-                    label: const Text('Print labels'),
+            if (devices != null)
+              Wrap(
+                spacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _busy ? null : _openSettings,
+                    icon: Icon(_needsPermission ? Icons.settings_outlined : Icons.bluetooth_searching),
+                    label: Text(_needsPermission ? 'Open app settings' : 'Pair printer'),
                   ),
-              ],
-            ),
+                  TextButton(onPressed: _busy ? null : _load, child: const Text('Refresh')),
+                  if (widget.onOtherPrinter != null)
+                    TextButton(
+                      onPressed: _busy
+                          ? null
+                          : () {
+                              Navigator.of(context).pop();
+                              widget.onOtherPrinter!();
+                            },
+                      child: const Text('Other printer'),
+                    ),
+                ],
+              ),
+            const SizedBox(height: 8),
+            if (devices != null && devices.isNotEmpty)
+              FilledButton.icon(
+                onPressed: _busy || _mac == null ? null : _print,
+                icon: _busy
+                    ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.print),
+                label: const Text('Print labels'),
+              ),
           ],
         ),
       ),

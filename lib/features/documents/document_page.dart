@@ -17,26 +17,20 @@ Future<void> openDocument(
   required String title,
   required String fileName,
   required Future<Uint8List> Function() build,
-  bool bluetoothLabels = false,
+  LabelSize? labels,
 }) => Navigator.of(context).push(
   MaterialPageRoute<void>(
-    builder: (_) => DocumentPage(title: title, fileName: fileName, build: build, bluetoothLabels: bluetoothLabels),
+    builder: (_) => DocumentPage(title: title, fileName: fileName, build: build, labels: labels),
   ),
 );
 
 class DocumentPage extends StatefulWidget {
-  const DocumentPage({
-    super.key,
-    required this.title,
-    required this.fileName,
-    required this.build,
-    this.bluetoothLabels = false,
-  });
+  const DocumentPage({super.key, required this.title, required this.fileName, required this.build, this.labels});
 
   final String title;
 
-  /// 72×60 mm labels: also offer printing straight to a Bluetooth label printer.
-  final bool bluetoothLabels;
+  /// Set for labels. Sizes with a roll print on a Bluetooth label printer.
+  final LabelSize? labels;
   final String fileName;
   final Future<Uint8List> Function() build;
 
@@ -49,20 +43,7 @@ class _DocumentPageState extends State<DocumentPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: Text(widget.title),
-      actions: [
-        if (widget.bluetoothLabels)
-          IconButton(
-            tooltip: 'Bluetooth print',
-            icon: const Icon(Icons.bluetooth),
-            onPressed: () async {
-              final pdf = await _pdf;
-              if (context.mounted) await showThermalPrintSheet(context, pdf);
-            },
-          ),
-      ],
-    ),
+    appBar: AppBar(title: Text(widget.title)),
     body: FutureBuilder<Uint8List>(
       future: _pdf,
       builder: (context, snap) {
@@ -77,8 +58,22 @@ class _DocumentPageState extends State<DocumentPage> {
           canChangePageFormat: false,
           canChangeOrientation: false,
           canDebug: false,
-          allowPrinting: true,
+          // The phone's own print screen never lists a Bluetooth label printer, so for
+          // labels the print button opens the app's printer list instead.
+          allowPrinting: widget.labels?.roll == null,
           allowSharing: true,
+          actions: [
+            if (widget.labels case final size? when size.roll != null)
+              PdfPreviewAction(
+                icon: const Icon(Icons.print),
+                onPressed: (context, _, _) => showThermalPrintSheet(
+                  context,
+                  bytes,
+                  size,
+                  onOtherPrinter: () => Printing.layoutPdf(name: widget.fileName, onLayout: (_) => bytes),
+                ),
+              ),
+          ],
         );
       },
     ),
@@ -106,5 +101,5 @@ Future<void> openLabels(
   title: 'Labels $shipmentNumber · ${size.title}',
   fileName: 'label-$shipmentNumber-${size.name}.pdf',
   build: () => ref.read(documentServiceProvider).label(shipmentId, size: size),
-  bluetoothLabels: size == LabelSize.thermal72x60,
+  labels: size,
 );
