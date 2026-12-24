@@ -14,12 +14,14 @@ import 'support/fakes.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  ShipmentCopyData data({String? mode = 'PAID'}) => ShipmentCopyData(
-    letterhead: const Letterhead(
+  ShipmentCopyData data({String mode = 'Paid (PAID)', Uint8List? logo}) => ShipmentCopyData(
+    letterhead: Letterhead(
       name: 'Test Couriers',
       address: '12 MG Road, Pune 411001',
       gstNumber: '27ABCDE1234F1Z5',
       mobile: '9800000000',
+      website: 'www.example.test',
+      logo: logo,
     ),
     shipmentNumber: 'DKT-9001',
     trackingNumber: 'AWB123',
@@ -40,7 +42,7 @@ void main() {
     height: 30,
     invoiceValue: 1500,
     declaredValue: 1500,
-    paymentMode: mode,
+    payment: CopyPayment.fromLabel(mode),
     totalCharges: 501.5,
     gst: 30,
     netTotal: 531.5,
@@ -79,9 +81,69 @@ void main() {
   });
 
   test('credit and to-pay copies build too', () async {
-    for (final mode in ['CREDIT', 'TO PAY', null]) {
+    for (final mode in ['To Be Billed (TBB)', 'To Pay (TOPAY)', '']) {
       expect(await buildShipmentCopy(data(mode: mode), await theme()), isNotEmpty);
     }
+  });
+
+  test('payment mode reads the label as the web copy does', () {
+    CopyPayment p(String l) => CopyPayment.fromLabel(l);
+    expect(p('Paid (PAID)').text, 'PAID');
+    expect(p('To Pay (TOPAY)').text, 'TO PAY');
+    expect(p('To Be Billed (TBB)').text, 'CREDIT');
+    expect(p('Cash on Delivery (COD)').text, '');
+    expect(p('To Be Billed (TBB)').billedLater, isTrue);
+    expect(p('Credit (CREDIT)').billedLater, isFalse);
+    // Only the receiver's copy of a paid shipment hides the amounts.
+    expect(shipmentCopyLabels.where(p('Paid (PAID)').hidesAmounts), ['POD COPY']);
+    expect(shipmentCopyLabels.where(p('To Pay (TOPAY)').hidesAmounts), isEmpty);
+  });
+
+  test('company logo: PNG and SVG are drawn, a broken file falls back to the name', () async {
+    final t = await theme();
+    final plain = (await buildShipmentCopy(data(), t)).length;
+    final png = File('assets/images/ambox_logo.png').readAsBytesSync();
+    final svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><rect width="9" height="9"/></svg>';
+    expect((await buildShipmentCopy(data(logo: png), t)).length, greaterThan(plain + 5000));
+    expect(await buildShipmentCopy(data(logo: Uint8List.fromList(svg.codeUnits)), t), isNotEmpty);
+    for (final bad in ['not a picture', '<html>404</html>', '']) {
+      expect(await buildShipmentCopy(data(logo: Uint8List.fromList(bad.codeUnits)), t), isNotEmpty);
+    }
+  });
+
+  test('letters Helvetica lacks do not stop the print', () async {
+    final d = ShipmentCopyData(
+      letterhead: const Letterhead(name: 'Test Couriers'),
+      shipmentNumber: '',
+      trackingNumber: 'AWB123',
+      packages: 1,
+      senderName: 'Asha’s “Traders” – ₹',
+      receiverName: 'रवी कुमार',
+      remarks: 'नाजूक',
+    );
+    expect(await buildShipmentCopy(d, await theme()), isNotEmpty);
+  });
+
+  testWidgets('shipment copy downloads the company logo without sending the token elsewhere', (t) async {
+    final asked = <String, bool>{};
+    final c = await pumpSignedInApp(t, (r) async {
+      asked[r.uri.toString()] = r.headers.containsKey('Authorization');
+      return switch (r.path) {
+        '/api/v1/shipments/shp-1' => (
+          status: 200,
+          body: ok({'id': 'shp-1', 'shipmentNumber': 'DKT-9001', 'trackingNumber': 'AWB123', 'status': 'BOOKED'}),
+        ),
+        '/api/v1/company-profile' => (
+          status: 200,
+          body: ok({'companyName': 'Test Couriers', 'logo': 'https://files.test/logo.png'}),
+        ),
+        _ => (status: 200, body: ok(null)),
+      };
+    });
+    final bytes = await t.runAsync(() => c.read(documentServiceProvider).shipmentCopy('shp-1'));
+    expect(String.fromCharCodes(bytes!.take(4)), '%PDF');
+    expect(asked['https://files.test/logo.png'], isFalse);
+    expect(asked['https://api.test/api/v1/company-profile'], isTrue);
   });
 
   testWidgets('track result offers Shipment copy and Print labels', (t) async {

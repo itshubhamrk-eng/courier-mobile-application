@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:intl/intl.dart';
@@ -11,16 +13,21 @@ import '../../core/format.dart';
 /// the rows it is given. Layout follows the web app's print views.
 
 class Letterhead {
-  const Letterhead({required this.name, this.address, this.gstNumber, this.mobile});
+  const Letterhead({required this.name, this.address, this.gstNumber, this.mobile, this.website, this.logo});
 
   final String name;
   final String? address;
   final String? gstNumber;
   final String? mobile;
+  final String? website;
+
+  /// Company logo file (PNG, JPEG, WEBP or SVG), for the documents that show it.
+  final Uint8List? logo;
 }
 
 final _date = DateFormat('dd/MM/yyyy');
 final _dateTime = DateFormat('dd/MM/yyyy hh:mm a');
+final _isoDate = DateFormat('yyyy-MM-dd');
 final _money = NumberFormat('#,##,##0.00', 'en_IN');
 
 String _d(DateTime? v) => v == null ? '—' : _date.format(v.toLocal());
@@ -909,7 +916,7 @@ class ShipmentCopyData {
     this.height,
     this.invoiceValue,
     this.declaredValue,
-    this.paymentMode,
+    this.payment = const CopyPayment(''),
     this.totalCharges,
     this.gst,
     this.netTotal,
@@ -939,11 +946,7 @@ class ShipmentCopyData {
   final num? height;
   final num? invoiceValue;
   final num? declaredValue;
-
-  /// PAID, TO PAY or CREDIT (To Be Billed); null when unknown.
-  final String? paymentMode;
-
-  /// Null for credit (TBB) customers: billed later, nothing printed.
+  final CopyPayment payment;
   final num? totalCharges;
   final num? gst;
   final num? netTotal;
@@ -951,314 +954,450 @@ class ShipmentCopyData {
   final String? bookedBy;
 }
 
+/// How the copy shows the payment mode: the web copy's rules, applied to the same
+/// `Name (CODE)` label.
+class CopyPayment {
+  const CopyPayment(this.text, {this.billedLater = false});
+
+  factory CopyPayment.fromLabel(String label) {
+    final l = label.toUpperCase();
+    final text = l.contains('TO_PAY') || l.contains('TO PAY')
+        ? 'TO PAY'
+        : l.contains('PAID')
+        ? 'PAID'
+        : l.contains('CREDIT') || l.contains('TBB')
+        ? 'CREDIT'
+        : '';
+    return CopyPayment(text, billedLater: l.endsWith('(TBB)') || l == 'TBB' || l.contains('TO BE BILLED'));
+  }
+
+  /// PAID, TO PAY or CREDIT; empty for any other mode.
+  final String text;
+
+  /// To Be Billed customers: no amounts are printed on any copy.
+  final bool billedLater;
+
+  bool get toPay => text == 'TO PAY';
+
+  /// A PAID shipment's POD copy goes to the receiver, so it carries no amounts.
+  bool hidesAmounts(String copy) => text == 'PAID' && copy == 'POD COPY';
+}
+
 /// Copies printed for each shipment, as on the web "Shipment Copy".
 const shipmentCopyLabels = ['CUSTOMER COPY', 'POD COPY', 'OFFICE COPY'];
 
-/// Web "Shipment Copy": three black-and-white consignment copies (customer, POD,
-/// office) stacked on one A4 page, cut along the dashed lines. A PAID shipment's POD
-/// copy (handed to the receiver) carries no amounts.
-Future<Uint8List> buildShipmentCopy(ShipmentCopyData d, pw.ThemeData theme) {
-  final doc = pw.Document(theme: theme, title: 'Shipment Copy ${shipmentNo(d.shipmentNumber, d.trackingNumber)}');
-  const line = 0.7;
-  final cell = pw.Border.all(width: line);
-  String n2(num? v) => v == null ? '' : v.toStringAsFixed(2);
-  final volumetric = d.length != null && d.width != null && d.height != null
-      ? d.length! * d.width! * d.height! / 5000
-      : null;
-
-  pw.Widget head(String t) => pw.Container(
-    color: PdfColors.grey300,
-    padding: const pw.EdgeInsets.symmetric(horizontal: 3, vertical: 1.5),
-    child: pw.Text(t, style: pw.TextStyle(fontSize: 6.5, fontWeight: pw.FontWeight.bold)),
-  );
-
-  pw.Widget box(String title, String value, {double size = 9}) => pw.Expanded(
-    child: pw.Container(
-      decoration: pw.BoxDecoration(border: cell),
-      child: pw.Column(
-        crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-        children: [
-          head(title),
-          pw.Padding(
-            padding: const pw.EdgeInsets.all(2),
-            child: pw.Text(
-              value,
-              textAlign: pw.TextAlign.center,
-              style: pw.TextStyle(fontSize: size, fontWeight: pw.FontWeight.bold),
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
-
-  pw.Widget party(String title, String? name, String? address, String? contact) => pw.Expanded(
-    flex: 4,
-    child: pw.Container(
-      height: 46,
-      decoration: pw.BoxDecoration(border: cell),
-      child: pw.Column(
-        crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-        children: [
-          head(title),
-          pw.Padding(
-            padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-            child: pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
-              children: [
-                pw.Text(name ?? '', maxLines: 1, style: pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold)),
-                pw.Text(
-                  [?address, if (contact != null && contact.isNotEmpty) 'Mob : $contact'].join('\n'),
-                  maxLines: 3,
-                  style: const pw.TextStyle(fontSize: 6.5),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
-
-  pw.Widget copy(String label) {
-    final hideAmounts = d.paymentMode == 'PAID' && label == 'POD COPY';
-    final credit = d.paymentMode == 'CREDIT';
-    String amount(num? v) => hideAmounts || credit ? '' : n2(v);
-    final l = d.letterhead;
-    return pw.Container(
-      decoration: pw.BoxDecoration(border: pw.Border.all(width: 1)),
-      child: pw.Column(
-        crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-        children: [
-          // Masthead: company | consignment, date, from, destination.
-          pw.Row(
-            crossAxisAlignment: pw.CrossAxisAlignment.start,
-            children: [
-              pw.Expanded(
-                flex: 5,
-                child: pw.Container(
-                  height: 44,
-                  padding: const pw.EdgeInsets.all(4),
-                  decoration: pw.BoxDecoration(border: cell),
-                  child: pw.Column(
-                    crossAxisAlignment: pw.CrossAxisAlignment.start,
-                    children: [
-                      pw.Text(l.name, maxLines: 1, style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
-                      pw.Text(
-                        [?l.address, if (l.mobile != null) 'Mobile : ${l.mobile}'].join('  '),
-                        maxLines: 2,
-                        style: const pw.TextStyle(fontSize: 6.5),
-                      ),
-                      if (l.gstNumber != null)
-                        pw.Text('GST NO : ${l.gstNumber}', style: const pw.TextStyle(fontSize: 6.5)),
-                    ],
-                  ),
-                ),
-              ),
-              pw.Expanded(
-                flex: 6,
-                child: pw.Column(
-                  children: [
-                    pw.Row(
-                      children: [
-                        box('CONSIGNMENT', shipmentNo(d.shipmentNumber, d.trackingNumber), size: 10),
-                        box('DATE', _d(d.bookingDate), size: 10),
-                      ],
-                    ),
-                    pw.Row(
-                      children: [
-                        box('FROM', d.fromLabel ?? '—', size: 8),
-                        box('DESTINATION', d.toLabel ?? '—', size: 8),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          // Consignor | consignee | QR of the tracking number.
-          pw.Row(
-            children: [
-              party('CONSIGNOR', d.senderName, d.senderAddress, d.senderContact),
-              party('CONSIGNEE', d.receiverName, d.receiverAddress, d.receiverContact),
-              pw.Container(
-                width: 62,
-                height: 46,
-                decoration: pw.BoxDecoration(border: cell),
-                padding: const pw.EdgeInsets.all(2),
-                child: pw.Column(
-                  children: [
-                    pw.BarcodeWidget(barcode: pw.Barcode.qrCode(), data: d.trackingNumber, width: 32, height: 32),
-                    pw.Text(
-                      shipmentNo(d.shipmentNumber, d.trackingNumber),
-                      maxLines: 1,
-                      style: const pw.TextStyle(fontSize: 5.5),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          // Weights and values.
-          pw.Row(
-            children: [
-              box('No. of Piece', '${d.packages}'),
-              box('Actual Weight', n2(d.actualWeight)),
-              box('Chargeable Weight', n2(d.chargeableWeight)),
-              box('L x B x H (cm)', d.length == null ? '' : '${d.length} x ${d.width} x ${d.height}', size: 7.5),
-              box('Volumetric', n2(volumetric)),
-              box('Invoice Value', n2(d.invoiceValue)),
-              box('Insurance Value', n2(d.declaredValue)),
-            ],
-          ),
-          // Mode | charges | instructions and signatures.
-          pw.Row(
-            crossAxisAlignment: pw.CrossAxisAlignment.start,
-            children: [
-              pw.Expanded(
-                flex: 3,
-                child: pw.Container(
-                  height: 64,
-                  decoration: pw.BoxDecoration(border: cell),
-                  child: pw.Column(
-                    crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-                    children: [
-                      head('MODE OF PAYMENT'),
-                      pw.Padding(
-                        padding: const pw.EdgeInsets.all(3),
-                        child: pw.Text(
-                          d.paymentMode ?? '',
-                          textAlign: pw.TextAlign.center,
-                          style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold),
-                        ),
-                      ),
-                      if (d.paymentMode == 'TO PAY')
-                        pw.Text(
-                          'To pay amount : ${n2(d.netTotal)}',
-                          textAlign: pw.TextAlign.center,
-                          style: const pw.TextStyle(fontSize: 7),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-              pw.Expanded(
-                flex: 4,
-                child: pw.Container(
-                  height: 64,
-                  decoration: pw.BoxDecoration(border: cell),
-                  child: pw.Column(
-                    crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-                    children: [
-                      head('CHARGES                                    AMOUNT Rs.'),
-                      for (final (k, v) in [
-                        ('Total Charges', amount(d.totalCharges)),
-                        ('GST', amount(d.gst)),
-                        ('Net Total', credit ? 'Credit Customer' : amount(d.netTotal)),
-                      ])
-                        pw.Container(
-                          padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 3),
-                          decoration: const pw.BoxDecoration(border: pw.Border(bottom: pw.BorderSide(width: 0.4))),
-                          child: pw.Row(
-                            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                            children: [
-                              pw.Text(k, style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold)),
-                              pw.Text(v, style: pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold)),
-                            ],
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-              pw.Expanded(
-                flex: 5,
-                child: pw.Container(
-                  height: 64,
-                  decoration: pw.BoxDecoration(border: cell),
-                  child: pw.Column(
-                    crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-                    children: [
-                      head('SPECIAL INSTRUCTIONS'),
-                      pw.Padding(
-                        padding: const pw.EdgeInsets.all(3),
-                        child: pw.Text(d.remarks ?? '', maxLines: 2, style: const pw.TextStyle(fontSize: 7)),
-                      ),
-                      pw.Spacer(),
-                      pw.Padding(
-                        padding: const pw.EdgeInsets.all(3),
-                        child: pw.Text(
-                          "Received above shipment in good condition.\nReceiver's name, sign & stamp:",
-                          style: const pw.TextStyle(fontSize: 6.5),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-          // Terms and signatures, filling the rest of the copy.
-          pw.Expanded(
-            child: pw.Container(
-              padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 3),
-              decoration: pw.BoxDecoration(border: cell),
-              child: pw.Column(
-                crossAxisAlignment: pw.CrossAxisAlignment.start,
-                children: [
-                  pw.Text(
-                    'AT OWNER\'S RISK. I/We agree to the terms & conditions and declare that the contents of this '
-                    'way bill are true and correct.',
-                    style: const pw.TextStyle(fontSize: 6),
-                  ),
-                  pw.Spacer(),
-                  pw.Row(
-                    mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                    children: [
-                      pw.Text('Consignor signature : ____________', style: const pw.TextStyle(fontSize: 6.5)),
-                      pw.Text(
-                        'Booking Incharge${d.bookedBy == null ? '' : ' : ${d.bookedBy}'}',
-                        style: const pw.TextStyle(fontSize: 6.5),
-                      ),
-                      pw.Text(label, style: pw.TextStyle(fontSize: 7.5, fontWeight: pw.FontWeight.bold)),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
+/// The web "Shipment Copy" (`shipment-copy-print.util.ts`), line for line: customer, POD and
+/// office copies stacked on one A4 page, cut along the dashed lines.
+Future<Uint8List> buildShipmentCopy(ShipmentCopyData d, pw.ThemeData theme) async {
+  try {
+    return await _shipmentCopy(d, theme, _logo(d.letterhead));
+  } catch (_) {
+    // A logo the PDF cannot draw must not stop the print: use the company name instead.
+    if (d.letterhead.logo == null) rethrow;
+    return _shipmentCopy(d, theme, null);
   }
+}
 
+pw.Widget? _logo(Letterhead l) {
+  final bytes = l.logo;
+  if (bytes == null) return null;
+  final start = String.fromCharCodes(bytes.take(300)).trimLeft();
+  return start.startsWith('<')
+      ? pw.SvgImage(svg: utf8.decode(bytes))
+      : pw.Image(pw.MemoryImage(bytes), fit: pw.BoxFit.contain);
+}
+
+Future<Uint8List> _shipmentCopy(ShipmentCopyData d, pw.ThemeData theme, pw.Widget? logo) {
+  // Arial on the web; Helvetica has the same letter widths, so lines break in the same places.
+  // The app's font fills in letters Helvetica lacks.
+  final font = pw.ThemeData.withFont(
+    base: pw.Font.helvetica(),
+    bold: pw.Font.helveticaBold(),
+    fontFallback: [?theme.defaultTextStyle.fontNormal],
+  );
+  final doc = pw.Document(theme: font, title: 'Shipment Copy ${shipmentNo(d.shipmentNumber, d.trackingNumber)}');
+  const margin = 6 * PdfPageFormat.mm;
+  const slot = 94 * PdfPageFormat.mm;
   doc.addPage(
     pw.Page(
-      pageFormat: PdfPageFormat.a4.copyWith(marginLeft: 16, marginRight: 16, marginTop: 16, marginBottom: 16),
-      build: (c) => pw.Column(
+      pageFormat: PdfPageFormat.a4.copyWith(
+        marginLeft: margin,
+        marginRight: margin,
+        marginTop: margin,
+        marginBottom: margin,
+      ),
+      build: (_) => pw.Column(
         children: [
-          for (final (i, label) in shipmentCopyLabels.indexed) ...[
-            if (i > 0)
-              pw.Padding(
-                padding: const pw.EdgeInsets.symmetric(vertical: 6),
-                child: pw.Row(
-                  children: [
-                    for (var k = 0; k < 70; k++)
-                      pw.Expanded(
-                        child: pw.Container(
-                          height: 0.6,
-                          margin: const pw.EdgeInsets.symmetric(horizontal: 1.2),
-                          color: PdfColors.grey600,
-                        ),
+          for (final label in shipmentCopyLabels)
+            pw.Container(
+              height: slot,
+              decoration: label == shipmentCopyLabels.last
+                  ? null
+                  : const pw.BoxDecoration(
+                      border: pw.Border(
+                        bottom: pw.BorderSide(width: 0.75, style: pw.BorderStyle(pattern: [2.2, 2.2])),
                       ),
-                  ],
-                ),
-              ),
-            pw.Expanded(child: copy(label)),
-          ],
+                    ),
+              child: _copySlot(d, label, logo),
+            ),
         ],
       ),
     ),
   );
   return doc.save();
+}
+
+/// One copy. Positions are points from the slot's top left corner, measured on the web print.
+pw.Widget _copySlot(ShipmentCopyData d, String label, pw.Widget? logo) {
+  const right = 561.3, bottom = 263.9;
+  const grey = PdfColor.fromInt(0xffe6e6e6);
+  const thin = 0.75, thick = 1.5;
+  final l = d.letterhead;
+  final number = shipmentNo(d.shipmentNumber, d.trackingNumber);
+  String n2(num? v) => (v ?? 0).toStringAsFixed(2);
+  String amount(num? v) => v == null || v == 0 ? '' : n2(v);
+  String size(num? v) => v == null ? '' : (v % 1 == 0 ? '${v.toInt()}' : '$v');
+  final hasSize = (d.length ?? 0) > 0 && (d.width ?? 0) > 0 && (d.height ?? 0) > 0;
+  final volumetric = hasSize ? d.length! * d.width! * d.height! / 5000 : 0;
+  final credit = d.payment.billedLater;
+  final hidden = d.payment.hidesAmounts(label);
+
+  pw.TextStyle style(double px, bool bold) =>
+      pw.TextStyle(fontSize: px * 0.75, fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal);
+  pw.Widget at(double x, double y, double w, double h, pw.Widget child) => pw.Positioned(
+    left: x,
+    top: y,
+    child: pw.SizedBox(width: w, height: h, child: child),
+  );
+  pw.Widget rule(double x, double y, double w, double h, [PdfColor color = PdfColors.black]) =>
+      at(x, y, w, h, pw.Container(color: color));
+  pw.Widget across(double x, double x2, double y, [double t = thin]) => rule(x, y, x2 - x, t);
+  pw.Widget down(double x, double y, double y2, [double t = thin]) => rule(x, y, t, y2 - y);
+  // [px] is the web's CSS font size. One line of text whose top is at [y].
+  pw.Widget text(double x, double y, String s, {double px = 7.4, bool bold = false, double? w}) => at(
+    x,
+    y,
+    w ?? right - x,
+    px * 1.1,
+    pw.Text(s, maxLines: 1, overflow: pw.TextOverflow.clip, style: style(px, bold)),
+  );
+  // Text in the middle of a box.
+  pw.Widget cell(
+    double x,
+    double y,
+    double x2,
+    double y2,
+    String s, {
+    double px = 7.6,
+    bool bold = true,
+    int lines = 1,
+    pw.Alignment to = pw.Alignment.center,
+  }) => at(
+    x,
+    y,
+    x2 - x,
+    y2 - y,
+    pw.Align(
+      alignment: to,
+      child: pw.Text(
+        s,
+        maxLines: lines,
+        overflow: pw.TextOverflow.clip,
+        textAlign: to == pw.Alignment.center ? pw.TextAlign.center : pw.TextAlign.left,
+        style: style(px, bold),
+      ),
+    ),
+  );
+  // Grey heading with a line below it.
+  List<pw.Widget> head(double x, double y, double x2, double y2, String s, {int lines = 1}) => [
+    rule(x, y, x2 - x, y2 - y, grey),
+    across(x, x2, y2 - thin),
+    cell(x, y, x2, y2 - thin, s, lines: lines),
+  ];
+  pw.Widget meta(double x, double y, double x2, double y2, String s) =>
+      cell(x + 2.8, y, x2, y2, s, to: pw.Alignment.centerLeft);
+  // Shrinks rather than cuts a value too long for its box: a pincode must not go missing.
+  pw.Widget value(double x, double y, double x2, double y2, String s) => at(
+    x + 4.2,
+    y,
+    x2 - x - 4.2,
+    y2 - y,
+    pw.FittedBox(
+      fit: pw.BoxFit.scaleDown,
+      alignment: pw.Alignment.centerLeft,
+      child: pw.SizedBox(
+        width: x2 - x - 4.2,
+        // An empty text has no size to scale.
+        child: pw.Text(s.trim().isEmpty ? '—' : s, style: style(11, true)),
+      ),
+    ),
+  );
+  final from = d.fromLabel ?? '—', to = d.toLabel ?? '—';
+  // Long branch names take height from the row above, as on the web.
+  final mid = math.max(from.length, to.length) > 28 ? 18.0 : 32.5;
+  List<pw.Widget> party(double x, double x2, String title, String? name, String? address, String? contact) => [
+    rule(x, 64.8, x2 - x, 12, grey),
+    across(x, x2, 76),
+    text(x + 5.7, 67.3, title, px: 7.6, bold: true),
+    at(
+      x + 5.7,
+      77.8,
+      x2 - x - 11.4,
+      28.2,
+      pw.ClipRect(
+        child: pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.Text(name ?? '', maxLines: 2, style: style(9.5, true)),
+            pw.SizedBox(height: 0.9),
+            pw.Text(
+              [?address, if (contact != null) 'Mob : $contact'].join('\n'),
+              maxLines: 3,
+              overflow: pw.TextOverflow.clip,
+              style: style(7, false),
+            ),
+          ],
+        ),
+      ),
+    ),
+  ];
+  // A line's label followed by a blank to write on.
+  List<pw.Widget> blank(double x, double y, String s, double from, double to, {bool bold = false, double px = 7.4}) => [
+    text(x, y, s, px: px, bold: bold),
+    across(from, to, y + 5.9),
+  ];
+
+  // The web's bar width for short numbers. Long ones shrink to leave the white space at both
+  // ends that scanners need.
+  final code = pw.Barcode.code128();
+  final modules = 1 / code.make(number, width: 1, height: 1).map((e) => e.width).reduce(math.min);
+  final barsWidth = math.min(modules * 1.467, 172 * modules / (modules + 20));
+
+  final charges = credit
+      ? const [('Total Charges', ''), ('GST', ''), ('Net Total', 'Credit Customer')]
+      : [('Total Charges', amount(d.totalCharges)), ('GST', amount(d.gst)), ('Net Total', amount(d.netTotal))];
+  const chargeRows = [(124.0, 146.5), (147.3, 169.0), (169.8, 194.5)];
+
+  pw.Widget tick(double x) =>
+      at(x, 183.1, 3.2, 3.2, pw.Container(decoration: pw.BoxDecoration(border: pw.Border.all(width: 0.4))));
+
+  return pw.Stack(
+    children: [
+      // Frame.
+      across(0, right, 1.7),
+      across(0, right, bottom - thin),
+      down(0, 1.7, bottom),
+      down(right - thin, 1.7, bottom),
+
+      // Logo | company | consignment, date, from, destination.
+      at(
+        2.3,
+        3.9,
+        130.6,
+        57.5,
+        pw.Center(
+          child:
+              logo ??
+              pw.Text(
+                l.name,
+                textAlign: pw.TextAlign.center,
+                style: pw.TextStyle(fontSize: 5.55, fontWeight: pw.FontWeight.bold),
+              ),
+        ),
+      ),
+      down(134.5, 2.5, 63.2),
+      at(
+        139.8,
+        5.3,
+        158,
+        57,
+        pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.Text(
+              [?l.address, if (l.mobile != null) 'Mobile : ${l.mobile}', ?l.website].join('   '),
+              maxLines: 5,
+              overflow: pw.TextOverflow.clip,
+              style: style(7.6, false).copyWith(lineSpacing: 0.85),
+            ),
+            pw.SizedBox(height: 0.6),
+            if (l.gstNumber != null) pw.Text('GST NO : ${l.gstNumber}', style: style(7.6, false)),
+          ],
+        ),
+      ),
+      down(301.8, 2.5, 63.2, thick),
+      across(303.3, right, mid),
+      for (final x in [356.5, 432.2, 486.2]) down(x, 2.5, 63.2),
+      meta(303.3, 2.5, 356, mid, 'CONSIGNMENT'),
+      value(357.3, 2.5, 432, mid, number),
+      meta(433, 2.5, 486, mid, 'DATE'),
+      value(487, 2.5, 560, mid, d.bookingDate == null ? '' : _isoDate.format(d.bookingDate!)),
+      meta(303.3, mid + thin, 356, 63.2, 'FROM'),
+      value(357.3, mid + thin, 429, 63.2, from),
+      meta(433, mid + thin, 486, 63.2, 'DESTINATION'),
+      value(487, mid + thin, 557, 63.2, to),
+      across(0.75, right, 63.2, thick),
+
+      // Consignor | consignee | barcode.
+      ...party(1, 174.2, 'CONSIGNOR', d.senderName, d.senderAddress, d.senderContact),
+      ...party(175, 386.5, 'CONSIGNEE', d.receiverName, d.receiverAddress, d.receiverContact),
+      ...party(387.2, right - thin, 'BARCODE', null, null, null),
+      down(174.2, 64.8, 106),
+      down(386.5, 64.8, 106),
+      at(474.1 - barsWidth / 2, 77, barsWidth, 21.8, pw.BarcodeWidget(barcode: code, data: number, drawText: false)),
+      cell(387.2, 98.6, 560.5, 105.8, number, px: 8.65, bold: false),
+      across(0.75, right, 106, thick),
+
+      // Pieces, weights and invoice.
+      for (final (x, x2, h1, v1, h2, v2) in [
+        (1.0, 68.5, 'No. of Piece', '${d.packages}', 'Invoice Value', n2(d.invoiceValue)),
+        (69.2, 136.0, 'Actual Weight', n2(d.actualWeight), 'Invoice No', '0'),
+        (136.8, 204.2, 'Chargeable Weight', n2(d.chargeableWeight), 'Vehicle No', ''),
+      ]) ...[
+        ...head(x, 107.5, x2, 119.5, h1),
+        cell(x, 119.5, x2, 135.2, v1, px: 12),
+        across(x, x2, 135.2),
+        ...head(x, 136, x2, 148, h2),
+        cell(x, 148, x2, 158.5, v2, px: 8, bold: false),
+        across(x, x2, 158.5),
+        down(x2, 107.5, 159.2),
+      ],
+
+      // Risk, terms and signatures.
+      at(
+        4.1,
+        160.4,
+        199,
+        8,
+        pw.RichText(
+          maxLines: 1,
+          text: pw.TextSpan(
+            children: [
+              pw.TextSpan(text: "AT OWNER'S RISK / CARRIER'S RISK", style: style(7.4, true)),
+              pw.TextSpan(text: ' If Insured details of Insurance Policy', style: style(7.4, false)),
+            ],
+          ),
+        ),
+      ),
+      text(4.1, 167.1, 'Policy No :'),
+      text(52.0, 167.1, 'Date:'),
+      text(84.0, 167.1, 'Insurance Company :'),
+      text(4.1, 173.8, 'Insurance Value : ${n2(d.declaredValue)}'),
+      for (final (x, s) in [
+        (4.1, 'Invoice'),
+        (28.9, 'Y'),
+        (40.2, 'N'),
+        (49.3, 'Packing List'),
+        (86.4, 'Y'),
+        (98.2, 'N'),
+        (106.6, 'Permit / Form'),
+        (147.3, 'Y'),
+        (159.4, 'N'),
+      ])
+        text(x, 180.8, s),
+      for (final x in [23.9, 33.9, 81.0, 92.0, 142.2, 153.2]) tick(x),
+      across(1, 204.2, 189.2),
+      for (final (i, s) in const [
+        'I/We hereby agree to the terms & conditions setout on the reverse of this',
+        "customer's copy & declare that contents on this way bill are true and correct.",
+        'The To-pay Freight has may/our consent and will be paid by the Consignee',
+        'along with Service Charges as applicable at the time of Delivery.',
+      ].indexed)
+        text(4.1, 191.1 + i * 6.5, s),
+      ...blank(4.1, 220.2, 'Name :', 23.5, 145.8),
+      ...blank(4.1, 229.2, 'Signature :', 32.5, 79.8),
+      text(4.1, 238.2, 'Received By ${l.name}.', w: 199),
+      ...blank(4.1, 247.2, 'Name:', 22, 124.8),
+      text(4.1, 256.2, 'Date'),
+      text(62.5, 256.2, 'Time'),
+      cell(
+        80,
+        256.2,
+        192.9,
+        263,
+        'Booking Incharge${d.bookedBy == null ? '' : ' : ${d.bookedBy}'}',
+        px: 7.4,
+        bold: false,
+        to: pw.Alignment.topRight,
+      ),
+      down(204.2, 107.5, bottom),
+
+      // Volumetric weight and payment.
+      ...head(205, 107.5, 291.2, 124, 'VOLUMETRIC CHARGE\nWEIGHT', lines: 2),
+      for (final (x, x2, h, v) in [
+        (205.0, 233.5, 'Length', d.length),
+        (234.2, 262.0, 'Breadth', d.width),
+        (262.8, 291.2, 'Height', d.height),
+      ]) ...[
+        cell(x, 123.4, x2, 129.4, h, px: 7),
+        cell(x, 129.6, x2, 135.8, size(v), px: 7, bold: false),
+        if (x2 < 291) down(x2, 124, 143.5),
+      ],
+      across(205, 291.2, 129.2),
+      across(205, 291.2, 143.5),
+      cell(205, 144.6, 247.8, 157.8, 'ACTUAL\nWEIGHT', px: 7, lines: 2),
+      cell(248.5, 145.9, 291.2, 152.2, 'VOLUMETRIC', px: 7),
+      across(205, 291.2, 158.5),
+      cell(205, 159.2, 247.8, 178, n2(d.actualWeight), px: 12),
+      cell(248.5, 159.2, 291.2, 178, n2(volumetric), px: 12),
+      across(205, 291.2, 178),
+      cell(205, 178.8, 247.8, 187.8, 'D.O.D', px: 7),
+      cell(248.5, 178.8, 291.2, 187.8, 'C.O.D', px: 7),
+      across(205, 291.2, 187.8),
+      across(205, 291.2, 205),
+      down(247.8, 144.2, 205),
+      text(207.8, 214.6, 'MODE OF PAYMENT', px: 8, bold: true),
+      across(205, 291.2, 223.8),
+      cell(205, 224.5, 291.2, 242.5, d.payment.text, px: 13),
+      across(205, 291.2, 242.5),
+      text(207.8, 246.1, 'TO PAY', px: 8, bold: true),
+      if (d.payment.toPay)
+        text(207.8, 252.8, 'Amount : ${n2(d.netTotal)}', px: 8, w: 83)
+      else
+        ...blank(207.8, 252.8, 'Amount :', 233.6, 287, px: 8),
+      down(291.2, 107.5, bottom),
+
+      // Charges.
+      ...head(292, 107.5, 344.5, 124, 'CHARGES'),
+      ...head(345.2, 107.5, 387.2, 124, 'AMOUNT Rs.'),
+      for (final (i, (name, value)) in charges.indexed) ...[
+        cell(292, chargeRows[i].$1, 344.5, chargeRows[i].$2, name, px: i == 2 ? 10.5 : 9),
+        cell(
+          i == 2 && credit ? 346 : 345.2,
+          chargeRows[i].$1,
+          i == 2 && credit ? 386.5 : 383,
+          chargeRows[i].$2,
+          hidden ? '' : value,
+          px: i == 2 ? 10.5 : 9,
+          lines: 2,
+          to: pw.Alignment.centerRight,
+        ),
+        across(292, 387.2, chargeRows[i].$2),
+      ],
+      down(344.5, 107.5, bottom),
+      down(387.2, 107.5, bottom),
+
+      // Instructions, receipt and office use.
+      ...head(388, 107.5, right - thin, 124, 'SPECIAL INSTRUCTIONS'),
+      at(
+        392.2,
+        128.2,
+        164,
+        38,
+        pw.Text(d.remarks ?? '', maxLines: 5, overflow: pw.TextOverflow.clip, style: style(8, false)),
+      ),
+      for (final (y, s) in const [
+        (170.6, 'Received above shipment in order and good condition.'),
+        (184.1, 'Date :'),
+        (190.8, 'Time :'),
+        (197.6, "Receiver's Name, Sign & Stamp"),
+        (234.3, 'FOR OFFICE USE ONLY'),
+      ])
+        text(392.2, y, s, px: 7.6, bold: true),
+      across(388, right, 230.5),
+      ...blank(392.2, 247.8, 'Received By :', 431.5, 493.8, bold: true, px: 7.6),
+      ...blank(392.2, 254.6, 'Date :', 409.8, 472, bold: true, px: 7.6),
+      cell(490, 255.7, 556.8, 261.7, label, px: 7, to: pw.Alignment.centerRight),
+    ],
+  );
 }

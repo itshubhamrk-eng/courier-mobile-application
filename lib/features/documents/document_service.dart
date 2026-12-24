@@ -33,15 +33,20 @@ class DocumentService {
 
   String get _user => _ref.read(sessionProvider)?.displayName ?? 'Ambox';
 
-  Future<Letterhead> _letterhead() async {
-    final fallback = Letterhead(name: _ref.read(sessionProvider)?.companyName ?? 'Courier');
+  /// [withLogo] also downloads the company logo.
+  Future<Letterhead> _letterhead({bool withLogo = false}) async {
+    final session = _ref.read(sessionProvider);
+    final fallback = Letterhead(name: session?.companyName ?? 'Courier');
+    String? logoUrl;
+    Letterhead l;
     try {
-      return await _ref
+      l = await _ref
           .read(apiClientProvider)
           .get(
             '/api/v1/company-profile',
             parse: (d) {
               final j = jMap(d);
+              logoUrl = jStr(j['logo']);
               final address = [
                 j['addressLine1'],
                 j['addressLine2'],
@@ -54,11 +59,35 @@ class DocumentService {
                 address: address.isEmpty ? null : address,
                 gstNumber: jStr(j['gstNumber']),
                 mobile: jStr(j['mobile']),
+                website: jStr(j['website']),
               );
             },
           );
     } on ApiException {
-      return fallback;
+      l = fallback;
+    }
+    if (!withLogo) return l;
+    return Letterhead(
+      name: l.name,
+      address: l.address,
+      gstNumber: l.gstNumber,
+      mobile: l.mobile,
+      website: l.website,
+      logo: await _logo(logoUrl ?? session?.companyLogo),
+    );
+  }
+
+  /// The user's token goes only to our own server, never to another host a logo is stored on.
+  Future<Uint8List?> _logo(String? url) async {
+    if (url == null || url.isEmpty) return null;
+    if (url.startsWith('/')) return _bytes(url);
+    try {
+      final res = await _ref
+          .read(bareDioProvider)
+          .get<List<int>>(url, options: Options(responseType: ResponseType.bytes));
+      return res.data == null ? null : Uint8List.fromList(res.data!);
+    } on DioException {
+      return null;
     }
   }
 
@@ -142,7 +171,7 @@ class DocumentService {
       _ref.read(shipmentRepositoryProvider).byId(shipmentId),
       _branches(),
       _paymentModes(),
-      _letterhead(),
+      _letterhead(withLogo: true),
       api
           .get('/api/v1/shipments/$shipmentId/charges', parse: jMap)
           .then<Map<String, dynamic>?>((v) => v)
@@ -154,17 +183,12 @@ class DocumentService {
     final charges = results[4] as Map<String, dynamic>?;
 
     final mode = modes.where((m) => m.id == s.paymentModeId).firstOrNull;
-    final code = '${mode?.code ?? ''} ${mode?.name ?? ''}'.toUpperCase();
-    final modeText = code.contains('TBB') || code.contains('CREDIT')
-        ? 'CREDIT'
-        : (mode?.flags['collectAtDelivery'] ?? false) ||
-              code.contains('TO PAY') ||
-              code.contains('TOPAY') ||
-              code.contains('TO_PAY')
-        ? 'TO PAY'
-        : code.contains('PAID')
-        ? 'PAID'
-        : null;
+    // The web labels branches and payment modes `Name (CODE)`.
+    String? branch(String? id) => switch (branches[id]) {
+      final b? => '${b.name} (${b.code})',
+      _ => null,
+    };
+    String withPincode(String label, String? pincode) => pincode == null ? label : '$label - $pincode';
 
     final amounts = copyAmounts(charges);
     final single = s.items.length == 1 ? s.items.single : null;
@@ -177,8 +201,8 @@ class DocumentService {
         trackingNumber: s.trackingNumber,
         packages: s.n('numberOfPackages')?.toInt() ?? 1,
         bookingDate: s.t('bookingDate'),
-        fromLabel: branches[s.bookingBranchId]?.label ?? s.s('fromCity'),
-        toLabel: branches[s.s('deliveryBranchId')]?.label ?? s.s('toCity'),
+        fromLabel: withPincode(branch(s.bookingBranchId) ?? s.s('fromCity') ?? '—', s.s('pickupPincode')),
+        toLabel: withPincode(branch(s.deliveryBranchId) ?? s.s('toCity') ?? '—', s.s('deliveryPincode')),
         senderName: s.s('senderName'),
         senderAddress: s.s('senderAddress'),
         senderContact: s.s('senderContact'),
@@ -192,7 +216,7 @@ class DocumentService {
         height: single?.height,
         invoiceValue: s.n('invoiceValue'),
         declaredValue: s.n('declaredValue'),
-        paymentMode: modeText,
+        payment: CopyPayment.fromLabel(mode?.label ?? ''),
         totalCharges: amounts?.beforeGst,
         gst: amounts?.gst,
         netTotal: amounts?.total,
