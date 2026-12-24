@@ -142,7 +142,7 @@ void main() {
         senderPincode: '411001',
         shipmentNo: 'X1',
         pieces: '3',
-        weightGrams: '1500',
+        weight: '1.5',
         consigneeName: 'Ram',
         receiverPincode: '442401',
         areaId: 'a1',
@@ -161,7 +161,7 @@ void main() {
       );
       final n = d.afterBooking();
       expect([n.clientId, n.consignorName, n.senderPincode, n.consigneeName], ['c1', 'Krupa', '411001', '']);
-      expect([n.shipmentNo, n.weightGrams, n.receiverPincode, n.phone, n.declared], ['', '', '', '', '']);
+      expect([n.shipmentNo, n.weight, n.receiverPincode, n.phone, n.declared], ['', '', '', '', '']);
       expect(n.areaId, isNull);
       expect(n.pieces, '1');
       expect(n.invoices, [const InvoiceLine()]);
@@ -179,7 +179,7 @@ void main() {
       expect(BookingDraft.cleanPhone('98765432109999'), '9876543210');
     });
 
-    test('create request: grams to kg, document type, invoice text, E-Way only above threshold', () {
+    test('create request: weight in kg, document type, invoice text, E-Way only above threshold', () {
       final d = const BookingDraft().copyWith(
         clientId: 'c1',
         paymentModeId: 'pm-tbb',
@@ -187,7 +187,7 @@ void main() {
         senderPincode: '411001',
         parcelType: ParcelType.document,
         pieces: '2',
-        weightGrams: '1500',
+        weight: '1.5',
         consigneeName: 'Ram',
         receiverPincode: '442401',
         areaId: 'a1',
@@ -337,11 +337,7 @@ void main() {
         Option(id: 'svc-1', code: 'STD', name: 'Standard'),
         Option(id: 'svc-2', code: 'EXP', name: 'Express'),
       ];
-      final draft = const BookingDraft().copyWith(
-        senderPincode: '411001',
-        receiverPincode: '442401',
-        weightGrams: '1500',
-      );
+      final draft = const BookingDraft().copyWith(senderPincode: '411001', receiverPincode: '442401', weight: '1.5');
       final prices = await repo.priceServices(draft, branchId: 'br-1', services: services, ewayThreshold: 50000);
       expect(prices.map((p) => [p.service.id, p.net, p.error, p.exact]), [
         ['svc-1', 412, null, true],

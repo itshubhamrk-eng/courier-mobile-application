@@ -193,7 +193,7 @@ void main() {
     }
 
     /// Everything but the batch, for a parcel that can be priced and booked.
-    Future<void> fillParcel(WidgetTester tester, {String weight = '1500'}) async {
+    Future<void> fillParcel(WidgetTester tester, {String weight = '1.5'}) async {
       await type(tester, 'weight', weight);
       await type(tester, 'consignee', 'Ravi');
       await type(tester, 'receiverPincode', '442401');
@@ -302,7 +302,7 @@ void main() {
       expect((creates.single.data as Map)['manualShipmentNumber'], 'DKT-9');
       final d = container.read(bookingDraftProvider);
       expect([d.clientId, d.consignorName, d.senderPincode, d.phone], ['c1', 'Krupa', '411026', '']);
-      expect([d.shipmentNo, d.weightGrams, d.consigneeName, d.receiverPincode, d.declared], ['', '', '', '', '']);
+      expect([d.shipmentNo, d.weight, d.consigneeName, d.receiverPincode, d.declared], ['', '', '', '', '']);
       final phone = tester.widget<TextField>(find.descendant(of: _field('phone'), matching: find.byType(TextField)));
       expect(phone.controller!.text, isEmpty);
       final sender = tester.widget<TextField>(
@@ -316,7 +316,7 @@ void main() {
     testWidgets('missing fields: one message listing them, nothing posted', (tester) async {
       await open(tester);
       await pickClient(tester);
-      await type(tester, 'weight', '1500');
+      await type(tester, 'weight', '1.5');
       await tapBook(tester);
       expect(creates, isEmpty);
       expect(find.text('Required: Consignee Name, Receiver Pincode, Address, Phone, Declared Value.'), findsOneWidget);
@@ -366,7 +366,7 @@ void main() {
       await fillParcel(tester);
       expect(find.text('₹412.00'), findsOneWidget);
       holdPreview[2] = Completer<void>();
-      await type(tester, 'weight', '2000');
+      await type(tester, 'weight', '2');
       await tester.tap(find.text('Book'));
       await tester.pump(const Duration(milliseconds: 100));
       expect(creates, isEmpty, reason: 'waits for the price of 2 kg');
@@ -412,7 +412,7 @@ void main() {
           consignorMobile: '9876500000',
           senderPincode: '411002',
           pieces: '3',
-          weightGrams: '1500',
+          weight: '1.5',
           paymentModeId: 'pm-paid',
         ),
       );
@@ -434,10 +434,28 @@ void main() {
       expect(container.read(bookingDraftProvider).pickupId, isNull);
     });
 
+    testWidgets('weight is typed in kg, to the gram, and sent as typed', (tester) async {
+      await open(tester);
+      expect(find.textContaining('Weight kg', findRichText: true), findsWidgets);
+      final box = find.descendant(of: _field('weight'), matching: find.byType(TextField));
+      String shown() => tester.widget<TextField>(box).controller!.text;
+      await type(tester, 'weight', '12.5');
+      expect(shown(), '12.5');
+      for (final bad in ['12.5.1', '1.2345', '123456', '12,5', '-1']) {
+        await type(tester, 'weight', bad);
+        expect(shown(), '12.5', reason: bad);
+      }
+    });
+
+    test('weight text to kg', () {
+      num kg(String t) => const BookingDraft().copyWith(weight: t).weightKg;
+      expect([kg('12.5'), kg('12.'), kg('.25'), kg('0.250'), kg('3'), kg(''), kg('.')], [12.5, 12, .25, .25, 3, 0, 0]);
+    });
+
     testWidgets('no price until Declared Value is above zero; zero counts as missing', (tester) async {
       await open(tester);
       await pickClient(tester);
-      await type(tester, 'weight', '1500');
+      await type(tester, 'weight', '1.5');
       await type(tester, 'consignee', 'Ravi');
       await type(tester, 'receiverPincode', '442401');
       await type(tester, 'phone', '9876543210');
@@ -472,7 +490,7 @@ void main() {
 
     testWidgets('keyboard Next skips the scan icon', (tester) async {
       await open(tester);
-      await type(tester, 'weight', '1500');
+      await type(tester, 'weight', '1.5');
       await tester.testTextInput.receiveAction(TextInputAction.next);
       await tester.pump();
       final consignee = tester.widget<TextField>(

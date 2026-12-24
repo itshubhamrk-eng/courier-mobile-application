@@ -28,6 +28,11 @@ import 'quick_fields.dart';
 final _sixDigits = RegExp(r'^\d{6}$');
 final _digits = [FilteringTextInputFormatter.digitsOnly];
 
+/// Kilograms to the gram: up to 5 digits and 3 decimals. Anything else leaves the box as it was.
+final _kg = [
+  TextInputFormatter.withFunction((old, next) => RegExp(r'^\d{0,5}(\.\d{0,3})?$').hasMatch(next.text) ? next : old),
+];
+
 /// Quick Booking (web `/shipments/quick`): one scroll, a Batch kept for every parcel and This parcel,
 /// the server's price for each active service, Book / Book and print.
 class BookingPage extends ConsumerStatefulWidget {
@@ -140,7 +145,7 @@ class _BookingPageState extends ConsumerState<BookingPage> {
     put(_F.consignorAddress, d.consignorAddress);
     put(_F.shipmentNo, d.shipmentNo);
     put(_F.pieces, d.pieces);
-    put(_F.weight, d.weightGrams);
+    put(_F.weight, d.weight);
     put(_F.consignee, d.consigneeName);
     put(_F.receiverPincode, d.receiverPincode);
     // While typing, the box keeps "+91 98765 43210" as typed; elsewhere it shows the 10 digits.
@@ -179,7 +184,7 @@ class _BookingPageState extends ConsumerState<BookingPage> {
       d.receiverPincode,
       d.areaId,
       d.piecesCount,
-      d.weightGrams,
+      d.weightKg,
       d.declared,
       d.parcelType,
       d.clientId,
@@ -789,12 +794,11 @@ class _BookingPageState extends ConsumerState<BookingPage> {
                 flex: 3,
                 child: _field(
                   _F.weight,
-                  'Weight g',
+                  'Weight kg',
                   required: true,
-                  keyboard: TextInputType.number,
-                  formatters: _digits,
-                  maxLength: 7,
-                  onChanged: (v) => _set((d) => d.copyWith(weightGrams: v)),
+                  keyboard: const TextInputType.numberWithOptions(decimal: true),
+                  formatters: _kg,
+                  onChanged: (v) => _set((d) => d.copyWith(weight: v)),
                 ),
               ),
             ],

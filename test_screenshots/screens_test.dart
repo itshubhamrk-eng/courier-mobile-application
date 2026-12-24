@@ -718,7 +718,7 @@ void main() {
             senderPincode: '411005',
             paymentModeId: 'paid',
             pieces: '2',
-            weightGrams: '1500',
+            weight: '1.5',
             consigneeName: 'Sai Medicals',
             receiverPincode: '415001',
             phone: '9890011122',

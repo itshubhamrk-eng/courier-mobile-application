@@ -145,7 +145,7 @@ class _PickupCardState extends ConsumerState<PickupCard> {
             consignorAddress: [_p.address, _p.city].nonNulls.where((s) => s.isNotEmpty).join(', '),
             senderPincode: _p.pincode,
             pieces: '${_p.actualParcels ?? _p.expectedParcels}',
-            weightGrams: _p.actualWeightKg == null ? '' : '${(_p.actualWeightKg! * 1000).round()}',
+            weight: _p.actualWeightKg == null ? '' : '${_p.actualWeightKg}',
           ),
         );
     context.push('/bookings/new');

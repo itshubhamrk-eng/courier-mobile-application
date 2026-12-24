@@ -8,7 +8,7 @@ enum ParcelType { document, parcel }
 const _keep = Object();
 
 /// Quick Booking's form: the Batch (sender side, kept for every parcel) and This parcel
-/// (cleared after each booking). Numbers are kept as typed text; weight is in grams.
+/// (cleared after each booking). Numbers are kept as typed text; weight is in kg.
 class BookingDraft {
   const BookingDraft({
     this.clientId,
@@ -21,7 +21,7 @@ class BookingDraft {
     this.parcelType = ParcelType.parcel,
     this.shipmentNo = '',
     this.pieces = '1',
-    this.weightGrams = '',
+    this.weight = '',
     this.consigneeName = '',
     this.receiverPincode = '',
     this.areaId,
@@ -49,7 +49,7 @@ class BookingDraft {
 
   final String shipmentNo;
   final String pieces;
-  final String weightGrams;
+  final String weight;
   final String consigneeName;
   final String receiverPincode;
 
@@ -73,7 +73,8 @@ class BookingDraft {
     return DateTime(n.year, n.month, n.day);
   }
 
-  num get weightKg => (num.tryParse(weightGrams.trim()) ?? 0) / 1000;
+  /// Half-typed "12." counts as 12.
+  num get weightKg => num.tryParse(weight.trim().replaceFirst(RegExp(r'\.$'), '')) ?? 0;
   int get piecesCount => int.tryParse(pieces.trim()) ?? 0;
   num? get declaredValue => num.tryParse(declared.trim());
 
@@ -154,7 +155,7 @@ class BookingDraft {
     ParcelType? parcelType,
     String? shipmentNo,
     String? pieces,
-    String? weightGrams,
+    String? weight,
     String? consigneeName,
     String? receiverPincode,
     Object? areaId = _keep,
@@ -177,7 +178,7 @@ class BookingDraft {
     parcelType: parcelType ?? this.parcelType,
     shipmentNo: shipmentNo ?? this.shipmentNo,
     pieces: pieces ?? this.pieces,
-    weightGrams: weightGrams ?? this.weightGrams,
+    weight: weight ?? this.weight,
     consigneeName: consigneeName ?? this.consigneeName,
     receiverPincode: receiverPincode ?? this.receiverPincode,
     areaId: areaId == _keep ? this.areaId : areaId as String?,
