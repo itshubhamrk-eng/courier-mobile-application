@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 /// Signed-in user, built from courier-service `LoginResponse` (login and refresh
 /// return the same shape).
 class Session {
@@ -51,12 +53,26 @@ class Session {
       companyId: json['companyId'] as String,
       email: json['email'] as String? ?? '',
       displayName: (json['displayName'] as String?) ?? (json['email'] as String? ?? ''),
-      roles: strings(json['roles']),
+      roles: strings(json['roles']).union(_tokenRoles(json['accessToken'] as String)),
       permissions: strings(json['permissions']),
       branchId: json['branchId'] as String?,
       hubId: json['hubId'] as String?,
       companyName: json['companyName'] as String?,
       companyLogo: json['companyLogo'] as String?,
     );
+  }
+
+  /// Roles in the access token. Roles given on the website's Users page are only there: the
+  /// login answer lists just the account's built-in ones. The server decides access by the token.
+  static Set<String> _tokenRoles(String token) {
+    final parts = token.split('.');
+    if (parts.length != 3) return const {};
+    try {
+      final claims = jsonDecode(utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))));
+      final roles = claims is Map ? claims['roles'] : null;
+      return roles is List ? roles.whereType<String>().toSet() : const {};
+    } on FormatException {
+      return const {};
+    }
   }
 }

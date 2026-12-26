@@ -1,15 +1,42 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:branch_ops/core/network/api_client.dart';
 import 'package:branch_ops/core/network/api_exception.dart';
 import 'package:branch_ops/features/auth/application/auth_controller.dart';
+import 'package:branch_ops/features/auth/data/session.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fakes.dart';
 
+/// An access token whose payload is [claims]; only the payload is read by the app.
+String _jwt(Map<String, dynamic> claims) =>
+    'h.${base64Url.encode(utf8.encode(jsonEncode(claims))).replaceAll('=', '')}.s';
+
 void main() {
+  group('roles', () {
+    // The server's login answer leaves out roles given on the website's Users page.
+    test('a company user gets the roles their access token carries', () {
+      final s = Session.fromLoginResponse(
+        loginJson(
+          roles: const [],
+          access: _jwt({
+            'roles': ['COMPANY_ADMIN'],
+          }),
+        ),
+      );
+      expect(s.roles, {'COMPANY_ADMIN'});
+    });
+
+    test('roles of the login answer are kept; an unreadable token adds none', () {
+      expect(Session.fromLoginResponse(loginJson(access: 'not-a-jwt')).roles, {'BOOKING_OPERATOR'});
+      expect(Session.fromLoginResponse(loginJson(access: 'a.%%%.c')).roles, {'BOOKING_OPERATOR'});
+      expect(Session.fromLoginResponse(loginJson(access: _jwt({'roles': 'x'}))).roles, {'BOOKING_OPERATOR'});
+    });
+  });
+
   group('restore on app start', () {
     test('no saved token signs out', () async {
       final c = testContainer(adapter: FakeAdapter((_) async => (status: 500, body: null)));
