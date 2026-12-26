@@ -84,7 +84,7 @@ class _NewDrsPageState extends ConsumerState<NewDrsPage> {
         context,
         ApiException(
           ApiErrorKind.validation,
-          '$awb is not waiting for delivery here. Receive it first, or check the shipment no.',
+          'This shipment is not waiting for delivery here. Receive it first, or check the shipment no.',
         ),
       );
       return;

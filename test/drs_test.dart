@@ -132,9 +132,10 @@ void main() {
             body: ok({
               'results': [
                 {'reference': 'AWB1', 'success': true},
+                {'reference': 'AWB2', 'success': false, 'message': 'Not received'},
               ],
               'successCount': 1,
-              'failureCount': 0,
+              'failureCount': 1,
               'shortageTicketNumber': 'TKT-9',
             }),
           );
@@ -171,6 +172,8 @@ void main() {
     expect(body['missingTrackingNumbers'], isEmpty);
     expect(body['manifestNumber'], 'THC-1');
     expect(find.textContaining('TKT-9'), findsOneWidget);
+    expect(find.text('B2'), findsOneWidget, reason: 'a refused shipment is named by its shipment no.');
+    expect(find.text('AWB2'), findsNothing);
   });
 
   testWidgets('receive: a two-package shipment needs both labels; no tick without scanning', (tester) async {
@@ -301,7 +304,7 @@ void main() {
     expect(find.text('1/3'), findsOneWidget);
     expect(feedback.map((f) => f.ok), [true, false, true]);
     expect(feedback[0].message, 'B1 received (1 of 3)');
-    expect(feedback[1].message, 'AWB9 is not on manifest THC-1');
+    expect(feedback[1].message, 'This shipment is not on manifest THC-1');
     expect(feedback[2].message, 'B1 already received');
     expect(camera, findsOneWidget, reason: 'camera stays open between scans');
 

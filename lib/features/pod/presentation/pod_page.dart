@@ -91,6 +91,8 @@ class _PodPageState extends ConsumerState<PodPage> {
     try {
       final repo = ref.read(shipmentRepositoryProvider);
       final s = byId != null ? await repo.byId(byId) : await repo.byAwb(awb!);
+      // A scanned label carries the AWB; show the shipment no. instead.
+      if (mounted && awb != null && _awb.text.trim() == awb.trim()) _awb.text = s.displayNo;
       if (s.status != 'OUT_FOR_DELIVERY') {
         throw ApiException(
           ApiErrorKind.validation,

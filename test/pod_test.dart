@@ -259,6 +259,7 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pumpAndSettle();
     expect(find.text('Take photo'), findsOneWidget);
+    expect(find.text('AWB1'), findsNothing, reason: 'the box changes to the shipment no. once found');
   });
 
   group('failed delivery', () {

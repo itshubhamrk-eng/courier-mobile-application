@@ -54,7 +54,10 @@ class _TrackPageState extends ConsumerState<TrackPage> {
     try {
       final repo = ref.read(shipmentRepositoryProvider);
       final withCharges = ref.read(sessionProvider)?.can(Permissions.shipmentCreate) ?? false;
-      final view = await repo.view(await repo.byAwb(awb), withCharges: withCharges);
+      final shipment = await repo.byAwb(awb);
+      // A scanned label carries the AWB; show the shipment no. instead.
+      if (mounted && request == _request && _awb.text.trim() == awb) _awb.text = shipment.displayNo;
+      final view = await repo.view(shipment, withCharges: withCharges);
       if (mounted && request == _request) setState(() => _view = view);
     } catch (e) {
       if (mounted && request == _request) {

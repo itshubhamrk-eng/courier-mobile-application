@@ -3,7 +3,9 @@ import 'package:branch_ops/core/scan_code.dart';
 import 'package:branch_ops/core/network/api_exception.dart';
 import 'package:branch_ops/features/shipments/data/shipment_models.dart';
 import 'package:branch_ops/features/shipments/data/shipment_repository.dart';
+import 'package:branch_ops/router.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fakes.dart';
@@ -99,6 +101,24 @@ void main() {
     final s = await repo(adapter).byAwb('AL10041-003');
     expect(s.trackingNumber, 'AL10041');
     expect(adapter.requests.map((r) => r.path.split('/').last), ['AL10041-003', 'AL10041']);
+  });
+
+  testWidgets('Track: a scanned AWB label becomes the shipment no. in the box once found', (tester) async {
+    final container = await pumpSignedInApp(
+      tester,
+      permissions: ['SHIPMENT_READ'],
+      (r) async => switch (r.path) {
+        '/api/v1/shipments/track/AL10041-002' => (
+          status: 200,
+          body: ok({'id': 's1', 'trackingNumber': 'AL10041', 'shipmentNumber': 'PUN-26-1041', 'status': 'BOOKED'}),
+        ),
+        _ => (status: 200, body: ok(null)),
+      },
+    );
+    container.read(routerProvider).go('/track?awb=AL10041-002');
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextField, 'PUN-26-1041'), findsOneWidget);
+    expect(find.textContaining('AL10041'), findsNothing);
   });
 
   test('QR with a shipment number is found through the shipment search', () async {

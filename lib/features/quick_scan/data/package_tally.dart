@@ -23,9 +23,13 @@ class PackageTally {
     for (var n = 1; n <= quantity; n++)
       if (!scanned.contains(n)) n,
   ];
-  List<String> get missingIds => missing.map(packageId).toList();
+  List<String> get missingLabels => missing.map(packageLabel).toList();
 
+  /// Package id the server counts. Never shown: people see [packageLabel].
   String packageId(int n) => '$trackingNumber-${n.toString().padLeft(3, '0')}';
+
+  /// Package [n] as shown to users: `<shipment no.>-001`.
+  String packageLabel(int n) => '$displayNo-${n.toString().padLeft(3, '0')}';
 
   /// Counts a scanned or typed value. A shipment-level code (AWB, shipment number,
   /// tracking link) names no package, so it only counts when there is just one.

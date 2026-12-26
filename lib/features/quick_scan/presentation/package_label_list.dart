@@ -15,10 +15,10 @@ class PackageLabelList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final missing = tally.missingIds;
+    final missing = tally.missingLabels;
     final scanned = [
       for (var n = 1; n <= tally.quantity; n++)
-        if (tally.scanned.contains(n)) tally.packageId(n),
+        if (tally.scanned.contains(n)) tally.packageLabel(n),
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

@@ -168,7 +168,7 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
       appBar: AppBar(title: Text(data.value?.sheet.number ?? 'Receive')),
       body: ResponsiveBody(
         child: switch (data) {
-          AsyncData() when _result != null => _ResultView(result: _result!),
+          AsyncData(:final value) when _result != null => _ResultView(result: _result!, shipments: value.shipments),
           AsyncData(:final value) => _body(value, branches),
           AsyncError(:final error) => ErrorView(
             error: error,
@@ -350,9 +350,14 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
 }
 
 class _ResultView extends StatelessWidget {
-  const _ResultView({required this.result});
+  const _ResultView({required this.result, required this.shipments});
 
   final BulkResult result;
+  final List<ShipmentSummary> shipments;
+
+  /// The server names each result by its AWB; people know the shipment no.
+  String _displayNo(String reference) =>
+      shipments.where((s) => s.trackingNumber == reference).firstOrNull?.displayNo ?? reference;
 
   @override
   Widget build(BuildContext context) => ListView(
@@ -385,7 +390,7 @@ class _ResultView extends StatelessWidget {
       for (final o in result.results.where((o) => !o.success))
         ListTile(
           leading: const Icon(Icons.error_outline, color: AppColors.danger),
-          title: Text(o.reference),
+          title: Text(_displayNo(o.reference)),
           subtitle: Text(o.message ?? 'Failed'),
         ),
       const SizedBox(height: 12),

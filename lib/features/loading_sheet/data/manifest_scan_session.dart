@@ -34,7 +34,7 @@ class ManifestScanSession {
         break;
       }
     }
-    if (s == null) return ScanFeedback('${raw.trim()} is not eligible for this manifest.');
+    if (s == null) return const ScanFeedback('This shipment is not eligible for this manifest.');
 
     final tally = _tallies.putIfAbsent(
       s.id,
@@ -60,7 +60,7 @@ class ManifestScanSession {
         case ScanAck.outOfRange:
           return ScanFeedback('That package number is out of range for ${s.displayNo}.');
         case ScanAck.wrongShipment:
-          return ScanFeedback('${raw.trim()} is not eligible for this manifest.');
+          return const ScanFeedback('This shipment is not eligible for this manifest.');
       }
     }
 

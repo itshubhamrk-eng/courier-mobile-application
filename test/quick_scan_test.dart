@@ -43,7 +43,8 @@ void main() {
       expect(t.scan('AWB999-002'), ScanAck.wrongShipment);
       expect(t.scan('2'), ScanAck.wrongShipment, reason: 'a bare number only counts when typed');
       expect(t.scan('2', typed: true), ScanAck.added);
-      expect(t.missingIds, ['AWB100-003']);
+      expect(t.missingLabels, ['PUN-26-103-003'], reason: 'people see the shipment no., the server gets the AWB');
+      expect(t.packageId(3), 'AWB100-003');
       expect(t.scan('https://x.test/track/AWB100-003'), ScanAck.added);
       expect(t.complete, isTrue);
     });
@@ -146,11 +147,11 @@ void main() {
       expect(find.text('2 packages'), findsOneWidget);
       expect(scanTones.played, [true]);
       expect(
-        find.descendant(of: find.byKey(const Key('labels-scanned')), matching: find.text('AWB100-001')),
+        find.descendant(of: find.byKey(const Key('labels-scanned')), matching: find.text('PUN-26-1035-001')),
         findsOneWidget,
       );
       expect(
-        find.descendant(of: find.byKey(const Key('labels-missing')), matching: find.text('AWB100-002')),
+        find.descendant(of: find.byKey(const Key('labels-missing')), matching: find.text('PUN-26-1035-002')),
         findsOneWidget,
       );
       expect(find.text('Scanned (1)'), findsOneWidget);
@@ -204,7 +205,7 @@ void main() {
       await t.testTextInput.receiveAction(TextInputAction.done);
       await t.pumpAndSettle();
       expect(
-        find.descendant(of: bar, matching: find.text('AWB999-003 is not a package of PUN-26-1035')),
+        find.descendant(of: bar, matching: find.text('This label is not a package of PUN-26-1035')),
         findsOneWidget,
       );
       expect(
@@ -216,7 +217,7 @@ void main() {
       feed!('AWB999-002');
       await t.pump();
       expect(
-        find.descendant(of: bar, matching: find.text('AWB999-002 is not a package of PUN-26-1035')),
+        find.descendant(of: bar, matching: find.text('This label is not a package of PUN-26-1035')),
         findsOneWidget,
       );
       expect(camera, findsOneWidget);

@@ -336,9 +336,9 @@ void main() {
         of: row,
         matching: find.descendant(of: find.byKey(k), matching: find.text(label)),
       );
-      expect(inRow(const Key('labels-scanned'), 'AWB1-001'), findsOneWidget);
-      expect(inRow(const Key('labels-missing'), 'AWB1-002'), findsOneWidget);
-      expect(inRow(const Key('labels-missing'), 'AWB1-003'), findsOneWidget);
+      expect(inRow(const Key('labels-scanned'), 'BK-s1-001'), findsOneWidget);
+      expect(inRow(const Key('labels-missing'), 'BK-s1-002'), findsOneWidget);
+      expect(inRow(const Key('labels-missing'), 'BK-s1-003'), findsOneWidget);
     });
 
     testWidgets('every piece: short shipment with exception permission is out scanned with a note', (tester) async {

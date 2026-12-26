@@ -46,7 +46,7 @@ void main() {
     expect(t.scan('AWB1-001').ok, isTrue);
     final f = t.scan('ZZZ9');
     expect(f.ok, isFalse);
-    expect(f.message, 'ZZZ9 is not on manifest THC-1');
+    expect(f.message, 'This shipment is not on manifest THC-1');
     expect(t.packagesScanned, 1);
   });
 

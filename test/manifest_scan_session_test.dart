@@ -71,7 +71,7 @@ void main() {
     final m = ManifestScanSession();
     final fb = m.onCode('ZZZ', eligible);
     expect(fb.ok, isFalse);
-    expect(fb.message, 'ZZZ is not eligible for this manifest.');
+    expect(fb.message, 'This shipment is not eligible for this manifest.');
     m.onCode('A-001', eligible);
     final dup = m.onCode('A-001', eligible);
     expect(dup.ok, isFalse);

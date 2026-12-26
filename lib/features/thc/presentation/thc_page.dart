@@ -134,7 +134,7 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
         .firstOrNull;
     if (onSheet == null) {
       ScanSound.error();
-      showFailure(context, ApiException(ApiErrorKind.validation, '${raw.trim()} is not on this manifest.'));
+      showFailure(context, ApiException(ApiErrorKind.validation, 'This shipment is not on this manifest.'));
       return;
     }
     if (_outScanned.contains(onSheet.id)) {
@@ -160,7 +160,7 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
         ApiException(ApiErrorKind.validation, switch (ack) {
           ScanAck.needsPackage =>
             '${onSheet.displayNo} has ${tally.quantity} packages. Scan each package label: '
-                '${tally.missingIds.join(', ')}.',
+                '${tally.missingLabels.join(', ')}.',
           ScanAck.duplicate => 'That package of ${onSheet.displayNo} is already scanned out.',
           _ => 'That package number is out of range for ${onSheet.displayNo}.',
         }),

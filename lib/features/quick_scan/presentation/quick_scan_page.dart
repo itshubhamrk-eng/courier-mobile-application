@@ -149,7 +149,7 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
         finished: t.complete,
       ),
       ScanAck.duplicate => const ScanFeedback('This package is already scanned'),
-      ScanAck.wrongShipment => ScanFeedback('$raw is not a package of ${t.displayNo}'),
+      ScanAck.wrongShipment => ScanFeedback('This label is not a package of ${t.displayNo}'),
       ScanAck.needsPackage => const ScanFeedback('That is the shipment code. Scan the label on each package.'),
       ScanAck.outOfRange => ScanFeedback('This shipment has only ${t.quantity} package(s)'),
     };
@@ -182,7 +182,7 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
   ScanFeedback _cameraCode(String code) {
     if (_loading || _submitting) return const ScanFeedback('Wait a moment…', ok: true, pending: true);
     if (_tally == null) {
-      final f = ScanFeedback('Looking up $code…', ok: true, pending: true);
+      final f = ScanFeedback('Looking up shipment…', ok: true, pending: true);
       setState(() => _feedback = f);
       _open(code);
       return f;

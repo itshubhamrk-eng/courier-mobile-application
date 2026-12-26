@@ -53,7 +53,7 @@ class ManifestReceiveTally {
     if (code.isEmpty) return const ScanFeedback('Nothing scanned.');
     final value = asPackageId(code, shipments.map((s) => s.scanKey));
     final s = _find(value);
-    if (s == null) return ScanFeedback('$code is not on manifest $manifestNumber');
+    if (s == null) return ScanFeedback('This shipment is not on manifest $manifestNumber');
     final t = tallyOf(s);
     switch (t.scan(value)) {
       case ScanAck.added:
@@ -72,7 +72,7 @@ class ManifestReceiveTally {
       case ScanAck.outOfRange:
         return ScanFeedback('${s.displayNo} has only ${t.quantity} packages');
       case ScanAck.wrongShipment:
-        return ScanFeedback('$code is not on manifest $manifestNumber');
+        return ScanFeedback('This shipment is not on manifest $manifestNumber');
     }
   }
 
