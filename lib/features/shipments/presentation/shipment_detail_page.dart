@@ -70,7 +70,7 @@ class ShipmentDetailPage extends ConsumerWidget {
                 ref.invalidate(shipmentViewByIdProvider(key));
               },
               icon: const Icon(Icons.photo_camera_outlined),
-              label: const Text('POD'),
+              label: const Text('Upload POD & Deliver'),
             )
           : null,
       body: ResponsiveBody(

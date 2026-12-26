@@ -187,21 +187,29 @@ class _PodPageState extends ConsumerState<PodPage> {
     }
   }
 
-  Future<void> _complete() async {
+  Future<void> _complete({bool withoutPod = false}) async {
     final s = _shipment;
     if (s == null || _delivering) return;
+    final receiver = _receiver.text.trim();
+    if (receiver.isEmpty) {
+      showFailure(context, const ApiException(ApiErrorKind.validation, 'Enter who received the shipment.'));
+      return;
+    }
     final ok = await confirmAction(
       context,
-      title: 'Complete delivery?',
-      message: '${s.displayNo} delivered to ${_receiver.text.trim()}. The server confirms the status.',
-      confirmLabel: 'Complete',
+      title: withoutPod ? 'Deliver without POD?' : 'Complete delivery?',
+      message: withoutPod
+          ? '${s.displayNo} delivered to $receiver, with no delivery photo on record.'
+                '${_photo == null ? '' : ' The photo you took is not uploaded and will be lost.'}'
+          : '${s.displayNo} delivered to $receiver. The server confirms the status.',
+      confirmLabel: withoutPod ? 'Deliver' : 'Complete',
     );
     if (!ok || !mounted) return;
     setState(() => _delivering = true);
     try {
       final result = await ref
           .read(podRepositoryProvider)
-          .deliver(shipmentId: s.id, receiverName: _receiver.text.trim(), remarks: _remarks.text);
+          .deliver(shipmentId: s.id, receiverName: receiver, remarks: _remarks.text);
       if (mounted) setState(() => _done = result);
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -417,7 +425,15 @@ class _PodPageState extends ConsumerState<PodPage> {
           label: Text(_uploading ? 'Uploading…' : 'Upload POD'),
         ),
         if (_replacing)
-          TextButton(onPressed: () => setState(() => _replacing = false), child: const Text('Keep the existing POD')),
+          TextButton(onPressed: () => setState(() => _replacing = false), child: const Text('Keep the existing POD'))
+        else ...[
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: _delivering || _uploading ? null : () => _complete(withoutPod: true),
+            icon: const Icon(Icons.task_alt),
+            label: Text(_delivering ? 'Completing…' : 'Deliver without POD'),
+          ),
+        ],
       ],
       if (podReady) ...[
         const SizedBox(height: 12),

@@ -243,6 +243,55 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('delivers without a POD after confirming, nothing uploaded', (tester) async {
+    final server = _Server();
+    await _open(tester, server);
+
+    await tester.tap(find.text('Deliver without POD'));
+    await tester.pumpAndSettle();
+    expect(find.text('Deliver without POD?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(server.delivers, isEmpty);
+
+    await tester.tap(find.text('Deliver without POD'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Deliver'));
+    await tester.pumpAndSettle();
+    expect(server.uploads, isEmpty);
+    expect((server.delivers.single.data as Map)['receiverName'], 'Ravi Kumar');
+    expect(find.text('Delivered'), findsOneWidget);
+  });
+
+  testWidgets('without a POD: warns about a photo not uploaded, and needs the receiver name', (tester) async {
+    final server = _Server();
+    await _open(tester, server);
+
+    await tester.tap(find.text('Take photo'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Deliver without POD'));
+    await tester.tap(find.text('Deliver without POD'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('photo you took is not uploaded'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.widgetWithText(TextField, 'Received by'), ' ');
+    await tester.ensureVisible(find.text('Deliver without POD'));
+    await tester.tap(find.text('Deliver without POD'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Enter who received the shipment'), findsOneWidget);
+    expect(server.delivers, isEmpty);
+  });
+
+  testWidgets('with a usable POD there is no without-POD button', (tester) async {
+    await _open(tester, _Server(existingPod: {'id': 'pod-0', 'verificationStatus': 'PENDING'}));
+    expect(find.text('Deliver without POD'), findsNothing);
+    await tester.tap(find.text('Upload a different photo'));
+    await tester.pumpAndSettle();
+    expect(find.text('Deliver without POD'), findsNothing);
+  });
+
   testWidgets('deliver answer lost: reads status back, shows delivered once', (tester) async {
     final server = _Server(existingPod: {'id': 'pod-0', 'verificationStatus': 'PASS'}, deliverTimesOut: true);
     await _open(tester, server);

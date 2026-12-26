@@ -240,7 +240,7 @@ class _RowCard extends ConsumerWidget {
                     FilledButton.tonalIcon(
                       onPressed: () => context.push('/pod?shipmentId=${row.shipmentId}'),
                       icon: const Icon(Icons.photo_camera_outlined),
-                      label: const Text('POD'),
+                      label: const Text('Upload POD & Deliver'),
                     ),
                   if (row.status == 'OUT_FOR_DELIVERY' && canFail)
                     TextButton.icon(

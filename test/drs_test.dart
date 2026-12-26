@@ -470,7 +470,9 @@ void main() {
   testWidgets('run view: failed delivery from an out-for-delivery row, then reloads', (tester) async {
     var status = 'OUT_FOR_DELIVERY';
     final fails = <RequestOptions>[];
-    final container = await pumpSignedInApp(tester, permissions: [..._perms, 'DELIVERY_DELIVER'], (r) async {
+    final container = await pumpSignedInApp(tester, permissions: [..._perms, 'DELIVERY_DELIVER', 'DELIVERY_UPLOAD'], (
+      r,
+    ) async {
       return switch (r.path) {
         '/api/v1/shipment-movement/drs/detail' => (
           status: 200,
@@ -497,6 +499,7 @@ void main() {
     });
     unawaited(container.read(routerProvider).push('/drs/run?user=u9&branch=branch-1&date=2026-10-23'));
     await tester.pumpAndSettle();
+    expect(find.text('Upload POD & Deliver'), findsOneWidget);
 
     expect(find.text('Could not deliver'), findsOneWidget, reason: 'only on the out-for-delivery row');
     await tester.tap(find.text('Could not deliver'));
