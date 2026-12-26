@@ -237,7 +237,7 @@ enum LabelSize {
   /// 4×6 inch shipping label (A6-like), printed through the system print dialog.
   inch4x6('4 × 6 in'),
 
-  /// 75×75 mm sticker on a 3-inch thermal label printer (DCode 4B-2043PB). The print head is
+  /// 75×75 mm sticker on a 3-inch thermal label printer (DCode 4B-2043PB, DC MP30). The print head is
   /// 72 mm wide, so the page is the middle 72 mm of the sticker.
   thermal75x75('75 × 75 mm', roll: (widthMm: 72, heightMm: 75)),
 

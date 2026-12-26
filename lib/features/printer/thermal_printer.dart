@@ -74,7 +74,7 @@ class PrinterException implements Exception {
   String toString() => message;
 }
 
-/// Prints sticker labels on a TSPL label printer (DCode 4B-2043PB) over Bluetooth.
+/// Prints sticker labels on a TSPL label printer (DCode 4B-2043PB, DC MP30) over Bluetooth.
 class ThermalPrinter {
   ThermalPrinter(this._ref);
   final Ref _ref;
@@ -113,7 +113,7 @@ class ThermalPrinter {
   Future<List<BtDevice>> paired() async {
     await _ready();
     final all = await _bt.paired();
-    bool printer(BtDevice d) => RegExp(r'^4B-|print|label|dcode|tsc', caseSensitive: false).hasMatch(d.name);
+    bool printer(BtDevice d) => RegExp(r'^4B-|MP30|print|label|dcode|tsc', caseSensitive: false).hasMatch(d.name);
     return [...all.where(printer), ...all.where((d) => !printer(d))];
   }
 
