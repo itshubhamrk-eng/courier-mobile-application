@@ -17,6 +17,7 @@ import '../../../core/widgets/ui.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../documents/document_page.dart';
 import '../../masters/data/masters.dart';
+import '../../masters/data/tbb.dart';
 import '../../shell/branch_header.dart';
 import '../../shipments/data/shipment_models.dart';
 import '../../vendor/data/vendor_repository.dart';
@@ -258,7 +259,7 @@ class _BookingPageState extends ConsumerState<BookingPage> {
 
   /// Keeps the chosen service while it is priced, else the first priced one (one active: that one).
   void _chooseService(List<ServicePrice> prices) {
-    bool usable(ServicePrice p) => p.net != null || !p.exact;
+    bool usable(ServicePrice p) => p.net != null || !p.exact || p.hidden;
     final current = prices.where((p) => p.service.id == _d.serviceTypeId).firstOrNull;
     if (current != null && usable(current)) return;
     final pick = prices.where(usable).firstOrNull ?? prices.firstOrNull;
@@ -1050,6 +1051,8 @@ class _BookingPageState extends ConsumerState<BookingPage> {
     final key = _priceKey(d);
     final priced = key != null && key == _pricesKey;
     final price = priced ? _prices?.where((p) => p.service.id == service?.id).firstOrNull : null;
+    final hidden = (price?.hidden ?? false) || ref.watch(tbbHiddenProvider)(d.paymentModeId);
+    final showsPrice = priced && price?.net != null && !hidden;
     final String status;
     Color statusColor = AppColors.textPrimary;
     if (key == null) {
@@ -1067,6 +1070,9 @@ class _BookingPageState extends ConsumerState<BookingPage> {
     } else if (price.error != null) {
       status = price.error!;
       statusColor = AppColors.danger;
+    } else if (hidden) {
+      status = 'Credit customer (TBB)';
+      statusColor = AppColors.textSecondary;
     } else {
       status = Fmt.money(price.net);
     }
@@ -1084,7 +1090,7 @@ class _BookingPageState extends ConsumerState<BookingPage> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (services.length > 1) _serviceCards(d, services, priced ? _prices : null),
+              if (services.length > 1) _serviceCards(d, services, priced ? _prices : null, hidden: hidden),
               Row(
                 children: [
                   if (serviceLabel != null)
@@ -1097,8 +1103,8 @@ class _BookingPageState extends ConsumerState<BookingPage> {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: price?.net != null && priced ? 17 : 12,
-                        fontWeight: price?.net != null && priced ? FontWeight.w700 : FontWeight.w400,
+                        fontSize: showsPrice ? 17 : 12,
+                        fontWeight: showsPrice ? FontWeight.w700 : FontWeight.w400,
                         color: statusColor,
                       ),
                     ),
@@ -1145,54 +1151,55 @@ class _BookingPageState extends ConsumerState<BookingPage> {
   }
 
   /// Two or more active services: one card each with its price.
-  Widget _serviceCards(BookingDraft d, List<Option> services, List<ServicePrice>? prices) => Padding(
-    padding: const EdgeInsets.only(bottom: 8),
-    child: Row(
-      children: [
-        for (final s in services)
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 3),
-              child: Builder(
-                builder: (_) {
-                  final p = prices?.where((p) => p.service.id == s.id).firstOrNull;
-                  final selected = s.id == d.serviceTypeId;
-                  return InkWell(
-                    borderRadius: BorderRadius.circular(10),
-                    onTap: p?.error != null ? null : () => _set((d) => d.copyWith(serviceTypeId: s.id)),
-                    child: Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: selected ? AppColors.primaryLight : AppColors.surface,
+  Widget _serviceCards(BookingDraft d, List<Option> services, List<ServicePrice>? prices, {required bool hidden}) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Row(
+          children: [
+            for (final s in services)
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 3),
+                  child: Builder(
+                    builder: (_) {
+                      final p = prices?.where((p) => p.service.id == s.id).firstOrNull;
+                      final selected = s.id == d.serviceTypeId;
+                      return InkWell(
                         borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: selected ? AppColors.primary : AppColors.border, width: 1.5),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(s.name, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
-                          Text(
-                            p == null
-                                ? s.daysLabel
-                                : p.error != null
-                                ? 'Not available to ${d.receiverPincode}'
-                                : p.net != null
-                                ? Fmt.money(p.net)
-                                : s.daysLabel,
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: p?.error != null ? AppColors.danger : AppColors.textSecondary,
-                            ),
+                        onTap: p?.error != null ? null : () => _set((d) => d.copyWith(serviceTypeId: s.id)),
+                        child: Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: selected ? AppColors.primaryLight : AppColors.surface,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: selected ? AppColors.primary : AppColors.border, width: 1.5),
                           ),
-                        ],
-                      ),
-                    ),
-                  );
-                },
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(s.name, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
+                              Text(
+                                p == null
+                                    ? s.daysLabel
+                                    : p.error != null
+                                    ? 'Not available to ${d.receiverPincode}'
+                                    : p.net != null && !hidden
+                                    ? Fmt.money(p.net)
+                                    : s.daysLabel,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: p?.error != null ? AppColors.danger : AppColors.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
               ),
-            ),
-          ),
-      ],
-    ),
-  );
+          ],
+        ),
+      );
 }

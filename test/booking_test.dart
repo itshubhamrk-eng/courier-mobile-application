@@ -34,6 +34,7 @@ void main() {
     late List<RequestOptions> previews;
     late List<RequestOptions> links;
     late bool timeoutOnCreate;
+    var hiddenByServer = false;
 
     /// Answers a preview for this weight (kg) later, to test a stale price.
     late Map<num, Completer<void>> holdPreview;
@@ -135,7 +136,9 @@ void main() {
           return (
             status: 200,
             body: ok({
-              'charges': {'netAmount': kg == 2 ? 500 : 412},
+              'charges': hiddenByServer
+                  ? {'netAmount': null, 'chargesHidden': true}
+                  : {'netAmount': kg == 2 ? 500 : 412},
             }),
           );
         case '/api/v1/shipments' when r.method == 'POST':
@@ -153,7 +156,13 @@ void main() {
       }
     }
 
-    Future<ProviderContainer> open(WidgetTester tester, {BookingDraft? draft, bool servicesFail = false}) async {
+    Future<ProviderContainer> open(
+      WidgetTester tester, {
+      BookingDraft? draft,
+      bool servicesFail = false,
+      List<String> roles = const ['BOOKING_OPERATOR'],
+    }) async {
+      hiddenByServer = false;
       creates = [];
       previews = [];
       links = [];
@@ -179,7 +188,7 @@ void main() {
           },
         ],
       };
-      final container = await pumpSignedInApp(tester, server);
+      final container = await pumpSignedInApp(tester, server, roles: roles);
       if (draft != null) container.read(bookingDraftProvider.notifier).update((_) => draft);
       unawaited(container.read(routerProvider).push('/bookings/new'));
       await tester.pumpAndSettle();
@@ -271,6 +280,36 @@ void main() {
       expect((creates.single.data as Map)['businessCustomerId'], 'c1');
     });
 
+    testWidgets('TBB client: no price for staff, and the parcel still books', (tester) async {
+      await open(tester);
+      await pickClient(tester);
+      await fillParcel(tester);
+      expect(find.text('₹412.00'), findsNothing);
+      expect(find.text('Credit customer (TBB)'), findsOneWidget);
+      await tapBook(tester);
+      expect(creates, hasLength(1));
+      expect((creates.single.data as Map)['paymentModeId'], 'pm-tbb');
+    });
+
+    testWidgets('TBB client: a price the server hides is not an error and still books', (tester) async {
+      await open(tester);
+      hiddenByServer = true;
+      await pickClient(tester);
+      await fillParcel(tester);
+      expect(find.text('Credit customer (TBB)'), findsOneWidget);
+      expect(find.text('–'), findsNothing);
+      await tapBook(tester);
+      expect(creates, hasLength(1));
+    });
+
+    testWidgets('TBB client: Company Admin sees the price', (tester) async {
+      await open(tester, roles: ['COMPANY_ADMIN']);
+      await pickClient(tester);
+      await fillParcel(tester);
+      expect(find.text('₹412.00'), findsOneWidget);
+      expect(find.text('Credit customer (TBB)'), findsNothing);
+    });
+
     testWidgets('picking a client fills consignor, address, sender pincode and consignor GSTIN', (tester) async {
       final container = await open(tester);
       await pickClient(tester);
@@ -352,7 +391,7 @@ void main() {
     });
 
     testWidgets('receiver pincode not in the master: message shows and the price still comes', (tester) async {
-      await open(tester);
+      await open(tester, roles: ['COMPANY_ADMIN']);
       areasFor442401 = [];
       await pickClient(tester);
       await fillParcel(tester);
@@ -361,7 +400,7 @@ void main() {
     });
 
     testWidgets('editing weight then tapping Book at once books at the new price, never the old', (tester) async {
-      await open(tester);
+      await open(tester, roles: ['COMPANY_ADMIN']);
       await pickClient(tester);
       await fillParcel(tester);
       expect(find.text('₹412.00'), findsOneWidget);

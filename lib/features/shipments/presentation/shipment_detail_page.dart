@@ -11,6 +11,7 @@ import '../../../core/widgets/status_badge.dart';
 import '../../../core/widgets/ui.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../masters/data/masters.dart';
+import '../../masters/data/tbb.dart';
 import '../data/shipment_repository.dart';
 import '../../documents/document_page.dart';
 import '../../documents/document_service.dart';
@@ -104,6 +105,8 @@ class ShipmentViewBody extends ConsumerWidget {
     final canSheets = ref.watch(sessionProvider)?.can(Permissions.manifestRead) ?? false;
     String? option(List<Option> list, String? id) => list.where((o) => o.id == id).firstOrNull?.label;
 
+    final hideAmounts = (view.charges?.hidden ?? false) || ref.watch(tbbHiddenProvider)(s.paymentModeId);
+
     final timeline = _timeline(view, branch);
 
     return ListView(
@@ -181,7 +184,7 @@ class ShipmentViewBody extends ConsumerWidget {
               Expanded(
                 child: MetricTile(
                   icon: Icons.currency_rupee,
-                  value: Fmt.money(view.charges?.netAmount ?? s.n('netAmount')),
+                  value: hideAmounts ? 'Credit' : Fmt.money(view.charges?.netAmount ?? s.n('netAmount')),
                   label: 'Net amount',
                   color: AppColors.orange,
                 ),
@@ -242,7 +245,7 @@ class ShipmentViewBody extends ConsumerWidget {
               ),
           ],
         ),
-        if (view.charges case final c?)
+        if (view.charges case final c? when !hideAmounts)
           SectionCard(
             title: 'Charges',
             icon: Icons.receipt_long_outlined,

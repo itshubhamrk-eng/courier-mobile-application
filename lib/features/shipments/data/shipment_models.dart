@@ -211,7 +211,7 @@ class ChargeLine {
 
 /// Server charge breakup (preview `chargeBreakup` or a booked shipment's `/charges`).
 class Charges {
-  const Charges({required this.lines, this.adjustments = const [], this.netAmount});
+  const Charges({required this.lines, this.adjustments = const [], this.netAmount, this.hidden = false});
 
   /// Charge lines (freight, fuel, handling, ODA, FOV, applicable and extra charges).
   final List<ChargeLine> lines;
@@ -219,6 +219,9 @@ class Charges {
   /// GST, discount and round off, shown after the charge lines like on a bill.
   final List<ChargeLine> adjustments;
   final num? netAmount;
+
+  /// The server left the amounts out: this user may not see a TBB customer's charges.
+  final bool hidden;
 
   static const _chargeLabels = {
     'freight': 'Freight',
@@ -257,7 +260,12 @@ class Charges {
       final v = jNum(j[e.key]);
       if (v != null && v != 0) adjustments.add(ChargeLine(e.value, e.key.startsWith('discount') ? -v.abs() : v));
     }
-    return Charges(lines: lines, adjustments: adjustments, netAmount: jNum(j['netAmount']));
+    return Charges(
+      lines: lines,
+      adjustments: adjustments,
+      netAmount: jNum(j['netAmount']),
+      hidden: j['chargesHidden'] == true,
+    );
   }
 }
 

@@ -10,6 +10,7 @@ import '../auth/application/auth_controller.dart';
 import '../drs/data/drs_repository.dart';
 import '../loading_sheet/data/loading_sheet_repository.dart';
 import '../masters/data/masters.dart';
+import '../masters/data/tbb.dart';
 import '../pod/data/pod_repository.dart';
 import '../shipments/data/shipment_models.dart';
 import '../shipments/data/shipment_repository.dart';
@@ -224,7 +225,12 @@ class DocumentService {
         height: single?.height,
         invoiceValue: s.n('invoiceValue'),
         declaredValue: s.n('declaredValue'),
-        payment: CopyPayment.fromLabel(mode?.label ?? ''),
+        payment: copyPayment(
+          mode,
+          seesTbb: seesTbbAmounts(_ref.read(sessionProvider)),
+          hiddenByServer: charges?['chargesHidden'] == true,
+          modesLoaded: modes.isNotEmpty,
+        ),
         totalCharges: amounts?.beforeGst,
         gst: amounts?.gst,
         netTotal: amounts?.total,
@@ -365,6 +371,20 @@ class DocumentService {
       return null;
     }
   }
+}
+
+/// The payment as the copy prints it. A credit customer's amounts are left out for everyone but
+/// Company Admin, also when the payment modes could not be loaded to tell.
+CopyPayment copyPayment(
+  Option? mode, {
+  required bool seesTbb,
+  required bool hiddenByServer,
+  required bool modesLoaded,
+}) {
+  final p = CopyPayment.fromLabel(mode?.label ?? '');
+  final credit = hiddenByServer || (!seesTbb && (mode == null ? !modesLoaded : isTbbMode(mode)));
+  if (!credit || p.billedLater) return p;
+  return CopyPayment(mode == null ? '' : 'CREDIT', billedLater: true);
 }
 
 /// The shipment copy's three amounts, null when the charges could not be read. The server's net

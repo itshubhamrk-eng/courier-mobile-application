@@ -137,7 +137,7 @@ String? paymentModeIdFor(String? clientDefault, List<Option> modes) {
 
 /// One service type's price for the parcel as typed.
 class ServicePrice {
-  const ServicePrice({required this.service, this.net, this.error, this.exact = true});
+  const ServicePrice({required this.service, this.net, this.error, this.exact = true, this.hidden = false});
 
   final Option service;
 
@@ -147,6 +147,9 @@ class ServicePrice {
 
   /// False on a server without `POST /shipments/preview`: the price is set on booking.
   final bool exact;
+
+  /// Priced, but the server keeps a TBB customer's amount from this user.
+  final bool hidden;
 }
 
 /// `POST /shipments/preview`: priced by the same code as booking, nothing saved.
@@ -278,7 +281,7 @@ class BookingRepository {
             body: previewBody(draft.copyWith(serviceTypeId: s.id), branchId, ewayThreshold: ewayThreshold),
             parse: (d) => BookingPreview.fromJson(jMap(d)),
           )
-          .then((p) => ServicePrice(service: s, net: p.charges.netAmount))
+          .then((p) => ServicePrice(service: s, net: p.charges.netAmount, hidden: p.charges.hidden))
           .catchError(
             (Object e) => e is ApiException && (e.statusCode == 404 || e.statusCode == 405)
                 ? ServicePrice(service: s, exact: false)
