@@ -34,6 +34,7 @@ void main() {
     late List<RequestOptions> previews;
     late List<RequestOptions> links;
     late bool timeoutOnCreate;
+    var noRate = false;
     var hiddenByServer = false;
 
     /// Answers a preview for this weight (kg) later, to test a stale price.
@@ -136,9 +137,10 @@ void main() {
           return (
             status: 200,
             body: ok({
+              'rateNotSet': noRate,
               'charges': hiddenByServer
                   ? {'netAmount': null, 'chargesHidden': true}
-                  : {'netAmount': kg == 2 ? 500 : 412},
+                  : {'netAmount': noRate ? 0 : (kg == 2 ? 500 : 412)},
             }),
           );
         case '/api/v1/shipments' when r.method == 'POST':
@@ -146,7 +148,12 @@ void main() {
           if (timeoutOnCreate) throw DioException(requestOptions: r, type: DioExceptionType.receiveTimeout);
           return (
             status: 201,
-            body: ok({'id': 'shp-${creates.length}', 'shipmentNumber': 'BK-${creates.length}', 'status': 'BOOKED'}),
+            body: ok({
+              'id': 'shp-${creates.length}',
+              'shipmentNumber': 'BK-${creates.length}',
+              'status': 'BOOKED',
+              'rateNotSet': noRate,
+            }),
           );
         case '/api/v1/pickups/pu-1/shipment':
           links.add(r);
@@ -163,6 +170,7 @@ void main() {
       List<String> roles = const ['BOOKING_OPERATOR'],
     }) async {
       hiddenByServer = false;
+      noRate = false;
       creates = [];
       previews = [];
       links = [];
@@ -302,6 +310,22 @@ void main() {
       expect(creates, hasLength(1));
     });
 
+    for (final (role, hidden) in [('BOOKING_OPERATOR', true), ('COMPANY_ADMIN', false)]) {
+      testWidgets('TBB client without a rate: $role sees Rate not set, never 0, and can book', (tester) async {
+        await open(tester, roles: [role]);
+        noRate = true;
+        hiddenByServer = hidden;
+        await pickClient(tester);
+        await fillParcel(tester);
+        expect(find.text('Rate not set — amount is added later'), findsOneWidget);
+        expect(find.text('₹0.00'), findsNothing);
+        await tapBook(tester);
+        expect(creates, hasLength(1));
+        expect((creates.single.data as Map)['businessCustomerId'], 'c1');
+        expect(find.text('BK-1 booked · Rate not set'), findsOneWidget);
+      });
+    }
+
     testWidgets('TBB client: Company Admin sees the price', (tester) async {
       await open(tester, roles: ['COMPANY_ADMIN']);
       await pickClient(tester);
@@ -320,12 +344,54 @@ void main() {
       );
     });
 
-    testWidgets('client without a pincode keeps the sender pincode and warns', (tester) async {
+    testWidgets('client without any pincode: the hub pincode is taken out and must be typed', (tester) async {
       final container = await open(tester);
-      client = {...client, 'addresses': <Object>[]};
-      await pickClient(tester);
-      expect(find.text('No pincode on file for Krupa — check the Sender Pincode.'), findsOneWidget);
       expect(container.read(bookingDraftProvider).senderPincode, '411001');
+      client = {...client, 'addresses': <Map<String, dynamic>>[]};
+      await pickClient(tester);
+      expect(find.text('No pincode on file for Krupa — type the Sender Pincode.'), findsOneWidget);
+      expect(container.read(bookingDraftProvider).senderPincode, '');
+      await fillParcel(tester);
+      await tapBook(tester);
+      expect(find.text('Required: Sender Pincode.'), findsOneWidget);
+      expect(creates, isEmpty);
+    });
+
+    testWidgets('client whose pickup address has no pincode: its billing pincode is used', (tester) async {
+      final container = await open(tester);
+      client = {
+        ...client,
+        'billingPincode': '422001',
+        'addresses': [
+          {'status': 'ACTIVE', 'addressUsage': 'PICKUP', 'isDefaultPickup': true, 'addressLine1': 'Plot 12'},
+        ],
+      };
+      await pickClient(tester);
+      final d = container.read(bookingDraftProvider);
+      expect([d.consignorAddress, d.senderPincode], ['Plot 12', '422001']);
+      expect(find.textContaining('No pincode on file'), findsNothing);
+    });
+
+    testWidgets('a sender pincode typed by hand survives picking a client without one', (tester) async {
+      final container = await open(tester);
+      client = {...client, 'addresses': <Map<String, dynamic>>[]};
+      await type(tester, 'senderPincode', '413512');
+      await pickClient(tester);
+      expect(container.read(bookingDraftProvider).senderPincode, '413512');
+    });
+
+    testWidgets('changing the client drops the old one\'s pincode; no client brings the hub\'s back', (tester) async {
+      final container = await open(tester);
+      await pickClient(tester);
+      expect(container.read(bookingDraftProvider).senderPincode, '411026');
+      await type(tester, 'client', '');
+      await tester.pumpAndSettle();
+      expect(container.read(bookingDraftProvider).senderPincode, '411001');
+      await pickClient(tester);
+      client = {...client, 'addresses': <Map<String, dynamic>>[]};
+      await type(tester, 'client', 'k');
+      await pickClient(tester);
+      expect(container.read(bookingDraftProvider).senderPincode, '');
     });
 
     testWidgets('after booking: the sender side stays, this parcel clears; no lock buttons', (tester) async {

@@ -139,7 +139,13 @@ class ShipmentViewBody extends ConsumerWidget {
                       ],
                     ),
                   ),
-                  _HeroStatus(s.status),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      _HeroStatus(s.status),
+                      if (s.rateNotSet) ...[const SizedBox(height: 6), const _HeroStatus('RATE_NOT_SET')],
+                    ],
+                  ),
                 ],
               ),
               const SizedBox(height: 18),
@@ -184,7 +190,11 @@ class ShipmentViewBody extends ConsumerWidget {
               Expanded(
                 child: MetricTile(
                   icon: Icons.currency_rupee,
-                  value: hideAmounts ? 'Credit' : Fmt.money(view.charges?.netAmount ?? s.n('netAmount')),
+                  value: hideAmounts
+                      ? 'Credit'
+                      : s.rateNotSet
+                      ? 'Not set'
+                      : Fmt.money(view.charges?.netAmount ?? s.n('netAmount')),
                   label: 'Net amount',
                   color: AppColors.orange,
                 ),
@@ -241,7 +251,7 @@ class ShipmentViewBody extends ConsumerWidget {
               ),
           ],
         ),
-        if (view.charges case final c? when !hideAmounts)
+        if (view.charges case final c? when !hideAmounts && !s.rateNotSet)
           SectionCard(
             title: 'Charges',
             icon: Icons.receipt_long_outlined,

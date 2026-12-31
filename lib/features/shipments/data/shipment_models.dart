@@ -23,6 +23,7 @@ class ShipmentSummary {
     this.flowType,
     this.receiverContact,
     this.paymentModeId,
+    this.rateNotSet = false,
   });
 
   final String id;
@@ -46,6 +47,9 @@ class ShipmentSummary {
   final String? flowType;
   final String? receiverContact;
   final String? paymentModeId;
+
+  /// A credit (TBB) booking whose customer has no rate for the place yet: its amount is not known.
+  final bool rateNotSet;
 
   /// Its two numbers, for matching a scanned or typed value (`asPackageId`).
   ({String trackingNumber, String shipmentNumber}) get scanKey =>
@@ -76,6 +80,7 @@ class ShipmentSummary {
     flowType: jStr(j['flowType']),
     receiverContact: jStr(j['receiverContact']),
     paymentModeId: jStr(j['paymentModeId']),
+    rateNotSet: j['rateNotSet'] == true,
   );
 }
 
@@ -129,6 +134,9 @@ class ShipmentDetail {
   String? get currentLocationId => s('currentLocationId');
   String? get paymentModeId => s('paymentModeId');
   String? get serviceTypeId => s('serviceTypeId');
+
+  /// See [ShipmentSummary.rateNotSet].
+  bool get rateNotSet => raw['rateNotSet'] == true;
 
   /// Shipment number shown to users (tracking number if there is none).
   String get displayNo => shipmentNo(shipmentNumber, trackingNumber);

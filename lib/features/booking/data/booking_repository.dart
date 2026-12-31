@@ -116,6 +116,9 @@ class CustomerDetail {
     );
   }
 
+  /// The billing pincode as a fill of its own, for an address saved without one.
+  PartyFill billingPin() => PartyFill(name: name, phone: '', address: '', pincode: billingPincode);
+
   /// Consignor (the Credit Client): default pickup address, else any pickup / both one, else billing.
   PartyFill consignorFill() => _fill('isDefaultPickup', 'PICKUP');
 
@@ -137,7 +140,14 @@ String? paymentModeIdFor(String? clientDefault, List<Option> modes) {
 
 /// One service type's price for the parcel as typed.
 class ServicePrice {
-  const ServicePrice({required this.service, this.net, this.error, this.exact = true, this.hidden = false});
+  const ServicePrice({
+    required this.service,
+    this.net,
+    this.error,
+    this.exact = true,
+    this.hidden = false,
+    this.rateNotSet = false,
+  });
 
   final Option service;
 
@@ -150,6 +160,9 @@ class ServicePrice {
 
   /// Priced, but the server keeps a TBB customer's amount from this user.
   final bool hidden;
+
+  /// The credit customer has no rate for the place: it can be booked, its amount comes later.
+  final bool rateNotSet;
 }
 
 /// `POST /shipments/preview`: priced by the same code as booking, nothing saved.
@@ -167,6 +180,7 @@ class BookingPreview {
     this.walletSufficient,
     this.walletAvailable,
     this.exact = true,
+    this.rateNotSet = false,
   });
 
   final Charges charges;
@@ -189,6 +203,9 @@ class BookingPreview {
   final bool? walletSufficient;
   final num? walletAvailable;
 
+  /// See [ServicePrice.rateNotSet].
+  final bool rateNotSet;
+
   factory BookingPreview.fromJson(Map<String, dynamic> j) => BookingPreview(
     charges: Charges.fromJson(jMap(j['charges'])),
     actualWeight: jNum(j['actualWeight']),
@@ -200,6 +217,7 @@ class BookingPreview {
     ewayBillRequired: j['ewayBillRequired'] == true,
     walletSufficient: j['walletSufficient'] as bool?,
     walletAvailable: jNum(j['walletAvailable']),
+    rateNotSet: j['rateNotSet'] == true,
   );
 }
 
@@ -281,7 +299,10 @@ class BookingRepository {
             body: previewBody(draft.copyWith(serviceTypeId: s.id), branchId, ewayThreshold: ewayThreshold),
             parse: (d) => BookingPreview.fromJson(jMap(d)),
           )
-          .then((p) => ServicePrice(service: s, net: p.charges.netAmount, hidden: p.charges.hidden))
+          .then(
+            (p) =>
+                ServicePrice(service: s, net: p.charges.netAmount, hidden: p.charges.hidden, rateNotSet: p.rateNotSet),
+          )
           .catchError(
             (Object e) => e is ApiException && (e.statusCode == 404 || e.statusCode == 405)
                 ? ServicePrice(service: s, exact: false)

@@ -30,6 +30,8 @@ import '../theme/app_theme.dart';
   'PICKED_UP' => (label: 'Picked Up', color: AppColors.info),
   'ACCRUED' => (label: 'Earned', color: AppColors.success),
   'UNRATED' => (label: 'No Rate', color: AppColors.warning),
+  // Not a status: marks a credit shipment booked before its customer has a rate.
+  'RATE_NOT_SET' => (label: 'Rate not set', color: AppColors.warning),
   'BILLED' => (label: 'Billed', color: AppColors.info),
   'DRAFT' => (label: 'Draft', color: AppColors.neutral),
   'PAID' => (label: 'Paid', color: AppColors.success),

@@ -213,6 +213,7 @@ class ShipmentTile extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 10),
+              if (s.rateNotSet) ...[const StatusBadge('RATE_NOT_SET'), const SizedBox(height: 10)],
               RouteStrip(from: s.fromCity ?? '–', to: s.toCity ?? '–'),
               const SizedBox(height: 10),
               Wrap(

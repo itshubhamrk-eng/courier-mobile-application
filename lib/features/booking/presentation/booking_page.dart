@@ -76,6 +76,11 @@ class _BookingPageState extends ConsumerState<BookingPage> {
   /// Shown under Sender Pincode after picking a client with no pincode on file.
   String? _senderWarning;
 
+  /// The operating branch's pincode, and the picked client's: the two the app fills in by itself.
+  /// Any other Sender Pincode was typed and is never replaced by a blank.
+  String? _hubPincode;
+  String? _clientPincode;
+
   /// Areas of the receiver pincode: null = not looked up, empty = none in the master.
   List<PincodeArea>? _areas;
   String? _areasPin;
@@ -121,12 +126,15 @@ class _BookingPageState extends ConsumerState<BookingPage> {
 
   /// Sender Pincode starts as the operating branch's pincode, as before.
   Future<void> _defaultSenderPincode() async {
-    if (_d.senderPincode.isNotEmpty) return;
+    if (_d.clientId != null) _clientPincode = _d.senderPincode;
     final branchId = ref.read(sessionProvider)?.operatingBranchId;
     if (branchId == null) return;
     try {
       final pin = (await ref.read(branchNamesProvider.future))[branchId]?.postalCode;
-      if (!mounted || pin == null || !_sixDigits.hasMatch(pin) || _d.senderPincode.isNotEmpty) return;
+      if (!mounted || pin == null || !_sixDigits.hasMatch(pin)) return;
+      _hubPincode = pin;
+      // A picked client is the consignor: the hub's pincode is never used for it.
+      if (_d.clientId != null || _d.senderPincode.isNotEmpty) return;
       _set((d) => d.copyWith(senderPincode: pin));
       _syncFromDraft(_d);
     } on Object {
@@ -259,7 +267,7 @@ class _BookingPageState extends ConsumerState<BookingPage> {
 
   /// Keeps the chosen service while it is priced, else the first priced one (one active: that one).
   void _chooseService(List<ServicePrice> prices) {
-    bool usable(ServicePrice p) => p.net != null || !p.exact || p.hidden;
+    bool usable(ServicePrice p) => p.net != null || !p.exact || p.hidden || p.rateNotSet;
     final current = prices.where((p) => p.service.id == _d.serviceTypeId).firstOrNull;
     if (current != null && usable(current)) return;
     final pick = prices.where(usable).firstOrNull ?? prices.firstOrNull;
@@ -297,13 +305,34 @@ class _BookingPageState extends ConsumerState<BookingPage> {
     if (!keepArea || _d.areaId == null) _set((d) => d.copyWith(areaId: area?.areaId));
   }
 
+  bool _filledByApp(String pin) => pin == _hubPincode || pin == _clientPincode;
+
+  /// No client any more: its pincode goes with it and the hub's own is the default again.
+  void _dropClient() {
+    final pin = _d.senderPincode;
+    final byApp = pin.isEmpty || _filledByApp(pin);
+    _set(
+      (d) => d.copyWith(
+        clientId: null,
+        clientName: '',
+        paymentModeId: null,
+        senderPincode: byApp ? _hubPincode ?? '' : pin,
+      ),
+    );
+    setState(() {
+      _clientPincode = null;
+      _senderWarning = null;
+    });
+    if (_text[_F.senderPincode]!.text != _d.senderPincode) _text[_F.senderPincode]!.text = _d.senderPincode;
+  }
+
   Future<void> _pickClient(CustomerHit hit) async {
     FocusScope.of(context).unfocus();
     final repo = ref.read(bookingRepositoryProvider);
     try {
       final c = await repo.customer(hit.id);
       final fill = c.consignorFill();
-      final pin = await repo.resolvePincode(fill);
+      final pin = await repo.resolvePincode(fill) ?? await repo.resolvePincode(c.billingPin());
       final modes = await ref.read(paymentModesProvider.future);
       if (!mounted) return;
       _set(
@@ -314,15 +343,16 @@ class _BookingPageState extends ConsumerState<BookingPage> {
           consignorName: fill.name,
           consignorMobile: BookingDraft.cleanPhone(fill.phone),
           consignorAddress: fill.address,
-          senderPincode: pin ?? d.senderPincode,
+          senderPincode: pin ?? (_filledByApp(d.senderPincode) ? '' : d.senderPincode),
           eway: d.eway.consignorGstin.isEmpty && fill.gstin != null
               ? d.eway.copyWith(consignorGstin: fill.gstin)
               : d.eway,
         ),
       );
-      setState(
-        () => _senderWarning = pin == null ? 'No pincode on file for ${c.name} — check the Sender Pincode.' : null,
-      );
+      setState(() {
+        _clientPincode = pin;
+        _senderWarning = pin == null ? 'No pincode on file for ${c.name} — type the Sender Pincode.' : null;
+      });
       _syncFromDraft(_d);
     } on ApiException catch (e) {
       if (mounted) showFailure(context, e);
@@ -448,7 +478,7 @@ class _BookingPageState extends ConsumerState<BookingPage> {
           // A bar with a button stays up for good unless told otherwise, over every later screen.
           persist: false,
           duration: const Duration(seconds: 6),
-          content: Text('${shipment.shipmentNumber} booked'),
+          content: Text('${shipment.shipmentNumber} booked${shipment.rateNotSet ? ' · Rate not set' : ''}'),
           action: SnackBarAction(
             label: 'Reprint',
             onPressed: () => openShipmentCopy(context, ref, shipment.id, shipment.shipmentNumber),
@@ -658,9 +688,7 @@ class _BookingPageState extends ConsumerState<BookingPage> {
             'Credit client (optional)',
             hint: 'Search business customers',
             onChanged: (v) {
-              if (_d.clientId != null && v != _d.clientName) {
-                _set((d) => d.copyWith(clientId: null, clientName: '', paymentModeId: null));
-              }
+              if (_d.clientId != null && v != _d.clientName) _dropClient();
             },
           ),
           SuggestionList<CustomerHit>(
@@ -1052,7 +1080,7 @@ class _BookingPageState extends ConsumerState<BookingPage> {
     final priced = key != null && key == _pricesKey;
     final price = priced ? _prices?.where((p) => p.service.id == service?.id).firstOrNull : null;
     final hidden = (price?.hidden ?? false) || ref.watch(tbbHiddenProvider)(d.paymentModeId);
-    final showsPrice = priced && price?.net != null && !hidden;
+    final showsPrice = priced && price?.net != null && !hidden && !price!.rateNotSet;
     final String status;
     Color statusColor = AppColors.textPrimary;
     if (key == null) {
@@ -1070,6 +1098,9 @@ class _BookingPageState extends ConsumerState<BookingPage> {
     } else if (price.error != null) {
       status = price.error!;
       statusColor = AppColors.danger;
+    } else if (price.rateNotSet) {
+      status = 'Rate not set — amount is added later';
+      statusColor = AppColors.warning;
     } else if (hidden) {
       status = 'Credit customer (TBB)';
       statusColor = AppColors.textSecondary;
@@ -1183,6 +1214,8 @@ class _BookingPageState extends ConsumerState<BookingPage> {
                                     ? s.daysLabel
                                     : p.error != null
                                     ? 'Not available to ${d.receiverPincode}'
+                                    : p.rateNotSet
+                                    ? 'Rate not set'
                                     : p.net != null && !hidden
                                     ? Fmt.money(p.net)
                                     : s.daysLabel,

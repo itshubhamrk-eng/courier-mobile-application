@@ -227,7 +227,7 @@ class DocumentService {
         payment: copyPayment(
           mode,
           seesTbb: seesTbbAmounts(_ref.read(sessionProvider)),
-          hiddenByServer: charges?['chargesHidden'] == true,
+          hiddenByServer: charges?['chargesHidden'] == true || s.rateNotSet,
           modesLoaded: modes.isNotEmpty,
         ),
         totalCharges: amounts?.beforeGst,
