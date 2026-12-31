@@ -285,7 +285,10 @@ enum LabelSize {
   thermal75x75('75 × 75 mm', roll: (widthMm: 72, heightMm: 75)),
 
   /// 72×60 mm sticker on the same printer.
-  thermal72x60('72 × 60 mm', roll: (widthMm: 72, heightMm: 60));
+  thermal72x60('72 × 60 mm', roll: (widthMm: 72, heightMm: 60)),
+
+  /// 72×50 mm sticker on the same printer.
+  thermal72x50('72 × 50 mm', roll: (widthMm: 72, heightMm: 50));
 
   const LabelSize(this.title, {this.roll});
   final String title;
@@ -301,7 +304,7 @@ Future<Uint8List> buildLabels(LabelData d, pw.ThemeData theme, {LabelSize size =
     for (var n = 1; n <= _labelCount(d); n++) {
       doc.addPage(switch (size) {
         LabelSize.inch4x6 => _label4x6(d, n, logo),
-        LabelSize.thermal75x75 || LabelSize.thermal72x60 => _stickerLabel(d, n, size, logo),
+        LabelSize.thermal75x75 || LabelSize.thermal72x60 || LabelSize.thermal72x50 => _stickerLabel(d, n, size, logo),
       });
     }
     return doc.save();
@@ -366,11 +369,13 @@ pw.Widget _labelHeader(
 /// Thermal sticker: the 4×6 label's blocks, packed for a short wide page. The barcode keeps the
 /// full width (scanners need the quiet zone). All text is black: a thermal head prints greys as
 /// broken, faint letters. The taller 75×75 mm sticker gets larger type, more lines for the
-/// destination and address, and From on a line of its own.
+/// destination and address, and From on a line of its own. The short 72×50 mm one puts TO beside
+/// the name and the phone in front of the address.
 pw.Page _stickerLabel(LabelData d, int n, LabelSize size, pw.Widget? logo) {
   final t = labelText(d, n);
   final roll = size.roll!;
   final tall = roll.heightMm >= 75;
+  final short = roll.heightMm < 60;
   double f(double pt) => tall ? pt * 1.2 : pt;
   pw.TextStyle bold(double pt) => pw.TextStyle(fontSize: f(pt), fontWeight: pw.FontWeight.bold);
   final small = pw.TextStyle(fontSize: f(5));
@@ -388,6 +393,8 @@ pw.Page _stickerLabel(LabelData d, int n, LabelSize size, pw.Widget? logo) {
     overflow: pw.TextOverflow.clip,
     style: pw.TextStyle(fontSize: f(6)),
   );
+  final phone = d.receiverContact == null ? null : 'Ph ${d.receiverContact}';
+  final address = [if (short) ?phone, ?d.receiverAddress].join(' · ');
   const line = pw.BorderSide(width: 0.6);
   return pw.Page(
     pageFormat: PdfPageFormat(
@@ -403,7 +410,7 @@ pw.Page _stickerLabel(LabelData d, int n, LabelSize size, pw.Widget? logo) {
           _labelHeader(
             t,
             logo,
-            logoHeight: tall ? 26 : 21,
+            logoHeight: tall ? 26 : (short ? 16 : 21),
             logoWidth: 70,
             nameSize: f(8),
             serviceSize: f(6.5),
@@ -426,7 +433,7 @@ pw.Page _stickerLabel(LabelData d, int n, LabelSize size, pw.Widget? logo) {
             child: pw.BarcodeWidget(
               barcode: pw.Barcode.code128(),
               data: labelBarcode(d, n),
-              height: logo == null ? (tall ? 42 : 32) : (tall ? 30 : 26),
+              height: short ? 23 : (logo == null ? (tall ? 42 : 32) : (tall ? 30 : 26)),
               drawText: false,
             ),
           ),
@@ -440,7 +447,7 @@ pw.Page _stickerLabel(LabelData d, int n, LabelSize size, pw.Widget? logo) {
               children: [
                 pw.Expanded(child: field('DESTINATION', t.destination, bold(9), lines: tall ? 2 : 1)),
                 pw.SizedBox(width: 4),
-                field('PKG', t.pkg, bold(13), end: true),
+                field('PKG', t.pkg, bold(short ? 11 : 13), end: true),
               ],
             ),
           ),
@@ -450,10 +457,23 @@ pw.Page _stickerLabel(LabelData d, int n, LabelSize size, pw.Widget? logo) {
               child: pw.Column(
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
-                  pw.Text('TO', style: small),
-                  pw.Text(d.receiverName ?? '', maxLines: 1, overflow: pw.TextOverflow.clip, style: bold(8.5)),
+                  if (!short) pw.Text('TO', style: small),
+                  pw.Row(
+                    crossAxisAlignment: pw.CrossAxisAlignment.end,
+                    children: [
+                      if (short) pw.Text('TO  ', style: small),
+                      pw.Expanded(
+                        child: pw.Text(
+                          d.receiverName ?? '',
+                          maxLines: 1,
+                          overflow: pw.TextOverflow.clip,
+                          style: bold(8.5),
+                        ),
+                      ),
+                    ],
+                  ),
                   // The address takes the room that is left, so a long one never pushes out the phone.
-                  if (d.receiverAddress case final address?)
+                  if (address.isNotEmpty)
                     pw.Flexible(
                       child: pw.LayoutBuilder(
                         builder: (_, box) {
@@ -466,7 +486,7 @@ pw.Page _stickerLabel(LabelData d, int n, LabelSize size, pw.Widget? logo) {
                         },
                       ),
                     ),
-                  if (d.receiverContact case final phone?) pw.Text('Ph $phone', maxLines: 1, style: plain),
+                  if (phone != null && !short) pw.Text(phone, maxLines: 1, style: plain),
                 ],
               ),
             ),

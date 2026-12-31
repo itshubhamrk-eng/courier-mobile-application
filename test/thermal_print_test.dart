@@ -119,6 +119,15 @@ void main() {
     expect(latin1.decode(bt.written), startsWith('SIZE 72 mm,75 mm\r\n'));
   });
 
+  testWidgets('72x50 stickers: the printer is told 50 mm', (t) async {
+    final bt = FakeBt(devices: [printer]);
+    await pump(t, bt, MemoryStore(), size: LabelSize.thermal72x50);
+    expect(find.text('72 × 50 mm label roll'), findsOneWidget);
+    await t.tap(find.text('Print labels'));
+    await t.pumpAndSettle();
+    expect(latin1.decode(bt.written), startsWith('SIZE 72 mm,50 mm\r\n'));
+  });
+
   testWidgets('remembered printer and upside-down are used next time', (t) async {
     final bt = FakeBt(devices: [printer, phone]);
     final store = MemoryStore()..values['v:thermal_printer'] = '${phone.mac}\n1\n${phone.name}';

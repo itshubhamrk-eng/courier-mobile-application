@@ -42,7 +42,11 @@ void main() {
     expect(pages(pdf), 3);
   });
 
-  for (final (size, height) in [(LabelSize.thermal72x60, 60), (LabelSize.thermal75x75, 75)]) {
+  for (final (size, height) in [
+    (LabelSize.thermal72x50, 50),
+    (LabelSize.thermal72x60, 60),
+    (LabelSize.thermal75x75, 75),
+  ]) {
     test('${size.title} thermal labels: one sticker-sized page per package, long address still fits', () async {
       final pdf = await buildLabels(
         LabelData(
@@ -104,7 +108,7 @@ void main() {
       });
     }
 
-    for (final size in [LabelSize.thermal72x60, LabelSize.thermal75x75]) {
+    for (final size in [LabelSize.thermal72x50, LabelSize.thermal72x60, LabelSize.thermal75x75]) {
       test('${size.title}: the phone still prints under the taller header and a long address', () async {
         // Words drawn on the page: each is one TJ operator in the page's (deflated) content.
         Future<int> words(String phone) async {
@@ -115,7 +119,10 @@ void main() {
               shipmentNumber: 'BR01-000026',
               packages: 1,
               receiverName: 'Diya Desai Enterprises',
-              receiverAddress: 'Shop 12, Ganesh Market, Near Old Bus Stand, Main Road, Latur, Maharashtra, ' * 3,
+              // On 72×50 the phone leads the address text, so a long address would hide the difference.
+              receiverAddress: size == LabelSize.thermal72x50
+                  ? null
+                  : 'Shop 12, Ganesh Market, Near Old Bus Stand, Main Road, Latur, Maharashtra, ' * 3,
               receiverContact: phone,
               senderName: 'Sai Gupta',
               toLabel: 'Chhatrapati Sambhajinagar Main Branch 03, Chhatrapati Sambhajinagar',
