@@ -276,6 +276,7 @@ class DrsRepository {
     String? vehicleId,
     num? fuelCost,
     num? deliveryCharge,
+    num? hireCharge,
   }) => _api.post(
     '/api/v1/shipment-movement/out-for-delivery',
     body: {
@@ -284,6 +285,7 @@ class DrsRepository {
       'vehicleId': vehicleId,
       'fuelCost': fuelCost,
       'deliveryCharge': deliveryCharge,
+      'hireCharge': hireCharge,
     },
     parse: (d) => BulkResult.fromJson(jMap(d)),
   );

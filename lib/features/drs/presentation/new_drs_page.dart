@@ -14,6 +14,7 @@ import '../../auth/application/auth_controller.dart';
 import '../../masters/data/masters.dart';
 import '../../shipments/data/shipment_models.dart';
 import '../../thc/data/thc_repository.dart';
+import '../../thc/presentation/hired_vehicle.dart';
 import '../../thc/presentation/staff_picker.dart';
 import '../data/drs_repository.dart';
 import 'drs_widgets.dart';
@@ -40,6 +41,11 @@ class _NewDrsPageState extends ConsumerState<NewDrsPage> {
   final _charge = TextEditingController();
   StaffUser? _partner;
   String? _vehicleId;
+
+  /// Hired vehicles added here, until the vehicle list reloads with them.
+  final _addedVehicles = <Vehicle>[];
+  bool _addingVehicle = false;
+  final _hireCharge = TextEditingController();
   String? _otpMasked;
   bool _otpVerified = false;
   bool _otpBusy = false;
@@ -61,6 +67,7 @@ class _NewDrsPageState extends ConsumerState<NewDrsPage> {
     _scan.dispose();
     _fuel.dispose();
     _charge.dispose();
+    _hireCharge.dispose();
     _otp.dispose();
     super.dispose();
   }
@@ -70,6 +77,17 @@ class _NewDrsPageState extends ConsumerState<NewDrsPage> {
     _ready = ref.read(drsRepositoryProvider).readyForDelivery(_branchId, _source).then((l) => _list = l);
     setState(() {});
   }
+
+  List<Vehicle> _vehicles(List<Vehicle> loaded) => [
+    ...loaded,
+    ..._addedVehicles.where((a) => !loaded.any((v) => v.id == a.id)),
+  ];
+
+  void _setVehicle(String? id) => setState(() {
+    _vehicleId = id;
+    // A charge is agreed for one vehicle; it must not carry over to the next one picked.
+    _hireCharge.clear();
+  });
 
   void _addByAwb(String raw) {
     final awb = raw.trim();
@@ -145,6 +163,10 @@ class _NewDrsPageState extends ConsumerState<NewDrsPage> {
     }
     final picked = _list.where((s) => _selected.contains(s.id)).toList();
     if (picked.isEmpty || _submitting) return;
+    if (_addingVehicle) {
+      showFailure(context, const ApiException(ApiErrorKind.validation, 'Save the hired vehicle first, or cancel it.'));
+      return;
+    }
     final ok = await confirmAction(
       context,
       title: 'Generate DRS?',
@@ -162,6 +184,8 @@ class _NewDrsPageState extends ConsumerState<NewDrsPage> {
             vehicleId: _vehicleId,
             fuelCost: num.tryParse(_fuel.text.trim()),
             deliveryCharge: num.tryParse(_charge.text.trim()),
+            // Empty unless a hired vehicle is picked.
+            hireCharge: num.tryParse(_hireCharge.text.trim()),
           );
       if (mounted) {
         setState(() {
@@ -194,7 +218,8 @@ class _NewDrsPageState extends ConsumerState<NewDrsPage> {
     if (_result != null) return _ResultPage(result: _result!, submitted: _submitted, partner: _partner!);
     final map = ref.watch(branchNamesProvider).value ?? const <String, Branch>{};
     final atHub = map[ref.watch(sessionProvider)?.operatingBranchId]?.isHub ?? false;
-    final vehicles = ref.watch(vehiclesProvider).value ?? const <Vehicle>[];
+    final vehicles = _vehicles(ref.watch(vehiclesProvider).value ?? const <Vehicle>[]);
+    final vehicle = vehicles.where((v) => v.id == _vehicleId).firstOrNull;
     final modes = ref.watch(paymentModesProvider).value ?? const <Option>[];
     final picked = _list.where((s) => _selected.contains(s.id)).toList();
 
@@ -287,7 +312,9 @@ class _NewDrsPageState extends ConsumerState<NewDrsPage> {
                         ),
                       const SizedBox(height: 10),
                       DropdownButtonFormField<String>(
-                        initialValue: _vehicleId,
+                        // A fresh field when the choice changes: initialValue is only read once.
+                        key: ValueKey('vehicle-${vehicles.length}-$_vehicleId'),
+                        initialValue: vehicle?.id,
                         isExpanded: true,
                         decoration: const InputDecoration(
                           labelText: 'Vehicle (optional)',
@@ -295,9 +322,24 @@ class _NewDrsPageState extends ConsumerState<NewDrsPage> {
                         ),
                         items: [
                           const DropdownMenuItem<String>(child: Text('None')),
-                          for (final v in vehicles) DropdownMenuItem(value: v.id, child: Text(v.label)),
+                          for (final v in vehicles)
+                            DropdownMenuItem(
+                              value: v.id,
+                              child: Text(v.label, overflow: TextOverflow.ellipsis),
+                            ),
                         ],
-                        onChanged: (v) => setState(() => _vehicleId = v),
+                        onChanged: _setVehicle,
+                      ),
+                      if (vehicle?.hired ?? false) ...[
+                        const SizedBox(height: 10),
+                        HireChargeField(controller: _hireCharge),
+                      ],
+                      HiredVehicleForm(
+                        onOpenChanged: (open) => _addingVehicle = open,
+                        onAdded: (v) {
+                          _addedVehicles.add(v);
+                          _setVehicle(v.id);
+                        },
                       ),
                       const SizedBox(height: 10),
                       Row(

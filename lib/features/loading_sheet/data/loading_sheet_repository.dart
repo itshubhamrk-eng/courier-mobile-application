@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/format.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_response.dart';
-import '../../auth/data/session.dart';
 import '../../masters/data/masters.dart';
 import '../../shipments/data/shipment_models.dart';
 
@@ -186,7 +185,3 @@ String? driverNameError(String v) {
   if (v.trim().length > 120) return 'Up to 120 characters.';
   return null;
 }
-
-/// Who may add a hired vehicle: the backend's rule, mirrored by the web page.
-bool canAddVehicle(Session? s) =>
-    s != null && (s.roles.contains('COMPANY_ADMIN') || s.roles.contains('BRANCH_MANAGER') || s.can('VEHICLE_CREATE'));

@@ -26,6 +26,7 @@ import '../../quick_scan/presentation/short_note_dialog.dart';
 import '../../shipments/data/shipment_models.dart';
 import '../../shipments/data/shipment_repository.dart';
 import '../../thc/data/thc_repository.dart';
+import '../../thc/presentation/hired_vehicle.dart';
 import '../../vendor/data/vendor_repository.dart';
 import '../data/loading_sheet_repository.dart';
 import '../data/manifest_scan_session.dart';
@@ -63,16 +64,6 @@ class NewLoadingSheetPage extends ConsumerStatefulWidget {
   ConsumerState<NewLoadingSheetPage> createState() => _NewLoadingSheetPageState();
 }
 
-/// Rupees with at most two decimals, as the backend accepts (`@Digits(fraction = 2)`).
-final _moneyFormatter = TextInputFormatter.withFunction((oldValue, newValue) {
-  final text = RegExp(r'^\d{0,10}(\.\d{0,2})?').stringMatch(newValue.text) ?? '';
-  if (text == newValue.text) return newValue;
-  return TextEditingValue(
-    text: text,
-    selection: TextSelection.collapsed(offset: text.length),
-  );
-});
-
 class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
   /// Waiting stock; a picked shipment moves to the top.
   List<ShipmentSummary> _stock = const [];
@@ -96,10 +87,6 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
 
   /// Hired vehicles added here, until the vehicle list reloads with them.
   final _addedVehicles = <Vehicle>[];
-  bool _addingVehicle = false;
-  bool _savingVehicle = false;
-  final _newVehicleNumber = TextEditingController();
-  final _newVehicleNote = TextEditingController();
 
   /// Trip details for Create and dispatch; a null departure means the moment it is sent.
   DateTime? _departure;
@@ -126,15 +113,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
 
   @override
   void dispose() {
-    for (final c in [
-      _scan,
-      _driverName,
-      _driverMobile,
-      _hireCharge,
-      _newVehicleNumber,
-      _newVehicleNote,
-      ..._trip.values,
-    ]) {
+    for (final c in [_scan, _driverName, _driverMobile, _hireCharge, ..._trip.values]) {
       c.dispose();
     }
     _scanFocus.dispose();
@@ -328,34 +307,6 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
     // A charge is agreed for one vehicle; it must not carry over to the next one picked.
     _hireCharge.clear();
   });
-
-  Future<void> _saveHiredVehicle() async {
-    // Same as the web: upper case, no spaces, so 'mh12 ab 1234' matches 'MH12AB1234'.
-    final number = _newVehicleNumber.text.toUpperCase().replaceAll(RegExp(r'\s'), '');
-    if (number.isEmpty || number.length > 30 || _savingVehicle) {
-      showWarning(context, 'Enter the vehicle no. (up to 30 characters).');
-      return;
-    }
-    setState(() => _savingVehicle = true);
-    try {
-      final v = await ref
-          .read(thcRepositoryProvider)
-          .addHiredVehicle(number: number, description: _newVehicleNote.text);
-      if (!mounted) return;
-      setState(() {
-        _addedVehicles.add(v);
-        _addingVehicle = false;
-        _newVehicleNumber.clear();
-        _newVehicleNote.clear();
-      });
-      _setVehicle(v.id);
-      showSuccess(context, 'Vehicle ${v.number} added and selected.');
-    } on ApiException catch (e) {
-      if (mounted) showFailure(context, e);
-    } finally {
-      if (mounted) setState(() => _savingVehicle = false);
-    }
-  }
 
   String? get _driverNameError => _tried ? driverNameError(_driverName.text) : null;
   String? get _driverMobileError =>
@@ -786,7 +737,6 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
     final wrong = wrongLane(picked, _destination?.id);
     final options = branches.values.where((b) => b.id != _branchId).toList()
       ..sort((a, b) => a.label.compareTo(b.label));
-    final canAdd = canAddVehicle(ref.watch(sessionProvider));
     return SectionCard(
       title: 'Vendor, driver and vehicle',
       icon: Icons.assignment_outlined,
@@ -861,68 +811,13 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
             ],
             onChanged: _setVehicle,
           ),
-        if (vehicle?.hired ?? false) ...[
-          const SizedBox(height: 12),
-          TextField(
-            key: const ValueKey('hire-charge'),
-            controller: _hireCharge,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            inputFormatters: [_moneyFormatter],
-            decoration: const InputDecoration(
-              labelText: 'Vehicle charge (optional)',
-              hintText: '0.00',
-              prefixText: '₹ ',
-            ),
-          ),
-        ],
-        if (canAdd && !_addingVehicle)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              onPressed: () => setState(() => _addingVehicle = true),
-              child: const Text('Hired Vehicle'),
-            ),
-          ),
-        if (canAdd && _addingVehicle) ...[
-          const SizedBox(height: 12),
-          TextField(
-            key: const ValueKey('new-vehicle-number'),
-            controller: _newVehicleNumber,
-            maxLength: 30,
-            textCapitalization: TextCapitalization.characters,
-            decoration: const InputDecoration(labelText: 'Vehicle no. *', hintText: 'e.g. MH12AB1234', counterText: ''),
-          ),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _newVehicleNote,
-            maxLength: 500,
-            decoration: const InputDecoration(
-              labelText: 'Description (optional)',
-              hintText: 'e.g. owner or vehicle type',
-              counterText: '',
-            ),
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44)),
-                  onPressed: _savingVehicle ? null : () => setState(() => _addingVehicle = false),
-                  child: const Text('Cancel'),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: FilledButton(
-                  style: FilledButton.styleFrom(minimumSize: const Size(0, 44)),
-                  onPressed: _savingVehicle ? null : _saveHiredVehicle,
-                  child: Text(_savingVehicle ? 'Saving…' : 'Save vehicle'),
-                ),
-              ),
-            ],
-          ),
-        ],
+        if (vehicle?.hired ?? false) ...[const SizedBox(height: 12), HireChargeField(controller: _hireCharge)],
+        HiredVehicleForm(
+          onAdded: (v) {
+            _addedVehicles.add(v);
+            _setVehicle(v.id);
+          },
+        ),
       ],
     );
   }
@@ -931,7 +826,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
     key: ValueKey('trip-$key'),
     controller: _trip[key],
     keyboardType: const TextInputType.numberWithOptions(decimal: true),
-    inputFormatters: [_moneyFormatter],
+    inputFormatters: [moneyFormatter],
     decoration: InputDecoration(labelText: label, prefixText: '₹ '),
   );
 

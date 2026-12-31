@@ -414,6 +414,141 @@ void main() {
     expect(find.text('Not at this branch'), findsOneWidget);
   });
 
+  group('new DRS hired vehicle', () {
+    Future<({List<RequestOptions> hired, List<RequestOptions> drs})> open(
+      WidgetTester tester, {
+      List<String> extra = const ['VEHICLE_CREATE'],
+      bool numberTaken = false,
+    }) async {
+      final hired = <RequestOptions>[];
+      final drs = <RequestOptions>[];
+      final container = await pumpSignedInApp(tester, permissions: [..._perms, ...extra], (r) async {
+        switch (r.path) {
+          case '/api/v1/shipments':
+            return (
+              status: 200,
+              body: ok({
+                'content': [
+                  {'id': 's1', 'shipmentNumber': 'B1', 'trackingNumber': 'AWB1', 'status': 'IN_SCAN'},
+                ],
+              }),
+            );
+          case '/api/v1/users':
+            return (
+              status: 200,
+              body: ok({
+                'content': [
+                  {'id': 'u9', 'displayName': 'Partner Pat'},
+                ],
+              }),
+            );
+          case '/api/v1/vehicles':
+            return (
+              status: 200,
+              body: ok([
+                {'id': 'v1', 'vehicleNumber': 'MH12AB1234'},
+              ]),
+            );
+          case '/api/v1/vehicles/hired':
+            if (numberTaken) return (status: 422, body: errorBody('Vehicle number MH14ZZ9999 is already in use.'));
+            hired.add(r);
+            return (status: 200, body: ok({'id': 'v9', 'vehicleNumber': 'MH14ZZ9999', 'hired': true}));
+          case '/api/v1/shipment-movement/out-for-delivery':
+            drs.add(r);
+            return (
+              status: 200,
+              body: ok({'drsNumber': 'DRS-78', 'successCount': 1, 'failureCount': 0, 'results': []}),
+            );
+          default:
+            return (status: 200, body: ok(null));
+        }
+      });
+      unawaited(container.read(routerProvider).push('/drs/new'));
+      await tester.pumpAndSettle();
+      return (hired: hired, drs: drs);
+    }
+
+    Future<void> tap(WidgetTester tester, String text) async {
+      await tester.ensureVisible(find.text(text).last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(text).last);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> pickPartnerAndShipment(WidgetTester tester) async {
+      await tap(tester, 'Pick delivery partner');
+      await tap(tester, 'Partner Pat');
+      await tap(tester, 'Select all');
+    }
+
+    testWidgets('added, selected, and sent with its charge', (tester) async {
+      final r = await open(tester);
+      await pickPartnerAndShipment(tester);
+      await tap(tester, 'Hired Vehicle');
+      await tester.enterText(find.byKey(const ValueKey('new-vehicle-number')), 'mh14 zz 9999');
+      await tap(tester, 'Save vehicle');
+
+      expect((r.hired.single.data as Map)['vehicleNumber'], 'MH14ZZ9999');
+      expect(find.text('MH14ZZ9999 — Hired'), findsOneWidget, reason: 'selected right away');
+      await tester.enterText(find.byKey(const ValueKey('hire-charge')), '1500');
+      // The "added" message sits over the Generate button until it closes by itself.
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pumpAndSettle();
+      await tap(tester, 'Generate DRS (1)');
+      await tap(tester, 'Generate');
+
+      final body = r.drs.single.data as Map;
+      expect(body['vehicleId'], 'v9');
+      expect(body['hireCharge'], 1500);
+    });
+
+    testWidgets('changing to an own vehicle drops the charge', (tester) async {
+      final r = await open(tester);
+      await pickPartnerAndShipment(tester);
+      await tap(tester, 'Hired Vehicle');
+      await tester.enterText(find.byKey(const ValueKey('new-vehicle-number')), 'MH14ZZ9999');
+      await tap(tester, 'Save vehicle');
+      await tester.enterText(find.byKey(const ValueKey('hire-charge')), '1500');
+      // The "added" message sits over the Generate button until it closes by itself.
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pumpAndSettle();
+      await tap(tester, 'MH14ZZ9999 — Hired');
+      await tap(tester, 'MH12AB1234');
+      expect(find.byKey(const ValueKey('hire-charge')), findsNothing);
+      await tap(tester, 'Generate DRS (1)');
+      await tap(tester, 'Generate');
+
+      final body = r.drs.single.data as Map;
+      expect(body['vehicleId'], 'v1');
+      expect(body['hireCharge'], isNull);
+    });
+
+    testWidgets('a vehicle typed but not saved stops the DRS', (tester) async {
+      final r = await open(tester);
+      await pickPartnerAndShipment(tester);
+      await tap(tester, 'Hired Vehicle');
+      await tester.enterText(find.byKey(const ValueKey('new-vehicle-number')), 'MH14ZZ9999');
+      await tap(tester, 'Generate DRS (1)');
+      expect(find.textContaining('Save the hired vehicle first'), findsOneWidget);
+      expect(find.text('Generate DRS?'), findsNothing);
+      expect(r.drs, isEmpty);
+    });
+
+    testWidgets('a number already in use shows the server message and keeps the form', (tester) async {
+      await open(tester, numberTaken: true);
+      await tap(tester, 'Hired Vehicle');
+      await tester.enterText(find.byKey(const ValueKey('new-vehicle-number')), 'MH14ZZ9999');
+      await tap(tester, 'Save vehicle');
+      expect(find.textContaining('already in use'), findsOneWidget);
+      expect(find.byKey(const ValueKey('new-vehicle-number')), findsOneWidget);
+    });
+
+    testWidgets('no link without permission', (tester) async {
+      await open(tester, extra: const []);
+      expect(find.text('Hired Vehicle'), findsNothing);
+    });
+  });
+
   testWidgets('run view: status tabs and COD amount from the server rows', (tester) async {
     final container = await pumpSignedInApp(tester, permissions: _perms, (r) async {
       return switch (r.path) {
