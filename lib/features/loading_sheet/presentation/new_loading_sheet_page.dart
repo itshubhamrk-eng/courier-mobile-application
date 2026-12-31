@@ -784,15 +784,15 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
     final list = _vehicles();
     final vehicle = _vehicle;
     final wrong = wrongLane(picked, _destination?.id);
-    final options = branches.values.where((b) => b.id != _branchId).toList()
-      ..sort((a, b) => a.label.compareTo(b.label));
+    final options = destinationOptions(branches.values, _branchId);
     final canAdd = canAddVehicle(ref.watch(sessionProvider));
     return SectionCard(
       title: 'Vendor, driver and vehicle',
       icon: Icons.assignment_outlined,
       color: AppColors.teal,
       children: [
-        if (branchState.hasError)
+        // A failed refresh keeps the list already loaded; only a first load that failed shows the error.
+        if (branchState.hasError && !branchState.hasValue)
           ErrorView(error: branchState.error!, onRetry: () => ref.invalidate(branchDirectoryProvider))
         else
           DestinationField(
@@ -800,6 +800,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
             selected: _destination,
             onChanged: (b) => setState(() => _destination = b),
             errorText: _tried && _destination == null ? 'Choose a hub, branch or vendor.' : null,
+            reload: () => reloadDestinations(ref, _branchId),
           ),
         if (wrong.isNotEmpty)
           Padding(

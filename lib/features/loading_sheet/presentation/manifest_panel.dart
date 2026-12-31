@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../masters/data/masters.dart';
 import '../data/loading_sheet_repository.dart';
@@ -6,6 +7,17 @@ import '../data/loading_sheet_repository.dart';
 /// Label shown for a destination in the Delivery Vendor picker, as on the web:
 /// `name, city · Hub|CP|Branch|Vendor`.
 String destinationLabel(Branch b) => '${b.label} · ${destinationKind(b.type)}';
+
+/// Destinations for a manifest from [ownBranchId]: every other hub, branch and vendor, sorted by label.
+List<Branch> destinationOptions(Iterable<Branch> all, String ownBranchId) =>
+    all.where((b) => b.id != ownBranchId).toList()..sort((a, b) => a.label.compareTo(b.label));
+
+/// Fetches the branch directory again (a vendor may have been added on the website since it was loaded),
+/// so every screen reading [branchDirectoryProvider] gets the fresh list too.
+Future<List<Branch>> reloadDestinations(WidgetRef ref, String ownBranchId) async {
+  ref.invalidate(branchDirectoryProvider);
+  return destinationOptions(await ref.read(branchDirectoryProvider.future), ownBranchId);
+}
 
 /// Delivery Vendor field: opens a searchable list of every hub, CP, branch and vendor.
 class DestinationField extends StatelessWidget {
@@ -15,6 +27,7 @@ class DestinationField extends StatelessWidget {
     required this.selected,
     required this.onChanged,
     this.errorText,
+    this.reload,
   });
 
   final List<Branch> options;
@@ -22,12 +35,15 @@ class DestinationField extends StatelessWidget {
   final ValueChanged<Branch> onChanged;
   final String? errorText;
 
+  /// Called each time the picker opens; its list replaces [options] in the open picker.
+  final Future<List<Branch>> Function()? reload;
+
   Future<void> _open(BuildContext context) async {
     final picked = await showModalBottomSheet<Branch>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (_) => _DestinationSheet(options: options),
+      builder: (_) => _DestinationSheet(options: options, reload: reload),
     );
     if (picked != null) onChanged(picked);
   }
@@ -52,9 +68,10 @@ class DestinationField extends StatelessWidget {
 }
 
 class _DestinationSheet extends StatefulWidget {
-  const _DestinationSheet({required this.options});
+  const _DestinationSheet({required this.options, this.reload});
 
   final List<Branch> options;
+  final Future<List<Branch>> Function()? reload;
 
   @override
   State<_DestinationSheet> createState() => _DestinationSheetState();
@@ -62,13 +79,34 @@ class _DestinationSheet extends StatefulWidget {
 
 class _DestinationSheetState extends State<_DestinationSheet> {
   String _q = '';
+  late List<Branch> _options = widget.options;
+  late bool _loading = widget.reload != null;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // After the first frame: the reload invalidates a provider the page below is watching.
+    if (widget.reload != null) WidgetsBinding.instance.addPostFrameCallback((_) => _refresh());
+  }
+
+  Future<void> _refresh() async {
+    try {
+      final fresh = await widget.reload!();
+      if (mounted) setState(() => _options = fresh);
+    } catch (_) {
+      if (mounted) setState(() => _failed = true);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final q = _q.trim().toLowerCase();
     final list = q.isEmpty
-        ? widget.options
-        : widget.options
+        ? _options
+        : _options
               .where((b) => destinationLabel(b).toLowerCase().contains(q) || b.code.toLowerCase().contains(q))
               .toList();
     return Padding(
@@ -88,9 +126,22 @@ class _DestinationSheetState extends State<_DestinationSheet> {
                 onChanged: (v) => setState(() => _q = v),
               ),
             ),
+            if (_loading) const LinearProgressIndicator(minHeight: 2),
+            if (_failed)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                child: Text(
+                  'Could not refresh the list. Showing the last one.',
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ),
             Expanded(
               child: list.isEmpty
-                  ? const Center(child: Text('No hub, branch or vendor matches.'))
+                  ? Center(
+                      child: Text(
+                        _loading ? 'Loading hubs, branches and vendors…' : 'No hub, branch or vendor matches.',
+                      ),
+                    )
                   : ListView.builder(
                       itemCount: list.length,
                       itemBuilder: (_, i) => ListTile(
