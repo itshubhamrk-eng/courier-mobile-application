@@ -206,11 +206,7 @@ class ShipmentViewBody extends ConsumerWidget {
           title: 'Sender',
           icon: Icons.north_east,
           color: AppColors.indigo,
-          children: [
-            InfoRow('Name', s.s('senderName')),
-            InfoRow('Contact', s.s('senderContact')),
-            InfoRow('Address', s.s('senderAddress')),
-          ],
+          children: [InfoRow('Name', s.s('senderName')), InfoRow('Address', s.s('senderAddress'))],
         ),
         SectionCard(
           title: 'Receiver',

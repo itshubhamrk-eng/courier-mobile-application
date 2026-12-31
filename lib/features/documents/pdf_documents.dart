@@ -1022,7 +1022,6 @@ class ShipmentCopyData {
     this.toLabel,
     this.senderName,
     this.senderAddress,
-    this.senderContact,
     this.receiverName,
     this.receiverAddress,
     this.receiverContact,
@@ -1050,7 +1049,6 @@ class ShipmentCopyData {
   final String? toLabel;
   final String? senderName;
   final String? senderAddress;
-  final String? senderContact;
   final String? receiverName;
   final String? receiverAddress;
   final String? receiverContact;
@@ -1354,7 +1352,8 @@ pw.Widget _copySlot(ShipmentCopyData d, String label, pw.Widget? logo) {
       across(0.75, right, 63.2, thick),
 
       // Consignor | consignee | barcode.
-      ...party(1, 174.2, 'CONSIGNOR', d.senderName, d.senderAddress, d.senderContact),
+      // The sender's phone is left out on purpose (owner's choice).
+      ...party(1, 174.2, 'CONSIGNOR', d.senderName, d.senderAddress, null),
       ...party(175, 386.5, 'CONSIGNEE', d.receiverName, d.receiverAddress, d.receiverContact),
       ...party(387.2, right - thin, 'BARCODE', null, null, null),
       down(174.2, 64.8, 106),

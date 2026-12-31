@@ -6,6 +6,7 @@ import 'package:branch_ops/router.dart';
 import 'package:branch_ops/features/documents/document_service.dart';
 import 'package:branch_ops/features/documents/pdf_documents.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pdf/widgets.dart' as pw;
 
@@ -31,7 +32,6 @@ void main() {
     toLabel: 'Satara',
     senderName: 'Asha Traders',
     senderAddress: '12 Market Road, Pune',
-    senderContact: '9876543210',
     receiverName: 'Ravi Kumar',
     receiverAddress: '4 Station Road, Satara',
     receiverContact: '9123456780',
@@ -174,6 +174,38 @@ void main() {
     expect(asked['https://files.test/logo.png'], isFalse, reason: 'the token stays with our server');
     logoFound = false;
     expect(await hasLogo(), isFalse);
+  });
+
+  testWidgets('shipment page shows the receiver phone, never the sender phone', (t) async {
+    final c = await pumpSignedInApp(t, (r) async {
+      if (r.path == '/api/v1/shipments/shp-1') {
+        return (
+          status: 200,
+          body: ok({
+            'id': 'shp-1',
+            'shipmentNumber': 'DKT-9001',
+            'trackingNumber': 'AWB123',
+            'status': 'BOOKED',
+            'senderName': 'Asha Traders',
+            'senderContact': '9876543210',
+            'receiverName': 'Ravi Kumar',
+            'receiverContact': '9123456780',
+          }),
+        );
+      }
+      return (status: 200, body: ok(null));
+    });
+    unawaited(c.read(routerProvider).push('/shipments/shp-1'));
+    await t.pumpAndSettle();
+    var receiver = false, sender = false;
+    for (var i = 0; i < 6; i++) {
+      expect(find.textContaining('9876543210'), findsNothing);
+      receiver |= find.text('9123456780').evaluate().isNotEmpty;
+      sender |= find.text('Asha Traders').evaluate().isNotEmpty;
+      await t.drag(find.byType(Scrollable).last, const Offset(0, -300));
+      await t.pumpAndSettle();
+    }
+    expect((sender, receiver), (true, true));
   });
 
   testWidgets('track result offers Shipment copy and Print labels', (t) async {

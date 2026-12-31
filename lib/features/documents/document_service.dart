@@ -214,7 +214,6 @@ class DocumentService {
         toLabel: withPincode(branch(s.deliveryBranchId) ?? s.s('toCity') ?? '—', s.s('deliveryPincode')),
         senderName: s.s('senderName'),
         senderAddress: s.s('senderAddress'),
-        senderContact: s.s('senderContact'),
         receiverName: s.s('receiverName'),
         receiverAddress: s.s('receiverAddress'),
         receiverContact: s.s('receiverContact'),
