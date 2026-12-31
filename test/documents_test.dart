@@ -1,8 +1,10 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:branch_ops/features/documents/pdf_documents.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
@@ -72,6 +74,102 @@ void main() {
       expect(double.parse(box[2]!), closeTo(height * PdfPageFormat.mm, 0.5));
     });
   }
+
+  group('company logo on labels', () {
+    int images(Uint8List b) => RegExp(r'/Subtype\s*/Image').allMatches(String.fromCharCodes(b)).length;
+    LabelData data(Uint8List? logo, {int packages = 3}) => LabelData(
+      companyName: 'Test Couriers',
+      trackingNumber: 'AL1',
+      shipmentNumber: 'PUN-1',
+      packages: packages,
+      logo: logo,
+    );
+    final logo = img.encodeJpg(img.Image(width: 60, height: 40)..clear(img.ColorRgb8(130, 10, 20)));
+
+    for (final size in LabelSize.values) {
+      test('${size.title}: drawn, and stored once for all packages', () async {
+        final without = await buildLabels(data(null), theme, size: size);
+        final withLogo = await buildLabels(data(logo), theme, size: size);
+        final one = await buildLabels(data(logo, packages: 1), theme, size: size);
+        expect(images(without), 0);
+        expect(images(one), greaterThan(0));
+        expect(images(withLogo), images(one));
+        expect(pages(withLogo), 3);
+      });
+
+      test('${size.title}: a logo that cannot be read still prints the label', () async {
+        final pdf = await buildLabels(data(Uint8List.fromList([1, 2, 3])), theme, size: size);
+        expect(pages(pdf), 3);
+        expect(images(pdf), 0);
+      });
+    }
+
+    for (final size in [LabelSize.thermal72x60, LabelSize.thermal75x75]) {
+      test('${size.title}: the phone still prints under the taller header and a long address', () async {
+        // Words drawn on the page: each is one TJ operator in the page's (deflated) content.
+        Future<int> words(String phone) async {
+          final pdf = await buildLabels(
+            LabelData(
+              companyName: 'Amazing Logistics Private Limited',
+              trackingNumber: '26120000059',
+              shipmentNumber: 'BR01-000026',
+              packages: 1,
+              receiverName: 'Diya Desai Enterprises',
+              receiverAddress: 'Shop 12, Ganesh Market, Near Old Bus Stand, Main Road, Latur, Maharashtra, ' * 3,
+              receiverContact: phone,
+              senderName: 'Sai Gupta',
+              toLabel: 'Chhatrapati Sambhajinagar Main Branch 03, Chhatrapati Sambhajinagar',
+              toPincode: '413512',
+              logo: logo,
+            ),
+            theme,
+            size: size,
+          );
+          final text = latin1.decode(pdf);
+          var n = 0;
+          for (final m in RegExp(r'stream\r?\n').allMatches(text)) {
+            if (text.substring(m.start - 3, m.start) == 'end') continue;
+            try {
+              final body = zlib.decode(pdf.sublist(m.end, text.indexOf('endstream', m.end)));
+              n += RegExp(r'\bTJ\b').allMatches(latin1.decode(body)).length;
+            } catch (_) {} // not deflated
+          }
+          return n;
+        }
+
+        final one = await words('9114749731');
+        expect(one, greaterThan(10));
+        expect(await words('9114749731 / 9114749732'), one + 2);
+      });
+    }
+
+    test('sticker logo: blank border cut off, every colour solid black, paper white', () {
+      final src = img.Image(width: 100, height: 60)..clear(img.ColorRgb8(255, 255, 255));
+      img.fillRect(src, x1: 20, y1: 10, x2: 39, y2: 29, color: img.ColorRgb8(192, 138, 48)); // gold
+      img.fillRect(src, x1: 60, y1: 10, x2: 79, y2: 29, color: img.ColorRgb8(130, 10, 20)); // maroon
+      final out = img.decodePng(labelLogo(img.encodePng(src), ink: true)!)!;
+      expect((out.width, out.height), (60, 20));
+      num luma(int x) => out.getPixel(x, 10).luminance;
+      expect(luma(10), 0, reason: 'gold would print white on a thermal head');
+      expect(luma(50), 0);
+      expect(luma(30), 255);
+    });
+
+    test('a transparent logo sits on white paper', () {
+      final src = img.Image(width: 30, height: 10, numChannels: 4);
+      img.fillRect(src, x1: 0, y1: 0, x2: 9, y2: 9, color: img.ColorRgba8(130, 10, 20, 255));
+      img.fillRect(src, x1: 20, y1: 0, x2: 29, y2: 9, color: img.ColorRgba8(130, 10, 20, 255));
+      final out = img.decodePng(labelLogo(img.encodePng(src), ink: false)!)!;
+      expect(out.getPixel(15, 5).luminance, 255);
+      expect(out.getPixel(5, 5).r, 130, reason: 'colour kept on the 4x6 label');
+    });
+
+    test('a blank or unreadable logo is left out', () {
+      final blank = img.Image(width: 10, height: 10)..clear(img.ColorRgb8(255, 255, 255));
+      expect(labelLogo(img.encodePng(blank), ink: true), isNull);
+      expect(labelLogo(Uint8List.fromList([9, 9]), ink: true), isNull);
+    });
+  });
 
   test('4x6 stays the default label size', () async {
     final pdf = await buildLabels(

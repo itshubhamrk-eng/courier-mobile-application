@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:image/image.dart' as img;
 import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -162,6 +163,7 @@ class LabelData {
     this.weight,
     this.paymentMode,
     this.serviceType,
+    this.logo,
   });
 
   final String companyName;
@@ -179,6 +181,47 @@ class LabelData {
   final num? weight;
   final String? paymentMode;
   final String? serviceType;
+
+  /// Company logo file (PNG, JPEG, WEBP or SVG); null prints the name alone.
+  final Uint8List? logo;
+}
+
+/// [bytes] made ready for a label: on white paper with the blank border cut off, so it fills its
+/// box. With [ink], everything not near white turns solid black: a thermal head prints a light
+/// colour such as gold as nothing. Null when there is no picture to print.
+Uint8List? labelLogo(Uint8List bytes, {required bool ink}) {
+  img.Image? src;
+  try {
+    src = img.decodeImage(bytes);
+  } catch (_) {
+    return null;
+  }
+  if (src == null) return null;
+  if (src.width > 800 || src.height > 800) {
+    src = src.width >= src.height ? img.copyResize(src, width: 800) : img.copyResize(src, height: 800);
+  }
+  final out = img.Image(width: src.width, height: src.height);
+  var left = src.width, top = src.height, right = -1, bottom = -1;
+  for (final p in src) {
+    final alpha = p.aNormalized;
+    int flat(num c) => (c * alpha * 255 + 255 * (1 - alpha)).round();
+    final (r, g, b) = (flat(p.rNormalized), flat(p.gNormalized), flat(p.bNormalized));
+    final printed = (r * 299 + g * 587 + b * 114) / 1000 < 215;
+    if (printed) {
+      left = math.min(left, p.x);
+      right = math.max(right, p.x);
+      top = math.min(top, p.y);
+      bottom = math.max(bottom, p.y);
+    }
+    if (ink) {
+      final v = printed ? 0 : 255;
+      out.setPixelRgb(p.x, p.y, v, v, v);
+    } else {
+      out.setPixelRgb(p.x, p.y, r, g, b);
+    }
+  }
+  if (right < 0) return null;
+  return img.encodePng(img.copyCrop(out, x: left, y: top, width: right - left + 1, height: bottom - top + 1));
 }
 
 /// Package id encoded in each label's barcode: `<AWB>-001`, same scheme as the web label.
@@ -252,29 +295,86 @@ enum LabelSize {
 }
 
 /// One label per package, on [size] stock.
-Future<Uint8List> buildLabels(LabelData d, pw.ThemeData theme, {LabelSize size = LabelSize.inch4x6}) {
-  final doc = pw.Document(theme: theme, title: 'Label ${shipmentNo(d.shipmentNumber, d.trackingNumber)}');
-  for (var n = 1; n <= _labelCount(d); n++) {
-    doc.addPage(switch (size) {
-      LabelSize.inch4x6 => _label4x6(d, n),
-      LabelSize.thermal75x75 || LabelSize.thermal72x60 => _stickerLabel(d, n, size),
-    });
+Future<Uint8List> buildLabels(LabelData d, pw.ThemeData theme, {LabelSize size = LabelSize.inch4x6}) async {
+  Future<Uint8List> build(pw.Widget? logo) {
+    final doc = pw.Document(theme: theme, title: 'Label ${shipmentNo(d.shipmentNumber, d.trackingNumber)}');
+    for (var n = 1; n <= _labelCount(d); n++) {
+      doc.addPage(switch (size) {
+        LabelSize.inch4x6 => _label4x6(d, n, logo),
+        LabelSize.thermal75x75 || LabelSize.thermal72x60 => _stickerLabel(d, n, size, logo),
+      });
+    }
+    return doc.save();
   }
-  return doc.save();
+
+  final file = d.logo;
+  if (file == null) return build(null);
+  try {
+    final bytes = _isSvg(file) ? file : labelLogo(file, ink: size.roll != null);
+    return await build(bytes == null ? null : _logoImage(bytes));
+  } catch (_) {
+    // A logo the PDF cannot draw must not stop the print.
+    return build(null);
+  }
+}
+
+/// Top line of a label: a black bar with the company name, or, with a logo, the logo and name on
+/// white (a dark logo would be lost on black).
+pw.Widget _labelHeader(
+  LabelText t,
+  pw.Widget? logo, {
+  required double logoHeight,
+  required double logoWidth,
+  required double nameSize,
+  required double serviceSize,
+  required pw.EdgeInsets padding,
+  required double line,
+}) {
+  final color = logo == null ? PdfColors.white : PdfColors.black;
+  pw.TextStyle bold(double pt) => pw.TextStyle(fontSize: pt, fontWeight: pw.FontWeight.bold, color: color);
+  return pw.Container(
+    padding: padding,
+    decoration: logo == null
+        ? const pw.BoxDecoration(color: PdfColors.black)
+        : pw.BoxDecoration(
+            border: pw.Border(bottom: pw.BorderSide(width: line)),
+          ),
+    child: pw.Row(
+      children: [
+        if (logo != null) ...[
+          pw.ConstrainedBox(
+            constraints: pw.BoxConstraints(maxWidth: logoWidth, maxHeight: logoHeight),
+            child: logo,
+          ),
+          pw.SizedBox(width: 5),
+        ],
+        pw.Expanded(
+          child: pw.Text(
+            t.company,
+            maxLines: logo == null ? 1 : 2,
+            overflow: pw.TextOverflow.clip,
+            style: bold(nameSize),
+          ),
+        ),
+        pw.SizedBox(width: 4),
+        pw.Text(t.service, maxLines: 1, style: bold(serviceSize)),
+      ],
+    ),
+  );
 }
 
 /// Thermal sticker: the 4×6 label's blocks, packed for a short wide page. The barcode keeps the
 /// full width (scanners need the quiet zone). All text is black: a thermal head prints greys as
 /// broken, faint letters. The taller 75×75 mm sticker gets larger type, more lines for the
 /// destination and address, and From on a line of its own.
-pw.Page _stickerLabel(LabelData d, int n, LabelSize size) {
+pw.Page _stickerLabel(LabelData d, int n, LabelSize size, pw.Widget? logo) {
   final t = labelText(d, n);
   final roll = size.roll!;
   final tall = roll.heightMm >= 75;
   double f(double pt) => tall ? pt * 1.2 : pt;
-  pw.TextStyle bold(double pt, {PdfColor color = PdfColors.black}) =>
-      pw.TextStyle(fontSize: f(pt), fontWeight: pw.FontWeight.bold, color: color);
+  pw.TextStyle bold(double pt) => pw.TextStyle(fontSize: f(pt), fontWeight: pw.FontWeight.bold);
   final small = pw.TextStyle(fontSize: f(5));
+  final plain = pw.TextStyle(fontSize: f(6.5));
   pw.Widget field(String head, String value, pw.TextStyle style, {bool end = false, int lines = 1}) => pw.Column(
     crossAxisAlignment: end ? pw.CrossAxisAlignment.end : pw.CrossAxisAlignment.start,
     children: [
@@ -300,23 +400,15 @@ pw.Page _stickerLabel(LabelData d, int n, LabelSize size) {
       child: pw.Column(
         crossAxisAlignment: pw.CrossAxisAlignment.stretch,
         children: [
-          pw.Container(
+          _labelHeader(
+            t,
+            logo,
+            logoHeight: tall ? 26 : 21,
+            logoWidth: 70,
+            nameSize: f(8),
+            serviceSize: f(6.5),
             padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-            color: PdfColors.black,
-            child: pw.Row(
-              children: [
-                pw.Expanded(
-                  child: pw.Text(
-                    t.company,
-                    maxLines: 1,
-                    overflow: pw.TextOverflow.clip,
-                    style: bold(8, color: PdfColors.white),
-                  ),
-                ),
-                pw.SizedBox(width: 4),
-                pw.Text(t.service, maxLines: 1, style: bold(6.5, color: PdfColors.white)),
-              ],
-            ),
+            line: 0.6,
           ),
           pw.Padding(
             padding: const pw.EdgeInsets.fromLTRB(4, 2, 4, 1),
@@ -334,7 +426,7 @@ pw.Page _stickerLabel(LabelData d, int n, LabelSize size) {
             child: pw.BarcodeWidget(
               barcode: pw.Barcode.code128(),
               data: labelBarcode(d, n),
-              height: tall ? 42 : 32,
+              height: logo == null ? (tall ? 42 : 32) : (tall ? 30 : 26),
               drawText: false,
             ),
           ),
@@ -359,13 +451,22 @@ pw.Page _stickerLabel(LabelData d, int n, LabelSize size) {
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
                   pw.Text('TO', style: small),
-                  for (final (i, l) in t.to.indexed)
-                    pw.Text(
-                      l,
-                      maxLines: i == 0 ? 1 : (tall ? 3 : 2),
-                      overflow: pw.TextOverflow.clip,
-                      style: i == 0 ? bold(8.5) : pw.TextStyle(fontSize: f(6.5)),
+                  pw.Text(d.receiverName ?? '', maxLines: 1, overflow: pw.TextOverflow.clip, style: bold(8.5)),
+                  // The address takes the room that is left, so a long one never pushes out the phone.
+                  if (d.receiverAddress case final address?)
+                    pw.Flexible(
+                      child: pw.LayoutBuilder(
+                        builder: (_, box) {
+                          // Whole lines only: half a line of letters cannot be read.
+                          final fit = (box!.maxHeight / (f(6.5) * 1.18)).floor();
+                          final lines = math.min(fit, tall ? 3 : 2);
+                          return lines < 1
+                              ? pw.SizedBox()
+                              : pw.Text(address, maxLines: lines, overflow: pw.TextOverflow.clip, style: plain);
+                        },
+                      ),
                     ),
+                  if (d.receiverContact case final phone?) pw.Text('Ph $phone', maxLines: 1, style: plain),
                 ],
               ),
             ),
@@ -395,7 +496,7 @@ pw.Page _stickerLabel(LabelData d, int n, LabelSize size) {
 }
 
 /// 4×6 inch label, same layout as the web label.
-pw.Page _label4x6(LabelData d, int n) {
+pw.Page _label4x6(LabelData d, int n, pw.Widget? logo) {
   final t = labelText(d, n);
   const small = pw.TextStyle(fontSize: 7, color: PdfColors.grey700);
   return pw.Page(
@@ -405,19 +506,15 @@ pw.Page _label4x6(LabelData d, int n) {
       child: pw.Column(
         crossAxisAlignment: pw.CrossAxisAlignment.stretch,
         children: [
-          pw.Container(
+          _labelHeader(
+            t,
+            logo,
+            logoHeight: 45,
+            logoWidth: 130,
+            nameSize: 11,
+            serviceSize: 9,
             padding: const pw.EdgeInsets.all(6),
-            color: PdfColors.black,
-            child: pw.Row(
-              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-              children: [
-                pw.Text(
-                  t.company,
-                  style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 11),
-                ),
-                pw.Text(t.service, style: const pw.TextStyle(color: PdfColors.white, fontSize: 9)),
-              ],
-            ),
+            line: 0.8,
           ),
           pw.Padding(
             padding: const pw.EdgeInsets.fromLTRB(8, 8, 8, 4),
@@ -998,14 +1095,12 @@ Future<Uint8List> buildShipmentCopy(ShipmentCopyData d, pw.ThemeData theme) asyn
   }
 }
 
-pw.Widget? _logo(Letterhead l) {
-  final bytes = l.logo;
-  if (bytes == null) return null;
-  final start = String.fromCharCodes(bytes.take(300)).trimLeft();
-  return start.startsWith('<')
-      ? pw.SvgImage(svg: utf8.decode(bytes))
-      : pw.Image(pw.MemoryImage(bytes), fit: pw.BoxFit.contain);
-}
+pw.Widget? _logo(Letterhead l) => l.logo == null ? null : _logoImage(l.logo!);
+
+bool _isSvg(Uint8List bytes) => String.fromCharCodes(bytes.take(300)).trimLeft().startsWith('<');
+
+pw.Widget _logoImage(Uint8List bytes) =>
+    _isSvg(bytes) ? pw.SvgImage(svg: utf8.decode(bytes)) : pw.Image(pw.MemoryImage(bytes), fit: pw.BoxFit.contain);
 
 Future<Uint8List> _shipmentCopy(ShipmentCopyData d, pw.ThemeData theme, pw.Widget? logo) {
   // Arial on the web; Helvetica has the same letter widths, so lines break in the same places.

@@ -146,6 +146,36 @@ void main() {
     expect(asked['https://api.test/api/v1/company-profile'], isTrue);
   });
 
+  testWidgets('labels carry the company logo; without one they still print', (t) async {
+    var logoFound = true;
+    final asked = <String, bool>{};
+    final png = File('assets/images/ambox_logo.png').readAsBytesSync();
+    final c = await pumpSignedInApp(t, (r) async {
+      asked[r.uri.toString()] = r.headers.containsKey('Authorization');
+      return switch (r.path) {
+        '/api/v1/shipments/shp-1' => (
+          status: 200,
+          body: ok({'id': 'shp-1', 'shipmentNumber': 'DKT-9001', 'trackingNumber': 'AWB123', 'status': 'BOOKED'}),
+        ),
+        '/api/v1/company-profile' => (
+          status: 200,
+          body: ok({'companyName': 'Test Couriers', 'logo': 'https://files.test/logo.png'}),
+        ),
+        'https://files.test/logo.png' => logoFound ? (status: 200, body: png) : (status: 404, body: null),
+        _ => (status: 200, body: ok(null)),
+      };
+    });
+    Future<bool> hasLogo() async => RegExp(r'/Subtype\s*/Image').hasMatch(
+      String.fromCharCodes(
+        (await t.runAsync(() => c.read(documentServiceProvider).label('shp-1', size: LabelSize.thermal72x60)))!,
+      ),
+    );
+    expect(await hasLogo(), isTrue);
+    expect(asked['https://files.test/logo.png'], isFalse, reason: 'the token stays with our server');
+    logoFound = false;
+    expect(await hasLogo(), isFalse);
+  });
+
   testWidgets('track result offers Shipment copy and Print labels', (t) async {
     final c = await pumpSignedInApp(t, (r) async {
       if (r.path == '/api/v1/shipments/track/AWB123') {

@@ -137,10 +137,17 @@ class DocumentService {
   );
 
   Future<Uint8List> label(String shipmentId, {LabelSize size = LabelSize.inch4x6}) async {
-    final s = await _ref.read(shipmentRepositoryProvider).byId(shipmentId);
-    final branches = await _branches();
-    final modes = await _paymentModes();
-    final services = await _ref.read(serviceTypesProvider.future).catchError((_) => <Option>[]);
+    final results = await Future.wait<Object?>([
+      _ref.read(shipmentRepositoryProvider).byId(shipmentId),
+      _branches(),
+      _paymentModes(),
+      _ref.read(serviceTypesProvider.future).catchError((_) => <Option>[]),
+      _letterhead(withLogo: true),
+    ]);
+    final s = results[0]! as ShipmentDetail;
+    final branches = results[1]! as Map<String, Branch>;
+    final modes = results[2]! as List<Option>;
+    final services = results[3]! as List<Option>;
     return buildLabels(
       LabelData(
         companyName: _ref.read(sessionProvider)?.companyName ?? 'Courier',
@@ -158,6 +165,7 @@ class DocumentService {
         weight: s.n('chargeableWeight'),
         paymentMode: modes.where((m) => m.id == s.paymentModeId).firstOrNull?.name,
         serviceType: services.where((m) => m.id == s.serviceTypeId).firstOrNull?.name,
+        logo: (results[4]! as Letterhead).logo,
       ),
       await _pdfTheme(),
       size: size,

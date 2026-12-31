@@ -21,6 +21,7 @@ class FakeAdapter implements HttpClientAdapter {
   ) async {
     requests.add(options);
     final r = await handler(options);
+    if (r.body case final Uint8List file) return ResponseBody.fromBytes(file, r.status);
     return ResponseBody.fromString(
       jsonEncode(r.body),
       r.status,
