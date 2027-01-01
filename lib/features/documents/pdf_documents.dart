@@ -155,6 +155,7 @@ class LabelData {
     this.bookingDate,
     this.fromLabel,
     this.toLabel,
+    this.toDistrict,
     this.toPincode,
     this.senderName,
     this.receiverName,
@@ -173,6 +174,9 @@ class LabelData {
   final DateTime? bookingDate;
   final String? fromLabel;
   final String? toLabel;
+
+  /// Destination district, printed between city and pincode when it differs from the city.
+  final String? toDistrict;
   final String? toPincode;
   final String? senderName;
   final String? receiverName;
@@ -254,12 +258,25 @@ typedef LabelText = ({
   String payment,
 });
 
+/// Label destination as `CITY - DISTRICT - PINCODE`: blank parts left out, and the district
+/// left out when it is the city again.
+String labelDestination(String? city, String? district, String? pincode) {
+  String clean(String? v) => (v ?? '').trim().toUpperCase();
+  final c = clean(city), dist = clean(district), pin = clean(pincode);
+  return [c, if (dist != c) dist, pin].where((p) => p.isNotEmpty).join(' - ');
+}
+
+/// Font size that keeps a long destination on one line of the short labels: [base] up to
+/// 22 letters, then smaller in step with the length, never under 5.5.
+double destinationSize(String text, double base) =>
+    text.length <= 22 ? base : (base * 22 / text.length).clamp(5.5, base);
+
 LabelText labelText(LabelData d, int n) => (
   company: d.companyName,
   service: d.serviceType ?? '',
   shipmentNo: shipmentNo(d.shipmentNumber, d.trackingNumber),
   bookingDate: labelDate(d.bookingDate),
-  destination: [d.toLabel, d.toPincode].nonNulls.join(' · '),
+  destination: labelDestination(d.toLabel, d.toDistrict, d.toPincode),
   pkg: '$n/${_labelCount(d)}',
   to: [d.receiverName ?? '', ?d.receiverAddress, if (d.receiverContact != null) 'Ph ${d.receiverContact}'],
   from: [d.senderName ?? '', d.fromLabel ?? ''],
@@ -495,7 +512,7 @@ pw.Widget _stickerBody(LabelData d, int n, pw.Widget? logo, {required bool tall,
           child: pw.Row(
             crossAxisAlignment: pw.CrossAxisAlignment.end,
             children: [
-              pw.Expanded(child: field('DESTINATION', t.destination, bold(9), lines: tall ? 2 : 1)),
+              pw.Expanded(child: field('DESTINATION', t.destination, bold(tall ? 9 : destinationSize(t.destination, 9)), lines: tall ? 2 : 1)),
               pw.SizedBox(width: 4),
               field('PKG', t.pkg, bold(short ? 11 : 13), end: true),
             ],

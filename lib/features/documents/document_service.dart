@@ -159,6 +159,7 @@ class DocumentService {
         bookingDate: s.t('bookingDate'),
         fromLabel: branches[s.bookingBranchId]?.label ?? s.s('fromCity'),
         toLabel: s.s('toCity'),
+        toDistrict: s.s('toDistrict'),
         toPincode: s.s('deliveryPincode'),
         senderName: s.s('senderName'),
         receiverName: s.s('receiverName'),
