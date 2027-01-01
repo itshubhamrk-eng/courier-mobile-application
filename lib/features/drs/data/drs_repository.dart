@@ -16,7 +16,7 @@ class MovementOutcome {
   factory MovementOutcome.fromJson(Map<String, dynamic> j) => MovementOutcome(
     reference: j['reference'] as String? ?? '',
     success: j['success'] == true,
-    message: jStr(j['message']),
+    message: shipmentWords(jStr(j['message'])),
   );
 }
 

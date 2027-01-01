@@ -76,16 +76,13 @@ class PodRepository {
     String? qrScanValue,
     void Function(double progress)? onProgress,
   }) {
+    final no = shipment.displayNo.replaceAll(RegExp(r'[^\w-]'), '_');
     final form = FormData.fromMap({
-      'photo': MultipartFile.fromBytes(
-        photo,
-        filename: 'pod-${shipment.trackingNumber}.jpg',
-        contentType: DioMediaType('image', 'jpeg'),
-      ),
+      'photo': MultipartFile.fromBytes(photo, filename: 'pod-$no.jpg', contentType: DioMediaType('image', 'jpeg')),
       if (signature != null)
         'signature': MultipartFile.fromBytes(
           signature,
-          filename: 'signature-${shipment.trackingNumber}.png',
+          filename: 'signature-$no.png',
           contentType: DioMediaType('image', 'png'),
         ),
       'receiverName': receiverName,

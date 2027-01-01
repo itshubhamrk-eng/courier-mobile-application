@@ -38,6 +38,16 @@ Map<String, dynamic> jMap(Object? v) => v is Map<String, dynamic> ? v : const {}
 
 List<Map<String, dynamic>> jList(Object? v) => v is List ? v.whereType<Map<String, dynamic>>().toList() : const [];
 
+/// A server message in the words staff know: "shipment number", never AWB or tracking number.
+/// Only the words change; a number such as AWB10041 stays as it is.
+String? shipmentWords(String? message) => message?.replaceAll(
+  RegExp(
+    r'\b(?:shipment/)?(?:tracking number|AWB\b(?!-)(?: number| no\b\.?)?)(?:/shipment number)?',
+    caseSensitive: false,
+  ),
+  'shipment number',
+);
+
 /// The number people see and say aloud: the shipment number, or the tracking
 /// number (AWB) for a shipment that has none. Scanning and typing still accept
 /// both (see `matchesScan`); this only decides what is displayed.

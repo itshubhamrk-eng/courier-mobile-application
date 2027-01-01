@@ -205,8 +205,7 @@ void main() {
     for (final t in texts) {
       expect(t, isNot(contains('AL10041')));
     }
-    // The barcode still carries the package id that In Scan reads.
-    expect(labelBarcode(d, 2), 'AL10041-002');
+    expect(labelBarcode(d, 2), 'PUN-000020-002', reason: 'the barcode holds the shipment no. too');
   });
 
   test('label date is dd-mm-yyyy, a dash when unknown', () {

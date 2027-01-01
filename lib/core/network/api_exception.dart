@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 
+import '../format.dart';
 import 'api_response.dart';
 
 enum ApiErrorKind { network, timeout, unauthorized, forbidden, validation, notFound, server, unknown }
@@ -33,7 +34,7 @@ class ApiException implements Exception {
     if (body is Map<String, dynamic>) {
       parsed = ApiResponse.fromJson(body, (d) => d);
     }
-    final serverMessage = parsed?.message;
+    final serverMessage = shipmentWords(parsed?.message);
 
     ApiErrorKind kind;
     String fallback;

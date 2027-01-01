@@ -224,8 +224,8 @@ Uint8List? labelLogo(Uint8List bytes, {required bool ink}) {
   return img.encodePng(img.copyCrop(out, x: left, y: top, width: right - left + 1, height: bottom - top + 1));
 }
 
-/// Package id encoded in each label's barcode: `<AWB>-001`, same scheme as the web label.
-String packageId(String awb, int n) => '$awb-${n.toString().padLeft(3, '0')}';
+/// Package id encoded in each label's barcode: `<shipment no>-001`, same scheme as the web label.
+String packageId(String number, int n) => '$number-${n.toString().padLeft(3, '0')}';
 
 final _labelDateFormat = DateFormat('dd-MM-yyyy');
 
@@ -234,12 +234,13 @@ String labelDate(DateTime? v) => v == null ? '—' : _labelDateFormat.format(v.t
 
 int _labelCount(LabelData d) => d.packages < 1 ? 1 : d.packages;
 
-/// What label [n]'s barcode encodes: the package id hub In Scan reads.
-String labelBarcode(LabelData d, int n) => packageId(d.trackingNumber, n);
+/// What label [n]'s barcode encodes: the package id every scanner reads. Needs a server that
+/// accepts the shipment no. there; labels printed before 2027 carry the AWB and still scan.
+String labelBarcode(LabelData d, int n) => packageId(shipmentNo(d.shipmentNumber, d.trackingNumber), n);
 
 /// What label [n] prints. Same layout as the web label: the shipment no. is the headline with
-/// the booking date beside it; the AWB is never printed as text (the barcode, drawn without a
-/// human-readable line, still carries the AWB-based package id). No QR code.
+/// the booking date beside it; the AWB is never printed, and the barcode (drawn without a
+/// human-readable line) holds the shipment no. too. No QR code.
 typedef LabelText = ({
   String company,
   String service,

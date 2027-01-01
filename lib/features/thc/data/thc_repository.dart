@@ -108,7 +108,7 @@ class OutScanOutcome {
   factory OutScanOutcome.fromJson(Map<String, dynamic> j) => OutScanOutcome(
     reference: j['reference'] as String? ?? '',
     success: j['success'] == true,
-    message: jStr(j['message']),
+    message: shipmentWords(jStr(j['message'])),
   );
 }
 

@@ -479,6 +479,10 @@ class _ResultPage extends ConsumerWidget {
   final List<ShipmentSummary> submitted;
   final StaffUser partner;
 
+  /// The server may name a shipment by its id or AWB; people know the shipment no.
+  String _displayNo(String reference) =>
+      submitted.where((s) => s.id == reference || s.trackingNumber == reference).firstOrNull?.displayNo ?? reference;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final failed = result.results.where((o) => !o.success).toList();
@@ -513,7 +517,7 @@ class _ResultPage extends ConsumerWidget {
             for (final o in failed)
               ListTile(
                 leading: const Icon(Icons.error_outline, color: AppColors.danger),
-                title: Text(o.reference),
+                title: Text(_displayNo(o.reference)),
                 subtitle: Text(o.message ?? 'Not assigned'),
               ),
             const SizedBox(height: 16),
