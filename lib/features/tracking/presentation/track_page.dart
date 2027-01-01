@@ -152,7 +152,8 @@ class _PrintBar extends ConsumerWidget {
           Expanded(
             child: PopupMenuButton<LabelSize>(
               tooltip: 'Print labels',
-              onSelected: (size) => openLabels(context, ref, s.id, s.displayNo, size),
+              onSelected: (size) =>
+                  openLabels(context, ref, s.id, s.displayNo, size, packages: s.n('numberOfPackages')?.toInt() ?? 1),
               itemBuilder: (_) => [
                 for (final size in LabelSize.values) PopupMenuItem(value: size, child: Text('Labels ${size.title}')),
               ],

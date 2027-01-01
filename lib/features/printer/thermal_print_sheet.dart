@@ -35,6 +35,9 @@ class _ThermalPrintSheetState extends ConsumerState<ThermalPrintSheet> {
   String? _mac;
   bool _upsideDown = false;
   bool _busy = false;
+
+  /// The label being sent, and how many there are.
+  (int, int)? _sending;
   String? _error;
   bool _needsPermission = false;
 
@@ -103,7 +106,14 @@ class _ThermalPrintSheetState extends ConsumerState<ThermalPrintSheet> {
     });
     try {
       await _printer.save(choice);
-      final n = await _printer.printLabels(widget.pdf, choice, widget.size);
+      final n = await _printer.printLabels(
+        widget.pdf,
+        choice,
+        widget.size,
+        onSending: (n, total) {
+          if (mounted) setState(() => _sending = (n, total));
+        },
+      );
       if (!mounted) return;
       final messenger = ScaffoldMessenger.of(context);
       Navigator.of(context).pop();
@@ -111,7 +121,12 @@ class _ThermalPrintSheetState extends ConsumerState<ThermalPrintSheet> {
     } on PrinterException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _sending = null;
+        });
+      }
     }
   }
 
@@ -119,96 +134,103 @@ class _ThermalPrintSheetState extends ConsumerState<ThermalPrintSheet> {
   Widget build(BuildContext context) {
     final devices = _devices;
     final theme = Theme.of(context);
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('Select Printer', style: theme.textTheme.titleMedium),
-            const SizedBox(height: 4),
-            Text('${widget.size.title} label roll', style: theme.textTheme.bodySmall),
-            const SizedBox(height: 8),
-            if (devices == null)
-              const Padding(
-                padding: EdgeInsets.all(24),
-                child: Center(child: CircularProgressIndicator()),
-              )
-            else if (devices.isEmpty && _error == null)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 12),
-                child: Text(
-                  'No paired printer. Turn the printer on, tap Pair printer, choose it in the '
-                  'Bluetooth list (PIN 0000), then come back here.',
-                ),
-              )
-            else
-              // Phones often have many paired devices: the list scrolls, the buttons stay in view.
-              Flexible(
-                child: RadioGroup<String>(
-                  groupValue: _mac,
-                  onChanged: (v) => _busy ? null : setState(() => _mac = v),
-                  child: ListView(
-                    shrinkWrap: true,
-                    children: [
-                      for (final d in devices)
-                        RadioListTile<String>(
-                          value: d.mac,
-                          title: Text(d.name),
-                          subtitle: Text(d.mac),
-                          contentPadding: EdgeInsets.zero,
-                        ),
-                    ],
+    return PopScope(
+      // Stays open while sending, so an error is not missed.
+      canPop: !_busy,
+      child: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('Select Printer', style: theme.textTheme.titleMedium),
+              const SizedBox(height: 4),
+              Text('${widget.size.title} label roll', style: theme.textTheme.bodySmall),
+              const SizedBox(height: 8),
+              if (devices == null)
+                const Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else if (devices.isEmpty && _error == null)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 12),
+                  child: Text(
+                    'No paired printer. Turn the printer on, tap Pair printer, choose it in the '
+                    'Bluetooth list (PIN 0000), then come back here.',
                   ),
-                ),
-              ),
-            if (devices != null && devices.isNotEmpty)
-              SwitchListTile(
-                value: _upsideDown,
-                onChanged: _busy ? null : (v) => setState(() => _upsideDown = v),
-                title: const Text('Print upside down'),
-                subtitle: const Text('Turn on if labels come out the wrong way round'),
-                contentPadding: EdgeInsets.zero,
-              ),
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
-              ),
-            const SizedBox(height: 8),
-            if (devices != null)
-              Wrap(
-                spacing: 8,
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: _busy ? null : _openSettings,
-                    icon: Icon(_needsPermission ? Icons.settings_outlined : Icons.bluetooth_searching),
-                    label: Text(_needsPermission ? 'Open app settings' : 'Pair printer'),
-                  ),
-                  TextButton(onPressed: _busy ? null : _load, child: const Text('Refresh')),
-                  if (widget.onOtherPrinter != null)
-                    TextButton(
-                      onPressed: _busy
-                          ? null
-                          : () {
-                              Navigator.of(context).pop();
-                              widget.onOtherPrinter!();
-                            },
-                      child: const Text('Other printer'),
+                )
+              else
+                // Phones often have many paired devices: the list scrolls, the buttons stay in view.
+                Flexible(
+                  child: RadioGroup<String>(
+                    groupValue: _mac,
+                    onChanged: (v) => _busy ? null : setState(() => _mac = v),
+                    child: ListView(
+                      shrinkWrap: true,
+                      children: [
+                        for (final d in devices)
+                          RadioListTile<String>(
+                            value: d.mac,
+                            title: Text(d.name),
+                            subtitle: Text(d.mac),
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                      ],
                     ),
-                ],
-              ),
-            const SizedBox(height: 8),
-            if (devices != null && devices.isNotEmpty)
-              FilledButton.icon(
-                onPressed: _busy || _mac == null ? null : _print,
-                icon: _busy
-                    ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Icon(Icons.print),
-                label: const Text('Print labels'),
-              ),
-          ],
+                  ),
+                ),
+              if (devices != null && devices.isNotEmpty)
+                SwitchListTile(
+                  value: _upsideDown,
+                  onChanged: _busy ? null : (v) => setState(() => _upsideDown = v),
+                  title: const Text('Print upside down'),
+                  subtitle: const Text('Turn on if labels come out the wrong way round'),
+                  contentPadding: EdgeInsets.zero,
+                ),
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
+                ),
+              const SizedBox(height: 8),
+              if (devices != null)
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: _busy ? null : _openSettings,
+                      icon: Icon(_needsPermission ? Icons.settings_outlined : Icons.bluetooth_searching),
+                      label: Text(_needsPermission ? 'Open app settings' : 'Pair printer'),
+                    ),
+                    TextButton(onPressed: _busy ? null : _load, child: const Text('Refresh')),
+                    if (widget.onOtherPrinter != null)
+                      TextButton(
+                        onPressed: _busy
+                            ? null
+                            : () {
+                                Navigator.of(context).pop();
+                                widget.onOtherPrinter!();
+                              },
+                        child: const Text('Other printer'),
+                      ),
+                  ],
+                ),
+              const SizedBox(height: 8),
+              if (devices != null && devices.isNotEmpty)
+                FilledButton.icon(
+                  onPressed: _busy || _mac == null ? null : _print,
+                  icon: _busy
+                      ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.print),
+                  label: Text(switch (_sending) {
+                    (final n, final total) => 'Sending $n of $total',
+                    null => 'Print labels',
+                  }),
+                ),
+            ],
+          ),
         ),
       ),
     );

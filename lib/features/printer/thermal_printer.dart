@@ -84,6 +84,10 @@ class ThermalPrinter {
   /// 203 dpi print head.
   static const dpi = 203.0;
 
+  /// Time a sticker takes to print and feed, on the slow side (50 mm a second). Labels sent faster
+  /// than they print pile up in the printer's memory, and a full one drops labels without a word.
+  static Duration feedTime(int heightMm) => Duration(milliseconds: heightMm * 20);
+
   BtPort get _bt => _ref.read(btPortProvider);
 
   Future<PrinterChoice?> saved() async {
@@ -118,7 +122,13 @@ class ThermalPrinter {
   }
 
   /// Prints every page of [pdf] ([size] stickers) on [p]; returns how many were sent.
-  Future<int> printLabels(Uint8List pdf, PrinterChoice p, LabelSize size) async {
+  /// [onSending] is told which label (1-based) is going out, and of how many.
+  Future<int> printLabels(
+    Uint8List pdf,
+    PrinterChoice p,
+    LabelSize size, {
+    void Function(int n, int total)? onSending,
+  }) async {
     final roll = size.roll!;
     await _ready();
     final pages = await _ref.read(pdfToMonoProvider)(pdf, dpi);
@@ -128,6 +138,8 @@ class ThermalPrinter {
     }
     // One label at a time: the plugin sends on the app's main thread.
     for (final (i, page) in pages.indexed) {
+      if (i > 0) await Future<void>.delayed(feedTime(roll.heightMm));
+      onSending?.call(i + 1, pages.length);
       final job = tsplJob([page], widthMm: roll.widthMm, heightMm: roll.heightMm, gapMm: 3, upsideDown: p.upsideDown);
       if (!await _bt.write(job)) {
         throw PrinterException(

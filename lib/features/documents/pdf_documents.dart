@@ -281,6 +281,9 @@ enum LabelSize {
   /// 4×6 inch shipping label (A6-like), printed through the system print dialog.
   inch4x6('4 × 6 in'),
 
+  /// A4 sheet with 8 labels (2 × 4) for an office printer, like the web label sheet.
+  a4('A4, 8 per page'),
+
   /// 75×75 mm sticker on a 3-inch thermal label printer (DCode 4B-2043PB, DC MP30). The print head is
   /// 72 mm wide, so the page is the middle 72 mm of the sticker.
   thermal75x75('75 × 75 mm', roll: (widthMm: 72, heightMm: 75)),
@@ -298,15 +301,25 @@ enum LabelSize {
   final ({int widthMm, int heightMm})? roll;
 }
 
-/// One label per package, on [size] stock.
-Future<Uint8List> buildLabels(LabelData d, pw.ThemeData theme, {LabelSize size = LabelSize.inch4x6}) async {
+/// One label per package, on [size] stock. With [only], just those package numbers (1-based).
+Future<Uint8List> buildLabels(
+  LabelData d,
+  pw.ThemeData theme, {
+  LabelSize size = LabelSize.inch4x6,
+  List<int>? only,
+}) async {
+  final count = _labelCount(d);
+  final numbers = only == null ? [for (var n = 1; n <= count; n++) n] : [...only.where((n) => n >= 1 && n <= count)];
   Future<Uint8List> build(pw.Widget? logo) {
     final doc = pw.Document(theme: theme, title: 'Label ${shipmentNo(d.shipmentNumber, d.trackingNumber)}');
-    for (var n = 1; n <= _labelCount(d); n++) {
-      doc.addPage(switch (size) {
-        LabelSize.inch4x6 => _label4x6(d, n, logo),
-        LabelSize.thermal75x75 || LabelSize.thermal72x60 || LabelSize.thermal72x50 => _stickerLabel(d, n, size, logo),
-      });
+    if (size == LabelSize.a4) {
+      for (var i = 0; i < numbers.length; i += _a4Labels) {
+        doc.addPage(_a4Sheet(d, numbers.sublist(i, math.min(i + _a4Labels, numbers.length)), logo));
+      }
+    } else {
+      for (final n in numbers) {
+        doc.addPage(size.roll == null ? _label4x6(d, n, logo) : _stickerLabel(d, n, size, logo));
+      }
     }
     return doc.save();
   }
@@ -373,10 +386,52 @@ pw.Widget _labelHeader(
 /// destination and address, and From on a line of its own. The short 72×50 mm one puts TO beside
 /// the name and the phone in front of the address.
 pw.Page _stickerLabel(LabelData d, int n, LabelSize size, pw.Widget? logo) {
-  final t = labelText(d, n);
   final roll = size.roll!;
-  final tall = roll.heightMm >= 75;
-  final short = roll.heightMm < 60;
+  return pw.Page(
+    pageFormat: PdfPageFormat(
+      roll.widthMm * PdfPageFormat.mm,
+      roll.heightMm * PdfPageFormat.mm,
+      marginAll: 2 * PdfPageFormat.mm,
+    ),
+    build: (_) => _stickerBody(d, n, logo, tall: roll.heightMm >= 75, short: roll.heightMm < 60),
+  );
+}
+
+const _a4Labels = 8;
+
+/// One A4 sheet of up to 8 labels, two across. The dashed lines are where to cut.
+pw.Page _a4Sheet(LabelData d, List<int> numbers, pw.Widget? logo) {
+  pw.Widget cell(int i) => pw.Expanded(
+    child: i >= numbers.length
+        ? pw.SizedBox()
+        : pw.Container(
+            padding: const pw.EdgeInsets.all(1.5 * PdfPageFormat.mm),
+            decoration: pw.BoxDecoration(
+              border: pw.Border.all(width: 0.5, color: PdfColors.grey600, style: pw.BorderStyle.dashed),
+            ),
+            child: _stickerBody(d, numbers[i], logo, tall: true, short: false),
+          ),
+  );
+  return pw.Page(
+    pageFormat: PdfPageFormat.a4.copyWith(
+      marginLeft: 6 * PdfPageFormat.mm,
+      marginRight: 6 * PdfPageFormat.mm,
+      marginTop: 6 * PdfPageFormat.mm,
+      marginBottom: 6 * PdfPageFormat.mm,
+    ),
+    build: (_) => pw.Column(
+      children: [
+        for (var i = 0; i < _a4Labels; i += 2)
+          pw.Expanded(
+            child: pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [cell(i), cell(i + 1)]),
+          ),
+      ],
+    ),
+  );
+}
+
+pw.Widget _stickerBody(LabelData d, int n, pw.Widget? logo, {required bool tall, required bool short}) {
+  final t = labelText(d, n);
   double f(double pt) => tall ? pt * 1.2 : pt;
   pw.TextStyle bold(double pt) => pw.TextStyle(fontSize: f(pt), fontWeight: pw.FontWeight.bold);
   final small = pw.TextStyle(fontSize: f(5));
@@ -397,121 +452,114 @@ pw.Page _stickerLabel(LabelData d, int n, LabelSize size, pw.Widget? logo) {
   final phone = d.receiverContact == null ? null : 'Ph ${d.receiverContact}';
   final address = [if (short) ?phone, ?d.receiverAddress].join(' · ');
   const line = pw.BorderSide(width: 0.6);
-  return pw.Page(
-    pageFormat: PdfPageFormat(
-      roll.widthMm * PdfPageFormat.mm,
-      roll.heightMm * PdfPageFormat.mm,
-      marginAll: 2 * PdfPageFormat.mm,
-    ),
-    build: (_) => pw.Container(
-      decoration: pw.BoxDecoration(border: pw.Border.all(width: 0.8)),
-      child: pw.Column(
-        crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-        children: [
-          _labelHeader(
-            t,
-            logo,
-            logoHeight: tall ? 26 : (short ? 16 : 21),
-            logoWidth: 70,
-            nameSize: f(8),
-            serviceSize: f(6.5),
-            padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-            line: 0.6,
+  return pw.Container(
+    decoration: pw.BoxDecoration(border: pw.Border.all(width: 0.8)),
+    child: pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+      children: [
+        _labelHeader(
+          t,
+          logo,
+          logoHeight: tall ? 26 : (short ? 16 : 21),
+          logoWidth: 70,
+          nameSize: f(8),
+          serviceSize: f(6.5),
+          padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+          line: 0.6,
+        ),
+        pw.Padding(
+          padding: const pw.EdgeInsets.fromLTRB(4, 2, 4, 1),
+          child: pw.Row(
+            crossAxisAlignment: pw.CrossAxisAlignment.end,
+            children: [
+              pw.Expanded(child: field('SHIPMENT NO.', t.shipmentNo, bold(12))),
+              field('BOOKING DATE', t.bookingDate, bold(8), end: true),
+            ],
           ),
-          pw.Padding(
-            padding: const pw.EdgeInsets.fromLTRB(4, 2, 4, 1),
-            child: pw.Row(
-              crossAxisAlignment: pw.CrossAxisAlignment.end,
+        ),
+        pw.Padding(
+          // Side margins are the scanner's quiet zone.
+          padding: const pw.EdgeInsets.fromLTRB(8, 1, 8, 2),
+          child: pw.BarcodeWidget(
+            barcode: pw.Barcode.code128(),
+            data: labelBarcode(d, n),
+            height: short ? 23 : (logo == null ? (tall ? 42 : 32) : (tall ? 30 : 26)),
+            drawText: false,
+          ),
+        ),
+        pw.Container(
+          padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 1.5),
+          decoration: const pw.BoxDecoration(
+            border: pw.Border(top: line, bottom: line),
+          ),
+          child: pw.Row(
+            crossAxisAlignment: pw.CrossAxisAlignment.end,
+            children: [
+              pw.Expanded(child: field('DESTINATION', t.destination, bold(9), lines: tall ? 2 : 1)),
+              pw.SizedBox(width: 4),
+              field('PKG', t.pkg, bold(short ? 11 : 13), end: true),
+            ],
+          ),
+        ),
+        pw.Expanded(
+          child: pw.Padding(
+            padding: const pw.EdgeInsets.fromLTRB(4, 1.5, 4, 1),
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
               children: [
-                pw.Expanded(child: field('SHIPMENT NO.', t.shipmentNo, bold(12))),
-                field('BOOKING DATE', t.bookingDate, bold(8), end: true),
-              ],
-            ),
-          ),
-          pw.Padding(
-            // Side margins are the scanner's quiet zone.
-            padding: const pw.EdgeInsets.fromLTRB(8, 1, 8, 2),
-            child: pw.BarcodeWidget(
-              barcode: pw.Barcode.code128(),
-              data: labelBarcode(d, n),
-              height: short ? 23 : (logo == null ? (tall ? 42 : 32) : (tall ? 30 : 26)),
-              drawText: false,
-            ),
-          ),
-          pw.Container(
-            padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 1.5),
-            decoration: const pw.BoxDecoration(
-              border: pw.Border(top: line, bottom: line),
-            ),
-            child: pw.Row(
-              crossAxisAlignment: pw.CrossAxisAlignment.end,
-              children: [
-                pw.Expanded(child: field('DESTINATION', t.destination, bold(9), lines: tall ? 2 : 1)),
-                pw.SizedBox(width: 4),
-                field('PKG', t.pkg, bold(short ? 11 : 13), end: true),
-              ],
-            ),
-          ),
-          pw.Expanded(
-            child: pw.Padding(
-              padding: const pw.EdgeInsets.fromLTRB(4, 1.5, 4, 1),
-              child: pw.Column(
-                crossAxisAlignment: pw.CrossAxisAlignment.start,
-                children: [
-                  if (!short) pw.Text('TO', style: small),
-                  pw.Row(
-                    crossAxisAlignment: pw.CrossAxisAlignment.end,
-                    children: [
-                      if (short) pw.Text('TO  ', style: small),
-                      pw.Expanded(
-                        child: pw.Text(
-                          d.receiverName ?? '',
-                          maxLines: 1,
-                          overflow: pw.TextOverflow.clip,
-                          style: bold(8.5),
-                        ),
-                      ),
-                    ],
-                  ),
-                  // The address takes the room that is left, so a long one never pushes out the phone.
-                  if (address.isNotEmpty)
-                    pw.Flexible(
-                      child: pw.LayoutBuilder(
-                        builder: (_, box) {
-                          // Whole lines only: half a line of letters cannot be read.
-                          final fit = (box!.maxHeight / (f(6.5) * 1.18)).floor();
-                          final lines = math.min(fit, tall ? 3 : 2);
-                          return lines < 1
-                              ? pw.SizedBox()
-                              : pw.Text(address, maxLines: lines, overflow: pw.TextOverflow.clip, style: plain);
-                        },
+                if (!short) pw.Text('TO', style: small),
+                pw.Row(
+                  crossAxisAlignment: pw.CrossAxisAlignment.end,
+                  children: [
+                    if (short) pw.Text('TO  ', style: small),
+                    pw.Expanded(
+                      child: pw.Text(
+                        d.receiverName ?? '',
+                        maxLines: 1,
+                        overflow: pw.TextOverflow.clip,
+                        style: bold(8.5),
                       ),
                     ),
-                  if (phone != null && !short) pw.Text(phone, maxLines: 1, style: plain),
-                ],
-              ),
-            ),
-          ),
-          pw.Container(
-            padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 1.5),
-            decoration: const pw.BoxDecoration(border: pw.Border(top: line)),
-            child: pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-              children: [
-                if (tall) from,
-                pw.Row(
-                  children: [
-                    pw.Expanded(child: tall ? pw.Text(t.weight, style: bold(7.5)) : from),
-                    pw.SizedBox(width: 4),
-                    if (!tall) ...[pw.Text(t.weight, style: bold(6.5)), pw.SizedBox(width: 4)],
-                    pw.Text(t.payment, style: bold(7.5)),
                   ],
                 ),
+                // The address takes the room that is left, so a long one never pushes out the phone.
+                if (address.isNotEmpty)
+                  pw.Flexible(
+                    child: pw.LayoutBuilder(
+                      builder: (_, box) {
+                        // Whole lines only: half a line of letters cannot be read.
+                        final fit = (box!.maxHeight / (f(6.5) * 1.18)).floor();
+                        final lines = math.min(fit, tall ? 3 : 2);
+                        return lines < 1
+                            ? pw.SizedBox()
+                            : pw.Text(address, maxLines: lines, overflow: pw.TextOverflow.clip, style: plain);
+                      },
+                    ),
+                  ),
+                if (phone != null && !short) pw.Text(phone, maxLines: 1, style: plain),
               ],
             ),
           ),
-        ],
-      ),
+        ),
+        pw.Container(
+          padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 1.5),
+          decoration: const pw.BoxDecoration(border: pw.Border(top: line)),
+          child: pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+            children: [
+              if (tall) from,
+              pw.Row(
+                children: [
+                  pw.Expanded(child: tall ? pw.Text(t.weight, style: bold(7.5)) : from),
+                  pw.SizedBox(width: 4),
+                  if (!tall) ...[pw.Text(t.weight, style: bold(6.5)), pw.SizedBox(width: 4)],
+                  pw.Text(t.payment, style: bold(7.5)),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
     ),
   );
 }

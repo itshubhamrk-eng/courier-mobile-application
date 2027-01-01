@@ -20,6 +20,22 @@ void main() {
   bool isPdf(Uint8List b) => String.fromCharCodes(b.take(5)) == '%PDF-';
   int pages(Uint8List b) => RegExp(r'/Type\s*/Page[^s]').allMatches(String.fromCharCodes(b)).length;
 
+  group('choosing labels', () {
+    const d = LabelData(companyName: 'T', trackingNumber: 'AL1', shipmentNumber: 'PUN-1', packages: 20);
+
+    test('A4 puts 8 labels on a sheet', () async {
+      expect(pages(await buildLabels(d, theme, size: LabelSize.a4)), 3);
+      expect(pages(await buildLabels(d, theme, size: LabelSize.a4, only: [18, 19, 20])), 1);
+    });
+
+    test('only the chosen labels are made; numbers outside the shipment are left out', () async {
+      for (final size in LabelSize.values.where((s) => s != LabelSize.a4)) {
+        expect(pages(await buildLabels(d, theme, size: size)), 20);
+        expect(pages(await buildLabels(d, theme, size: size, only: [18, 19, 20, 21])), 3);
+      }
+    });
+  });
+
   test('package id matches the web label scheme', () {
     expect(packageId('AL10041', 2), 'AL10041-002');
   });
@@ -98,12 +114,12 @@ void main() {
         expect(images(without), 0);
         expect(images(one), greaterThan(0));
         expect(images(withLogo), images(one));
-        expect(pages(withLogo), 3);
+        expect(pages(withLogo), size == LabelSize.a4 ? 1 : 3);
       });
 
       test('${size.title}: a logo that cannot be read still prints the label', () async {
         final pdf = await buildLabels(data(Uint8List.fromList([1, 2, 3])), theme, size: size);
-        expect(pages(pdf), 3);
+        expect(pages(pdf), size == LabelSize.a4 ? 1 : 3);
         expect(images(pdf), 0);
       });
     }

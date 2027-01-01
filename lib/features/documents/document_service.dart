@@ -137,7 +137,8 @@ class DocumentService {
     ],
   );
 
-  Future<Uint8List> label(String shipmentId, {LabelSize size = LabelSize.inch4x6}) async {
+  /// Labels for every package, or just the package numbers in [only].
+  Future<Uint8List> label(String shipmentId, {LabelSize size = LabelSize.inch4x6, List<int>? only}) async {
     final results = await Future.wait<Object?>([
       _ref.read(shipmentRepositoryProvider).byId(shipmentId),
       _branches(),
@@ -170,6 +171,7 @@ class DocumentService {
       ),
       await _pdfTheme(),
       size: size,
+      only: only,
     );
   }
 

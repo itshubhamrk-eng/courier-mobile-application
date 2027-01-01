@@ -46,7 +46,14 @@ class ShipmentDetailPage extends ConsumerWidget {
               icon: const Icon(Icons.print_outlined),
               onSelected: (doc) => switch ((doc, LabelSize.values.asNameMap()[doc])) {
                 ('copy', _) => openShipmentCopy(context, ref, shipmentId, v.shipment.displayNo),
-                (_, final size?) => openLabels(context, ref, shipmentId, v.shipment.displayNo, size),
+                (_, final size?) => openLabels(
+                  context,
+                  ref,
+                  shipmentId,
+                  v.shipment.displayNo,
+                  size,
+                  packages: v.shipment.n('numberOfPackages')?.toInt() ?? 1,
+                ),
                 _ => openDocument(
                   context,
                   title: 'POD ${v.shipment.displayNo}',

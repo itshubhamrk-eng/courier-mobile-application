@@ -101,6 +101,22 @@ void main() {
     expect(store.values['v:thermal_printer'], contains(printer.mac));
   });
 
+  testWidgets('waits for each sticker to feed before sending the next, and says which is going', (t) async {
+    final bt = FakeBt(devices: [printer]);
+    await pump(t, bt, MemoryStore());
+    await t.tap(find.text('Print labels'));
+    await t.pump();
+    await t.pump();
+    expect(bt.writes, 1);
+    expect(find.text('Sending 1 of 3'), findsOneWidget);
+    await t.pump(ThermalPrinter.feedTime(60) - const Duration(milliseconds: 10));
+    expect(bt.writes, 1);
+    await t.pump(const Duration(milliseconds: 20));
+    expect(bt.writes, 2);
+    await t.pumpAndSettle();
+    expect(bt.writes, 3);
+  });
+
   testWidgets('DC MP30 is known as a label printer: first in the list and chosen', (t) async {
     const mp30 = (name: 'MP30-0037', mac: 'DC:0D:30:00:00:37');
     final bt = FakeBt(devices: [phone, mp30]);
