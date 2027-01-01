@@ -116,6 +116,8 @@ class _Body extends ConsumerWidget {
     ];
     final more = <MoreAction>[
       if (can(Permissions.shipmentRead)) const MoreAction('Track Shipment', Icons.search, '/track', AppColors.cyan),
+      if (can(Permissions.shipmentRead))
+        const MoreAction('Scan & Count', Icons.pin_outlined, '/scan-count', AppColors.primary),
       if (scan.inScan) const MoreAction('Quick In-scan', Icons.qr_code_scanner, '/quick-scan/in', AppColors.green),
       if (scan.outScan) const MoreAction('Quick Out Scan', Icons.outbox_outlined, '/quick-scan/out', AppColors.orange),
       if (can(Permissions.manifestDispatch))

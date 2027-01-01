@@ -18,6 +18,7 @@ import 'features/loading_sheet/presentation/loading_sheets_page.dart';
 import 'features/loading_sheet/presentation/new_loading_sheet_page.dart';
 import 'features/pod/presentation/pod_page.dart';
 import 'features/quick_scan/presentation/quick_scan_page.dart';
+import 'features/quick_scan/presentation/scan_count_page.dart';
 import 'features/shell/app_shell.dart';
 import 'features/shipments/presentation/bookings_list_page.dart';
 import 'features/shipments/presentation/shipment_detail_page.dart';
@@ -148,6 +149,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/quick-scan/out',
         builder: (_, _) => const QuickScanPage(mode: QuickScanMode.outScan),
       ),
+      GoRoute(path: '/scan-count', builder: (_, _) => const ScanCountPage()),
       GoRoute(path: '/vendor/earnings', builder: (_, _) => const VendorEarningsPage()),
       GoRoute(path: '/wallet', builder: (_, _) => const WalletPage()),
       GoRoute(path: '/wallet/recharge', builder: (_, _) => const WalletRechargePage()),

@@ -250,6 +250,7 @@ const _pages = [
   '/pod?shipmentId=s1',
   '/quick-scan/in',
   '/quick-scan/out',
+  '/scan-count',
   '/wallet',
   '/wallet/recharge',
   '/wallet/transactions',
