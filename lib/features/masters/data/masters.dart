@@ -5,6 +5,23 @@ import '../../../core/network/api_client.dart';
 import '../../../core/network/api_response.dart';
 import '../../auth/application/auth_controller.dart';
 
+/// Branch type of a Vendor (the web's "Pickup Delivery Partner").
+const vendorBranchType = 'PICKUP_DELIVERY_PARTNER';
+
+/// A vendor's code is never shown, only its name (web: `shownBranchCode`).
+/// Returns [code] for other branches, CPs and hubs; null for a vendor, or when the
+/// branch type is not known yet ([knownType] false).
+String? shownBranchCode(String? code, {required String? branchType, bool knownType = true}) {
+  if (!knownType || branchType == vendorBranchType) return null;
+  return (code == null || code.isEmpty) ? null : code;
+}
+
+/// `Name (CODE)` like the web, or just `Name` for a vendor.
+String branchNameWithCode(Branch b) => switch (shownBranchCode(b.code, branchType: b.type)) {
+  final c? => '${b.name} ($c)',
+  null => b.name,
+};
+
 class Branch {
   const Branch({
     required this.id,
@@ -27,6 +44,8 @@ class Branch {
   final String? assignedHubId;
 
   bool get isHub => type == 'HUB';
+
+  bool get isVendor => type == vendorBranchType;
 
   String get label => city == null ? name : '$name, $city';
 

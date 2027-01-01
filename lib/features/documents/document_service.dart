@@ -194,9 +194,9 @@ class DocumentService {
     final charges = results[4] as Map<String, dynamic>?;
 
     final mode = modes.where((m) => m.id == s.paymentModeId).firstOrNull;
-    // The web labels branches and payment modes `Name (CODE)`.
+    // The web labels branches and payment modes `Name (CODE)`; a vendor by name only.
     String? branch(String? id) => switch (branches[id]) {
-      final b? => '${b.name} (${b.code})',
+      final b? => branchNameWithCode(b),
       _ => null,
     };
     String withPincode(String label, String? pincode) => pincode == null ? label : '$label - $pincode';

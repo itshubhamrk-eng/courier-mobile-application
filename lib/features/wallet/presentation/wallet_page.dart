@@ -151,7 +151,7 @@ class _Body extends ConsumerWidget {
               ),
               const SizedBox(height: 4),
               Text(
-                [s.walletNumber, ?s.branchCode].join(' · '),
+                [s.walletNumber, ?walletBranchCode(s, ref.watch(branchNamesProvider).value)].join(' · '),
                 style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
               ),
               const SizedBox(height: 18),
@@ -343,4 +343,11 @@ class _Grid extends StatelessWidget {
       );
     },
   );
+}
+
+/// The wallet's branch code for the header: hidden for a vendor, and until the branch
+/// directory says what type the branch is.
+String? walletBranchCode(WalletSummary s, Map<String, Branch>? branches) {
+  final b = branches?[s.branchId];
+  return shownBranchCode(s.branchCode, branchType: b?.type, knownType: b != null);
 }

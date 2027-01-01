@@ -6,15 +6,12 @@ import '../../../core/network/api_response.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../masters/data/masters.dart';
 
-/// Branch type of a Vendor (the web's "Pickup Delivery Partner").
-const vendorBranchType = 'PICKUP_DELIVERY_PARTNER';
-
 /// The signed-in user works at a Vendor. Read from the branch directory, like the web
 /// (`PartnerContextService`); false while unknown, so the full app shows rather than none.
 final isVendorProvider = Provider<bool>((ref) {
   final branchId = ref.watch(sessionProvider.select((s) => s?.operatingBranchId));
   final branches = ref.watch(branchNamesProvider).value;
-  return branchId != null && branches?[branchId]?.type == vendorBranchType;
+  return branchId != null && branches?[branchId]?.isVendor == true;
 });
 
 class Pickup {
