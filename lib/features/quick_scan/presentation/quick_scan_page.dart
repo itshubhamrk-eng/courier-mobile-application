@@ -219,6 +219,9 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
   /// Why this shipment cannot be scanned here; null when it can.
   String? get _problem {
     final s = _shipment!;
+    if (_mode == QuickScanMode.inScan && s.awaitingPickup && s.status == 'BOOKED') {
+      return 'This shipment is still at the customer. Make a Pickup to my hub manifest for it first.';
+    }
     if (s.status != _mode.requiredStatus) {
       final now = statusStyle(s.status).label;
       return _mode == QuickScanMode.inScan
@@ -243,6 +246,10 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
     final t = _tally!;
     if (_submitting || t.scanned.isEmpty) return;
     String? remarks;
+    if (!t.complete && _mode == QuickScanMode.inScan && _shipment!.awaitingPickup) {
+      _warn('Scan every package label. A parcel from the customer is received only when all are scanned.');
+      return;
+    }
     if (!t.complete) {
       if (_mode == QuickScanMode.outScan && !ref.read(quickScanAccessProvider).raiseException) {
         _warn('Only ${t.scanned.length} of ${t.quantity} packages scanned. Your role cannot record a short out scan.');

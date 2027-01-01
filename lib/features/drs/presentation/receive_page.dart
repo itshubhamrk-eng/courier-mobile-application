@@ -10,6 +10,7 @@ import '../../../core/widgets/scanner_page.dart';
 import '../../../core/widgets/result_animation.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../loading_sheet/data/loading_sheet_repository.dart';
 import '../../loading_sheet/presentation/loading_sheet_detail_page.dart';
 import '../../masters/data/masters.dart';
 import '../data/drs_repository.dart';
@@ -40,6 +41,17 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
   ScanFeedback? _lastScan;
   BulkResult? _result;
 
+  /// What was sent when an answer got lost. The server raises a new shortage ticket each time short
+  /// shipments are sent, so the next try looks first.
+  ///
+  /// [complete]: the fully scanned shipments (by tracking number); only these change once received.
+  /// [unverifiable]: a lost receipt held none of them, so nothing shows whether it was saved. Once
+  /// that has happened, no later receipt makes it checkable.
+  ({Set<String> complete, bool short, bool unverifiable})? _lost;
+
+  /// True when [_result] was read back from the shipments, so a shortage ticket has no number here.
+  bool _ticketUnknown = false;
+
   @override
   void dispose() {
     _scan.dispose();
@@ -59,6 +71,8 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
       _tally ??= ManifestReceiveTally(manifestNumber: data.sheet.number, shipments: data.shipments);
 
   ScanFeedback _check(String raw, SheetWithShipments data) {
+    // What is being sent must not change under it.
+    if (_submitting) return const ScanFeedback('Wait, the receipt is being sent');
     final f = _of(data).scan(raw);
     if (f.ok) setState(() {});
     return f;
@@ -89,6 +103,38 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
     return f;
   }
 
+  /// Shows the result when the lost receipt turns out to be saved. A received shipment is no longer
+  /// Dispatched, or no longer on this manifest (a parcel from the customer leaves it).
+  Future<bool> _showIfSaved(SheetWithShipments data) async {
+    final lost = _lost;
+    if (lost == null || lost.complete.isEmpty) return false;
+    final now = {
+      for (final s in await ref.read(loadingSheetRepositoryProvider).shipmentsOf(data.sheet.id))
+        s.trackingNumber: s.status,
+    };
+    final waiting = lost.complete.where((t) => now[t] == 'DISPATCHED').toList();
+    final received = lost.complete.length - waiting.length;
+    if (received == 0) return false;
+    if (mounted) {
+      setState(() {
+        _ticketUnknown = lost.short;
+        _result = BulkResult(
+          results: [
+            for (final t in waiting)
+              MovementOutcome(
+                reference: t,
+                success: false,
+                message: 'Not received. Open the manifest and scan it again.',
+              ),
+          ],
+          successCount: received,
+          failureCount: waiting.length,
+        );
+      });
+    }
+    return true;
+  }
+
   Future<void> _confirm(SheetWithShipments data) async {
     final t = _of(data);
     if (!t.anyScanned || _submitting) return;
@@ -109,7 +155,29 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
     );
     if (!ok || !mounted) return;
     setState(() => _submitting = true);
+    // What this request holds, fixed before it goes; null while nothing was sent.
+    ({Set<String> complete, bool short})? sent;
     try {
+      if (await _showIfSaved(data) || !mounted) return;
+      if (_lost?.unverifiable ?? false) {
+        final again = await confirmAction(
+          context,
+          title: 'Send again?',
+          message:
+              'The last answer was lost and the app cannot check whether it was saved. The short shipments may '
+              'already have a shortage ticket, and sending again may raise a second one. Check the shortage '
+              'tickets on the web first.',
+          confirmLabel: 'Send again',
+        );
+        if (!again || !mounted) return;
+      }
+      sent = (
+        complete: {
+          for (final s in t.complete)
+            if (s.status == 'DISPATCHED') s.trackingNumber,
+        },
+        short: t.short.isNotEmpty,
+      );
       final result = await ref
           .read(drsRepositoryProvider)
           .inScan(
@@ -124,9 +192,36 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
       if (mounted) setState(() => _result = result);
     } on ApiException catch (e) {
       if (!mounted) return;
-      // In-scan of an already received shipment is refused per shipment by the
-      // server, so retrying after a lost answer cannot double-receive.
-      showSubmitFailure(context, e, title: 'Receipt not saved', scene: ResultScene.inScan);
+      if (!e.outcomeUnknown || (sent == null && _lost == null)) {
+        showSubmitFailure(context, e, title: 'Receipt not saved', scene: ResultScene.inScan);
+        return;
+      }
+      if (sent case final request?) {
+        _lost = (
+          complete: {...?_lost?.complete, ...request.complete},
+          short: request.short || (_lost?.short ?? false),
+          unverifiable: (_lost?.unverifiable ?? false) || (request.short && request.complete.isEmpty),
+        );
+        try {
+          if (await _showIfSaved(data)) return;
+        } on ApiException {
+          // No signal yet: the next Confirm looks again.
+        }
+        if (!mounted) return;
+      }
+      showSubmitFailure(
+        context,
+        ApiException(
+          ApiErrorKind.network,
+          _lost!.unverifiable
+              ? 'The connection dropped. The receipt and its shortage ticket may already be saved, and the app cannot '
+                    'check it. Check the shortage tickets on the web before you confirm again.'
+              : 'The connection dropped. The receipt may already be saved. When you have signal, press Confirm receipt '
+                    'again: the app checks before it sends anything.',
+        ),
+        title: 'Receipt not confirmed',
+        scene: ResultScene.inScan,
+      );
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -168,7 +263,11 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
       appBar: AppBar(title: Text(data.value?.sheet.number ?? 'Receive')),
       body: ResponsiveBody(
         child: switch (data) {
-          AsyncData(:final value) when _result != null => _ResultView(result: _result!, shipments: value.shipments),
+          AsyncData(:final value) when _result != null => _ResultView(
+            result: _result!,
+            shipments: value.shipments,
+            ticketUnknown: _ticketUnknown,
+          ),
           AsyncData(:final value) => _body(value, branches),
           AsyncError(:final error) => ErrorView(
             error: error,
@@ -238,7 +337,7 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
                         style: TextStyle(color: AppColors.textSecondary, fontSize: 12, letterSpacing: 1),
                       ),
                       Text(
-                        branches[value.sheet.bookingBranchId]?.label ?? '–',
+                        value.sheet.fromLabel(branches) ?? '–',
                         style: const TextStyle(color: AppColors.textPrimary, fontSize: 18, fontWeight: FontWeight.w800),
                       ),
                       const SizedBox(height: 14),
@@ -295,7 +394,8 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
                       color: AppColors.teal,
                     ),
                   ),
-                  if (t.anyScanned) TextButton(onPressed: () => _clearScans(t), child: const Text('Clear scans')),
+                  if (t.anyScanned)
+                    TextButton(onPressed: _submitting ? null : () => _clearScans(t), child: const Text('Clear scans')),
                 ],
               ),
               for (final s in value.shipments)
@@ -350,10 +450,13 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
 }
 
 class _ResultView extends StatelessWidget {
-  const _ResultView({required this.result, required this.shipments});
+  const _ResultView({required this.result, required this.shipments, this.ticketUnknown = false});
 
   final BulkResult result;
   final List<ShipmentSummary> shipments;
+
+  /// Short shipments were sent, but the answer with the ticket number was lost.
+  final bool ticketUnknown;
 
   /// The server names each result by its AWB; people know the shipment no.
   String _displayNo(String reference) =>
@@ -367,7 +470,7 @@ class _ResultView extends StatelessWidget {
       ResultSceneView(
         ResultScene.inScan,
         // Short shipments were left Dispatched: not a clean success even when nothing failed.
-        result.shortageTicket != null
+        result.shortageTicket != null || ticketUnknown
             ? ResultKind.warning
             : ResultKind.ofCounts(ok: result.successCount, failed: result.failureCount),
       ),
@@ -377,11 +480,13 @@ class _ResultView extends StatelessWidget {
         textAlign: TextAlign.center,
         style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
       ),
-      if (result.shortageTicket != null)
+      if (result.shortageTicket != null || ticketUnknown)
         Padding(
           padding: const EdgeInsets.only(top: 8),
           child: Text(
-            'Shortage ticket ${result.shortageTicket} raised. Short shipments stay Dispatched and are on the Short Shipment Report.',
+            result.shortageTicket == null
+                ? 'Short shipments stay Dispatched and are on the Short Shipment Report. Find their shortage ticket on the web.'
+                : 'Shortage ticket ${result.shortageTicket} raised. Short shipments stay Dispatched and are on the Short Shipment Report.',
             textAlign: TextAlign.center,
             style: const TextStyle(color: AppColors.danger),
           ),

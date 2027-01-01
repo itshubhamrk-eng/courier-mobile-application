@@ -99,7 +99,7 @@ class LoadingSheetTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final branches = ref.watch(branchNamesProvider).value ?? const {};
+    final branches = ref.watch(branchNamesProvider).value ?? const <String, Branch>{};
     final to = branches[sheet.deliveryBranchId]?.label ?? '–';
     final color = statusStyle(sheet.status).color;
     return AccentCard(
@@ -110,7 +110,7 @@ class LoadingSheetTile extends ConsumerWidget {
       onTap: onTap ?? () => context.push('/loading-sheets/${sheet.id}'),
       children: [
         Text(
-          'To $to',
+          sheet.pickupToHub ? 'Pickup to my hub · From ${sheet.fromLabel(branches) ?? '–'}' : 'To $to',
           style: const TextStyle(color: AppColors.textSecondary, fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: 8),

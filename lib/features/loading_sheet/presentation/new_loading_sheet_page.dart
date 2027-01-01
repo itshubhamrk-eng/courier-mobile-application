@@ -57,6 +57,9 @@ typedef _Trip = ({
 ///
 /// A pickup / delivery partner login loads by scanning only: every package of a shipment must
 /// be scanned (no hand ticks, no Select all, typed codes are package labels) before create.
+///
+/// At a hub it also makes "Pickup to my hub" manifests ([_NewLoadingSheetPageState._pickup]):
+/// driver and vehicle optional, no out scan, dispatched by the server as it is created.
 class NewLoadingSheetPage extends ConsumerStatefulWidget {
   const NewLoadingSheetPage({super.key});
 
@@ -71,6 +74,9 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
   bool _loading = true;
   Object? _error;
   int _generation = 0;
+
+  /// "Pickup to my hub" (hubs only): parcels booked at the customer, brought to this hub.
+  bool _pickup = false;
 
   final _scan = TextEditingController();
   final _scanFocus = FocusNode();
@@ -146,7 +152,8 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
       _error = null;
     });
     try {
-      final list = await ref.read(loadingSheetRepositoryProvider).stock(branchId: _branchId);
+      final repo = ref.read(loadingSheetRepositoryProvider);
+      final list = await (_pickup ? repo.awaitingPickup(hubId: _branchId) : repo.stock(branchId: _branchId));
       if (!mounted || generation != _generation) return;
       final ids = list.map((s) => s.id).toSet();
       setState(() {
@@ -160,6 +167,24 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
     } finally {
       if (mounted && generation == _generation) setState(() => _loading = false);
     }
+  }
+
+  void _setPickup(bool v) {
+    if (v == _pickup || _submitting) return;
+    setState(() {
+      _pickup = v;
+      // Another list altogether: nothing ticked or scanned carries over.
+      _stock = const [];
+      _selected.clear();
+      // Every piece is about out scan, which a pickup manifest does not have.
+      _session = ManifestScanSession();
+      _lastScan = null;
+      _scan.clear();
+      _filter = '';
+      _tried = false;
+    });
+    if (!v) _loadEveryPiece();
+    _loadStock();
   }
 
   void _deselect(String id) {
@@ -217,7 +242,8 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
     // hub staff who out scan), a label that names a waiting shipment is a scan, not a hand tick.
     final scanned =
         _partner ||
-        (ref.read(quickScanAccessProvider).outScan &&
+        (!_pickup &&
+            ref.read(quickScanAccessProvider).outScan &&
             _stock.any(
               (s) => matchesScan(trackingNumber: s.trackingNumber, shipmentNumber: s.shipmentNumber, raw: code),
             ));
@@ -255,6 +281,10 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
       final detail = await ref.read(shipmentRepositoryProvider).byAwb(raw);
       if (!mounted) return;
       final s = ShipmentSummary.fromJson(detail.raw);
+      if (s.awaitingPickup && s.status == 'BOOKED' && !_pickup) {
+        _tell('${s.displayNo} is still at the customer. Bring it in with Pickup to my hub first.', ok: false);
+        return;
+      }
       final status = s.status.replaceAll('_', ' ').toLowerCase();
       _tell('${s.displayNo} is $status and not waiting here.', ok: false);
     } on ApiException catch (e) {
@@ -308,9 +338,13 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
     _hireCharge.clear();
   });
 
-  String? get _driverNameError => _tried ? driverNameError(_driverName.text) : null;
-  String? get _driverMobileError =>
-      _tried && !validDriverMobile(_driverMobile.text) ? 'Enter a valid contact no. (7–20 digits).' : null;
+  /// A pickup manifest needs no driver; what is typed must still be valid.
+  bool get _driverNameBad => !(_pickup && _driverName.text.trim().isEmpty) && driverNameError(_driverName.text) != null;
+  bool get _driverMobileBad =>
+      !(_pickup && _driverMobile.text.trim().isEmpty) && !validDriverMobile(_driverMobile.text);
+
+  String? get _driverNameError => _tried && _driverNameBad ? driverNameError(_driverName.text) : null;
+  String? get _driverMobileError => _tried && _driverMobileBad ? 'Enter a valid contact no. (7–20 digits).' : null;
 
   String _wrongLaneText(List<ShipmentSummary> wrong) {
     final numbers = wrong.map((s) => s.displayNo).toList();
@@ -402,6 +436,59 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
       } else {
         await _loadStock();
       }
+    }
+  }
+
+  /// "Pickup to my hub". The server dispatches it at once; it is then received by package scans.
+  Future<void> _createPickup() async {
+    final picked = _picked;
+    if (_submitting || picked.isEmpty) return;
+    setState(() => _tried = true);
+    if (_driverNameBad || _driverMobileBad) {
+      showWarning(context, 'Correct the highlighted fields first.');
+      return;
+    }
+    final vehicle = _vehicle;
+    final ok = await confirmAction(
+      context,
+      title: 'Create pickup manifest?',
+      message:
+          '${picked.length} shipments from the customer to your hub${vehicle == null ? '' : ', vehicle ${vehicle.number}'}.\n\n'
+          'It is dispatched at once. When the parcels arrive, scan every package on Manifest Receive.',
+      confirmLabel: 'Create',
+    );
+    if (!ok || !mounted) return;
+    setState(() => _submitting = true);
+    try {
+      final sheet = await ref
+          .read(loadingSheetRepositoryProvider)
+          .createPickup(
+            hubId: _branchId,
+            shipmentIds: picked.map((s) => s.id).toList(),
+            driverName: _driverName.text,
+            driverMobile: _driverMobile.text,
+            vehicleId: vehicle?.id,
+            hireCharge: vehicle?.hired ?? false ? num.tryParse(_hireCharge.text.trim()) : null,
+          );
+      if (!mounted) return;
+      ref.invalidate(loadingSheetsProvider);
+      showSubmitSuccess(
+        context,
+        'Pickup manifest ${sheet.number} created and dispatched. Receive it on Manifest Receive.',
+        title: 'Manifest created',
+      );
+      _afterCreate();
+      await _loadStock();
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      if (e.outcomeUnknown) {
+        // If it was saved, its parcels are no longer waiting, so the reloaded list shows the truth.
+        showWarning(context, 'No answer from the server. Parcels already on the manifest leave this list.');
+      } else {
+        showSubmitFailure(context, e, title: 'Manifest not created');
+      }
+      await _loadStock();
     }
   }
 
@@ -688,7 +775,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
   String _scannedLabel(String id) {
     final t = _session.tallyOf(id);
     // Hub staff out scan by package, so a partly scanned shipment shows how far it got.
-    final counts = _session.everyPiece || ref.watch(quickScanAccessProvider).outScan;
+    final counts = _session.everyPiece || (!_pickup && ref.watch(quickScanAccessProvider).outScan);
     return counts && t != null && !t.complete ? 'Scanned ${t.scanned.length} of ${t.quantity}' : 'Scanned';
   }
 
@@ -734,15 +821,21 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
     final vehicles = ref.watch(vehiclesProvider);
     final list = _vehicles();
     final vehicle = _vehicle;
-    final wrong = wrongLane(picked, _destination?.id);
+    final wrong = _pickup ? const <ShipmentSummary>[] : wrongLane(picked, _destination?.id);
     final options = destinationOptions(branches.values, _branchId);
+    final star = _pickup ? '(optional)' : '*';
     return SectionCard(
-      title: 'Vendor, driver and vehicle',
+      title: _pickup ? 'Driver and vehicle' : 'Vendor, driver and vehicle',
       icon: Icons.assignment_outlined,
       color: AppColors.teal,
       children: [
         // A failed refresh keeps the list already loaded; only a first load that failed shows the error.
-        if (branchState.hasError && !branchState.hasValue)
+        if (_pickup)
+          Text(
+            'From the customer to ${branches[_branchId]?.label ?? 'your hub'} (your hub)',
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          )
+        else if (branchState.hasError && !branchState.hasValue)
           ErrorView(error: branchState.error!, onRetry: () => ref.invalidate(branchDirectoryProvider))
         else
           DestinationField(
@@ -768,7 +861,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
           textCapitalization: TextCapitalization.words,
           onChanged: (_) => _tried ? setState(() {}) : null,
           decoration: InputDecoration(
-            labelText: 'Driver name *',
+            labelText: 'Driver name $star',
             hintText: 'Enter driver name',
             counterText: '',
             errorText: _driverNameError,
@@ -785,7 +878,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
           ],
           onChanged: (_) => _tried ? setState(() {}) : null,
           decoration: InputDecoration(
-            labelText: 'Driver contact no. *',
+            labelText: 'Driver contact no. $star',
             hintText: 'e.g. 9876543210',
             errorText: _driverMobileError,
           ),
@@ -799,11 +892,12 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
             initialValue: list.any((v) => v.id == _vehicleId) ? _vehicleId : null,
             isExpanded: true,
             decoration: InputDecoration(
-              labelText: 'Vehicle *',
+              labelText: 'Vehicle $star',
               hintText: vehicles.isLoading ? 'Loading vehicles…' : 'Select vehicle',
-              errorText: _tried && vehicle == null ? 'Choose a vehicle.' : null,
+              errorText: _tried && !_pickup && vehicle == null ? 'Choose a vehicle.' : null,
             ),
             items: [
+              if (_pickup) const DropdownMenuItem(child: Text('No vehicle')),
               for (final v in list)
                 DropdownMenuItem(
                   value: v.id,
@@ -871,7 +965,8 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
 
   @override
   Widget build(BuildContext context) {
-    final canDispatch = ref.watch(sessionProvider)?.can(Permissions.manifestDispatch) ?? false;
+    // A pickup manifest is dispatched by the server as it is created: no trip, no second step.
+    final canDispatch = !_pickup && (ref.watch(sessionProvider)?.can(Permissions.manifestDispatch) ?? false);
     final partner = ref.watch(isVendorProvider);
     // A partner always scans every package; the switch is not shown to them.
     if (partner) _session.everyPiece = true;
@@ -883,7 +978,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
     final weight = picked.any((x) => x.actualWeight == null)
         ? null
         : picked.fold<num>(0, (s, x) => s + x.actualWeight!);
-    final wrong = wrongLane(picked, _destination?.id);
+    final wrong = _pickup ? const <ShipmentSummary>[] : wrongLane(picked, _destination?.id);
     final allVisibleTicked = visible.isNotEmpty && visible.every((s) => _selected.contains(s.id));
     final waiting = _filter.trim().isEmpty ? '${_stock.length} waiting' : '${visible.length} of ${_stock.length} match';
 
@@ -921,6 +1016,19 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
               child: ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
+                  if (ref.watch(atHubProvider) && !partner) ...[
+                    SegmentedButton<bool>(
+                      key: const ValueKey('manifest-kind'),
+                      showSelectedIcon: false,
+                      segments: const [
+                        ButtonSegment(value: false, label: Text('Send out')),
+                        ButtonSegment(value: true, label: Text('Pickup to my hub')),
+                      ],
+                      selected: {_pickup},
+                      onSelectionChanged: (s) => _setPickup(s.first),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
                   // Vendor/destination, driver and vehicle first, then the shipments.
                   _panel(branches, branchState, picked),
                   if (canDispatch) ...[const SizedBox(height: 12), _tripDetails()],
@@ -951,7 +1059,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
                       ),
                     ],
                   ),
-                  if (ref.watch(quickScanAccessProvider).outScan && !partner)
+                  if (ref.watch(quickScanAccessProvider).outScan && !partner && !_pickup)
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
                       dense: true,
@@ -989,10 +1097,12 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
                   else if (_error != null)
                     ErrorView(error: _error!, onRetry: _loadStock)
                   else if (_stock.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 24),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 24),
                       child: Text(
-                        'Nothing waiting. Every shipment here is already on a manifest or DRS.',
+                        _pickup
+                            ? 'No parcel waiting at a customer. Book one with Booked at: Customer.'
+                            : 'Nothing waiting. Every shipment here is already on a manifest or DRS.',
                         textAlign: TextAlign.center,
                       ),
                     )
@@ -1057,7 +1167,9 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
                     ] else
                       FilledButton.icon(
                         key: const ValueKey('create-manifest'),
-                        onPressed: picked.isEmpty || _submitting || wrong.isNotEmpty ? null : _create,
+                        onPressed: picked.isEmpty || _submitting || wrong.isNotEmpty
+                            ? null
+                            : (_pickup ? _createPickup : _create),
                         icon: _submitting
                             ? const SizedBox(
                                 width: 20,
@@ -1070,7 +1182,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
                               ? 'Creating…'
                               : picked.isEmpty
                               ? 'Select shipments first'
-                              : 'Create manifest (${picked.length})',
+                              : '${_pickup ? 'Create pickup' : 'Create'} manifest (${picked.length})',
                         ),
                       ),
                   ],

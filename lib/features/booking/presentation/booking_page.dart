@@ -438,7 +438,8 @@ class _BookingPageState extends ConsumerState<BookingPage> {
       showWarning(context, error);
       return;
     }
-    final d = _d;
+    // Only a hub can book a parcel that is still at the customer.
+    final d = _d.atCustomer && !ref.read(atHubProvider) ? _d.copyWith(atCustomer: false) : _d;
     if (d.serviceTypeId == null) {
       showWarning(context, 'Could not price this service.');
       return;
@@ -683,6 +684,31 @@ class _BookingPageState extends ConsumerState<BookingPage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _sectionHeader('BATCH · KEPT FOR EVERY PARCEL'),
+          if (ref.watch(atHubProvider))
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text('Booked at', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                  const SizedBox(height: 4),
+                  QuickSegment<bool>(
+                    key: const ValueKey('booked-at'),
+                    options: const [(false, 'Hub'), (true, 'Customer')],
+                    value: d.atCustomer,
+                    onChanged: (v) => _set((d) => d.copyWith(atCustomer: v)),
+                  ),
+                  if (d.atCustomer)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 4),
+                      child: Text(
+                        'Parcel is still at the customer. Bring it in with a Pickup to my hub manifest.',
+                        style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                      ),
+                    ),
+                ],
+              ),
+            ),
           _field(
             _F.client,
             'Credit client (optional)',

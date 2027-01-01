@@ -34,6 +34,7 @@ void main() {
     late List<RequestOptions> previews;
     late List<RequestOptions> links;
     late bool timeoutOnCreate;
+    var branchType = 'BRANCH';
     var noRate = false;
     var hiddenByServer = false;
 
@@ -50,7 +51,7 @@ void main() {
             status: 200,
             body: ok({
               'content': [
-                {'id': 'branch-1', 'name': 'Pune', 'code': 'PUN', 'postalCode': '411001'},
+                {'id': 'branch-1', 'name': 'Pune', 'code': 'PUN', 'postalCode': '411001', 'branchType': branchType},
               ],
             }),
           );
@@ -167,8 +168,10 @@ void main() {
       WidgetTester tester, {
       BookingDraft? draft,
       bool servicesFail = false,
+      String type = 'BRANCH',
       List<String> roles = const ['BOOKING_OPERATOR'],
     }) async {
+      branchType = type;
       hiddenByServer = false;
       noRate = false;
       creates = [];
@@ -266,6 +269,37 @@ void main() {
       await tester.pump(const Duration(seconds: 7));
       await tester.pumpAndSettle();
       expect(find.text('Reprint'), findsNothing);
+    });
+
+    testWidgets('hub: Booked at Customer is sent and kept for the next parcel; Hub sends nothing', (tester) async {
+      final container = await open(tester, type: 'HUB');
+      await type(tester, 'consignor', 'Asha');
+      await tester.tap(find.text('Paid'));
+      await fillParcel(tester);
+      await tapBook(tester);
+      expect((creates.single.data as Map).containsKey('bookedAt'), isFalse);
+
+      await tester.ensureVisible(find.byKey(const ValueKey('booked-at')));
+      await tester.tap(find.text('Customer'));
+      await tester.pumpAndSettle();
+      await fillParcel(tester);
+      await tapBook(tester);
+      expect((creates.last.data as Map)['bookedAt'], 'CUSTOMER');
+      expect(container.read(bookingDraftProvider).atCustomer, isTrue);
+      await tester.pump(const Duration(seconds: 7));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('branch: no Booked at choice, and a left-over Customer is never sent', (tester) async {
+      await open(tester, draft: const BookingDraft(atCustomer: true));
+      expect(find.byKey(const ValueKey('booked-at')), findsNothing);
+      await type(tester, 'consignor', 'Asha');
+      await tester.tap(find.text('Paid'));
+      await fillParcel(tester);
+      await tapBook(tester);
+      expect((creates.single.data as Map).containsKey('bookedAt'), isFalse);
+      await tester.pump(const Duration(seconds: 7));
+      await tester.pumpAndSettle();
     });
 
     testWidgets('no client: PAID / TO_PAY is required; picking a client hides it and uses the client\'s mode', (

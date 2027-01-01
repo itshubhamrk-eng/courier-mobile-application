@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/format.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_response.dart';
+import '../../auth/application/auth_controller.dart';
 
 class Branch {
   const Branch({
@@ -113,6 +114,12 @@ final mastersRepositoryProvider = Provider<MastersRepository>((ref) => MastersRe
 
 /// Cached for the session: masters change rarely; pull to refresh invalidates.
 final branchDirectoryProvider = FutureProvider<List<Branch>>((ref) => ref.watch(mastersRepositoryProvider).branches());
+
+/// The signed-in branch is a hub.
+final atHubProvider = Provider<bool>((ref) {
+  final branches = ref.watch(branchNamesProvider).value ?? const <String, Branch>{};
+  return branches[ref.watch(sessionProvider)?.operatingBranchId]?.isHub ?? false;
+});
 
 final branchNamesProvider = FutureProvider<Map<String, Branch>>((ref) async {
   final list = await ref.watch(branchDirectoryProvider.future);

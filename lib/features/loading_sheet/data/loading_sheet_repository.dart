@@ -26,6 +26,8 @@ class LoadingSheet {
     this.driverMobile,
     this.remarks,
     this.outScannedCount,
+    this.pickupToHub = false,
+    this.pickupFromName,
   });
 
   final String id;
@@ -52,6 +54,15 @@ class LoadingSheet {
   /// How many shipments the server out-scanned on create; null when it did not say.
   final int? outScannedCount;
 
+  /// A "Pickup to my hub" manifest: parcels booked at the customer, brought to the hub that booked them.
+  final bool pickupToHub;
+
+  /// The customers a pickup manifest collects from, joined by the server.
+  final String? pickupFromName;
+
+  /// Shown as From: the customers of a pickup manifest, else the branch it left from.
+  String? fromLabel(Map<String, Branch> branches) => manifestFrom(pickupFromName, bookingBranchId, branches);
+
   bool get isOpen => status == 'CREATED';
 
   factory LoadingSheet.fromJson(Map<String, dynamic> j) => LoadingSheet(
@@ -72,7 +83,15 @@ class LoadingSheet {
     driverMobile: jStr(j['driverMobile']),
     remarks: jStr(j['remarks']),
     outScannedCount: jInt(j['outScannedCount']),
+    pickupToHub: j['pickupToHub'] == true,
+    pickupFromName: jStr(j['pickupFromName']),
   );
+}
+
+/// A manifest's From: a pickup manifest's customers when the server named them, else its branch.
+String? manifestFrom(String? pickupFromName, String? bookingBranchId, Map<String, Branch> branches) {
+  final customers = pickupFromName?.trim() ?? '';
+  return customers.isNotEmpty ? customers : branches[bookingBranchId]?.label;
 }
 
 /// Statuses a shipment can be loaded from (`ShipmentStatus`).
@@ -117,9 +136,55 @@ class LoadingSheetRepository {
       'currentLocationId': branchId,
       'status': loadableStatuses.toList(),
       'flowType': 'STANDARD',
+      // Parcels still at the customer never go on a normal manifest.
+      'awaitingPickup': false,
       'sort': 'createdDate,asc',
     },
     parseItem: ShipmentSummary.fromJson,
+  );
+
+  /// Parcels [hubId] booked at the customer, still to be picked up. Filtered again here: a server
+  /// without the feature ignores `awaitingPickup` and would answer with every booking of the hub.
+  Future<List<ShipmentSummary>> awaitingPickup({required String hubId}) async {
+    final list = await _api.getAll(
+      '/api/v1/shipments',
+      query: {
+        'bookingBranchId': hubId,
+        'status': 'BOOKED',
+        'awaitingPickup': true,
+        'flowType': 'STANDARD',
+        'sort': 'createdDate,asc',
+      },
+      parseItem: ShipmentSummary.fromJson,
+    );
+    return list.where((s) => s.awaitingPickup && s.manifestId == null).toList();
+  }
+
+  /// "Pickup to my hub": from [hubId]'s customers to [hubId]. The server dispatches it at once.
+  /// Driver and vehicle are optional. Not idempotent, as [create].
+  Future<LoadingSheet> createPickup({
+    required String hubId,
+    required List<String> shipmentIds,
+    String driverName = '',
+    String driverMobile = '',
+    String? vehicleId,
+    num? hireCharge,
+  }) => _api.post(
+    '/api/v1/manifests',
+    body: {
+      'bookingBranchId': hubId,
+      'deliveryBranchId': hubId,
+      'deliveryMode': 'BRANCH_DELIVERY',
+      'shipmentIds': shipmentIds,
+      'hubTransfer': false,
+      'pickupToHub': true,
+      'flowType': 'STANDARD',
+      if (driverName.trim().isNotEmpty) 'driverName': driverName.trim(),
+      if (driverMobile.trim().isNotEmpty) 'driverMobile': driverMobile.trim(),
+      'vehicleId': ?vehicleId,
+      'hireCharge': ?hireCharge,
+    },
+    parse: (d) => LoadingSheet.fromJson(jMap(d)),
   );
 
   /// Not idempotent: never call twice for one selection without checking the

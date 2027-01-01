@@ -33,6 +33,7 @@ class BookingDraft {
     this.serviceTypeId,
     this.pickupId,
     this.pickupNo,
+    this.atCustomer = false,
     // ignore: prefer_initializing_formals -- a named parameter cannot be private.
   }) : _eway = eway;
 
@@ -65,6 +66,10 @@ class BookingDraft {
   /// Set when booking a vendor pickup; the shipment is linked back to it.
   final String? pickupId;
   final String? pickupNo;
+
+  /// Booked at Customer: a hub books a parcel still at the customer's premises. Hub bookings only;
+  /// kept for the whole batch.
+  final bool atCustomer;
 
   EwayInput get eway => _eway ?? EwayInput(invoiceDate: _today());
 
@@ -99,6 +104,7 @@ class BookingDraft {
     parcelType: parcelType,
     eway: EwayInput(invoiceDate: _today(), consignorGstin: eway.consignorGstin),
     serviceTypeId: serviceTypeId,
+    atCustomer: atCustomer,
   );
 
   /// `POST /shipments` body, as the web Quick Booking sends it.
@@ -141,6 +147,8 @@ class BookingDraft {
       'invoiceNumber': invoiceNumberText(invoices),
       'deliveryType': 'DOOR',
       if (pickupId != null) 'pickupId': pickupId,
+      // Left out otherwise: the server takes it as HUB.
+      if (atCustomer) 'bookedAt': 'CUSTOMER',
     };
   }
 
@@ -167,6 +175,7 @@ class BookingDraft {
     Object? serviceTypeId = _keep,
     Object? pickupId = _keep,
     Object? pickupNo = _keep,
+    bool? atCustomer,
   }) => BookingDraft(
     clientId: clientId == _keep ? this.clientId : clientId as String?,
     clientName: clientName ?? this.clientName,
@@ -190,6 +199,7 @@ class BookingDraft {
     serviceTypeId: serviceTypeId == _keep ? this.serviceTypeId : serviceTypeId as String?,
     pickupId: pickupId == _keep ? this.pickupId : pickupId as String?,
     pickupNo: pickupNo == _keep ? this.pickupNo : pickupNo as String?,
+    atCustomer: atCustomer ?? this.atCustomer,
   );
 }
 
