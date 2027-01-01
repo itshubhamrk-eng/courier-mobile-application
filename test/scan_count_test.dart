@@ -106,7 +106,7 @@ void main() {
     expect(find.text('1 / 3'), findsOneWidget);
     await scan(t, 'AWB100-003');
     expectTotals(1, 2);
-    expect(find.text('Not scanned: 2'), findsOneWidget);
+    expect(t2(const Key('count-missing')), '1');
     final before = calls.length;
     await scan(t, 'AWB100-003');
     expectTotals(1, 2);
@@ -114,6 +114,46 @@ void main() {
     await scan(t, 'AWB200-001');
     expectTotals(2, 3);
     expect(calls.every((c) => c.startsWith('GET')), isTrue, reason: 'counting changes nothing on the server');
+  });
+
+  testWidgets('shows the shipment being scanned and each of its labels, scanned or not', (t) async {
+    await open(t);
+    await scan(t, 'AWB100-001');
+    final now = find.byKey(const Key('now-scanning'));
+    Finder inNow(Key group, String label) => find.descendant(
+      of: find.descendant(of: now, matching: find.byKey(group)),
+      matching: find.text(label),
+    );
+    const missing = Key('labels-missing'), scanned = Key('labels-scanned');
+    expect(find.descendant(of: now, matching: find.text('1059175')), findsOneWidget);
+    expect(find.descendant(of: now, matching: find.text('Sai Medicals · Pune')), findsOneWidget);
+    expect(inNow(scanned, '1059175-001'), findsOneWidget);
+    expect(inNow(missing, '1059175-002'), findsOneWidget);
+    expect(inNow(missing, '1059175-003'), findsOneWidget);
+    await scan(t, 'AWB100-003');
+    expect(inNow(scanned, '1059175-003'), findsOneWidget);
+    expect(inNow(missing, '1059175-003'), findsNothing);
+
+    // The next shipment takes its place; the unfinished one still names its missing label.
+    await scan(t, 'AWB200-001');
+    expect(find.descendant(of: now, matching: find.text('1059176')), findsOneWidget);
+    expect(find.text('Not scanned: 1059175-002'), findsOneWidget);
+    expect(t2(const Key('count-missing')), '1');
+
+    // A label of it again, even one already counted, brings it back.
+    await scan(t, 'AWB100-001');
+    expect(find.descendant(of: now, matching: find.text('1059175')), findsOneWidget);
+  });
+
+  testWidgets('tapping an earlier shipment opens all its labels', (t) async {
+    await open(t);
+    await scan(t, 'AWB100-001');
+    await scan(t, 'AWB200-001');
+    expect(find.text('1059175-003'), findsNothing);
+    await t.tap(find.text('1059175'));
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.text('1059175-003'));
+    expect(find.text('1059175-001'), findsOneWidget);
   });
 
   testWidgets('labels scanned while the first lookup is still running all count once', (t) async {

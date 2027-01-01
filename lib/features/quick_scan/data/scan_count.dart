@@ -3,21 +3,21 @@ import 'package_tally.dart';
 /// Shipments and packages counted from scanned labels. Kept on the phone only: counting
 /// changes nothing on the server.
 class ScanCount {
-  /// Last scanned first.
+  /// The one being scanned first, then the earlier ones.
   final List<PackageTally> shipments = [];
 
   int get packages => shipments.fold(0, (n, t) => n + t.scanned.length);
+
+  int get missing => shipments.fold(0, (n, t) => n + t.missing.length);
 
   /// Counts [raw] when it is a label of a shipment already in the count; null when it is not.
   ({PackageTally tally, ScanAck ack})? scan(String raw) {
     for (final t in shipments) {
       final ack = t.scan(raw);
       if (ack == ScanAck.wrongShipment) continue;
-      if (ack == ScanAck.added) {
-        shipments
-          ..remove(t)
-          ..insert(0, t);
-      }
+      shipments
+        ..remove(t)
+        ..insert(0, t);
       return (tally: t, ack: ack);
     }
     return null;

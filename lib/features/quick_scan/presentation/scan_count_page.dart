@@ -13,6 +13,7 @@ import '../../shipments/data/shipment_models.dart';
 import '../../shipments/data/shipment_repository.dart';
 import '../data/package_tally.dart';
 import '../data/scan_count.dart';
+import 'package_label_list.dart';
 
 /// Counts shipments and packages by scanning their labels, for a stock check or before loading.
 /// Nothing is saved: no status changes and the count is gone once the page is left.
@@ -27,6 +28,12 @@ class _ScanCountPageState extends ConsumerState<ScanCountPage> {
   final _input = TextEditingController();
   final _inputFocus = FocusNode();
   var _count = ScanCount();
+
+  /// Receiver and city of each counted shipment, by tracking number.
+  final _details = <String, String>{};
+
+  /// Earlier shipments opened to see all their labels, by tracking number.
+  final _open = <String>{};
   bool _cameraOn = true;
   int _lookups = 0;
   ScanFeedback? _feedback;
@@ -60,6 +67,7 @@ class _ScanCountPageState extends ConsumerState<ScanCountPage> {
     ScanFeedback result;
     try {
       final s = await _find(code);
+      _details[s.trackingNumber] = [s.s('receiverName'), s.s('toCity')].nonNulls.join(' · ');
       final r = count.scanNew(
         code,
         PackageTally(
@@ -113,6 +121,7 @@ class _ScanCountPageState extends ConsumerState<ScanCountPage> {
     if (!yes || !mounted) return;
     setState(() {
       _count = ScanCount();
+      _open.clear();
       _feedback = null;
     });
   }
@@ -173,6 +182,8 @@ class _ScanCountPageState extends ConsumerState<ScanCountPage> {
                 Expanded(child: _Total('Shipments', _count.shipments.length, const Key('count-shipments'))),
                 const SizedBox(width: 10),
                 Expanded(child: _Total('Packages (Qty)', _count.packages, const Key('count-packages'))),
+                const SizedBox(width: 10),
+                Expanded(child: _Total('Not scanned', _count.missing, const Key('count-missing'), warn: true)),
               ],
             ),
           ],
@@ -202,8 +213,26 @@ class _ScanCountPageState extends ConsumerState<ScanCountPage> {
                 message: 'Scan the label on each box. Every box counts once, even if it is scanned again.',
                 icon: Icons.qr_code_scanner,
               ),
-            for (final t in _count.shipments)
-              _CountRow(tally: t, onRemove: () => setState(() => _count.shipments.remove(t))),
+            for (final (i, t) in _count.shipments.indexed) ...[
+              if (i == 1)
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(2, 12, 2, 6),
+                  child: Text('Scanned before', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+                ),
+              _CountCard(
+                key: i == 0 ? const Key('now-scanning') : ValueKey(t.trackingNumber),
+                tally: t,
+                details: _details[t.trackingNumber] ?? '',
+                current: i == 0,
+                open: i == 0 || _open.contains(t.trackingNumber),
+                onTap: i == 0
+                    ? null
+                    : () => setState(() {
+                        if (!_open.remove(t.trackingNumber)) _open.add(t.trackingNumber);
+                      }),
+                onRemove: () => setState(() => _count.shipments.remove(t)),
+              ),
+            ],
           ],
         ),
       ),
@@ -212,11 +241,14 @@ class _ScanCountPageState extends ConsumerState<ScanCountPage> {
 }
 
 class _Total extends StatelessWidget {
-  const _Total(this.label, this.value, this.valueKey);
+  const _Total(this.label, this.value, this.valueKey, {this.warn = false});
 
   final String label;
   final int value;
   final Key valueKey;
+
+  /// Red while above zero.
+  final bool warn;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -231,7 +263,16 @@ class _Total extends StatelessWidget {
         Text(
           '$value',
           key: valueKey,
-          style: const TextStyle(fontSize: 34, height: 1.1, fontWeight: FontWeight.w800, color: AppColors.primary),
+          style: TextStyle(
+            fontSize: 34,
+            height: 1.1,
+            fontWeight: FontWeight.w800,
+            color: !warn
+                ? AppColors.primary
+                : value > 0
+                ? AppColors.danger
+                : AppColors.success,
+          ),
         ),
         Text(
           label,
@@ -243,48 +284,96 @@ class _Total extends StatelessWidget {
   );
 }
 
-class _CountRow extends StatelessWidget {
-  const _CountRow({required this.tally, required this.onRemove});
+/// One counted shipment. The one being scanned stands out and lists every label; an earlier one
+/// names its missing labels and opens on a tap.
+class _CountCard extends StatelessWidget {
+  const _CountCard({
+    super.key,
+    required this.tally,
+    required this.details,
+    required this.current,
+    required this.open,
+    required this.onTap,
+    required this.onRemove,
+  });
 
   final PackageTally tally;
+  final String details;
+  final bool current;
+  final bool open;
+  final VoidCallback? onTap;
   final VoidCallback onRemove;
 
   @override
   Widget build(BuildContext context) {
     final t = tally;
     final color = t.complete ? AppColors.success : AppColors.warning;
+    const sub = TextStyle(fontSize: 13, color: AppColors.textSecondary);
     return Card(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 8, 4, 8),
-        child: Row(
-          children: [
-            Icon(t.complete ? Icons.check_circle : Icons.pending_outlined, color: color, size: 22),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+      margin: const EdgeInsets.only(bottom: 8),
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: current ? AppColors.primary : AppColors.border, width: current ? 2 : 1),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 8, 4, 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (current)
+                const Text(
+                  'NOW SCANNING',
+                  style: TextStyle(
+                    fontSize: 12,
+                    letterSpacing: 1,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.primary,
+                  ),
+                ),
+              Row(
                 children: [
-                  Text(t.displayNo, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-                  if (!t.complete)
-                    Text(
-                      'Not scanned: ${t.missing.join(', ')}',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                  Icon(t.complete ? Icons.check_circle : Icons.pending_outlined, color: color, size: 22),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          t.displayNo,
+                          style: TextStyle(fontSize: current ? 20 : 16, fontWeight: FontWeight.w800),
+                        ),
+                        if (details.isNotEmpty) Text(details, maxLines: 1, overflow: TextOverflow.ellipsis, style: sub),
+                      ],
                     ),
+                  ),
+                  Text(
+                    '${t.scanned.length} / ${t.quantity}',
+                    style: TextStyle(fontSize: current ? 20 : 16, fontWeight: FontWeight.w800, color: color),
+                  ),
+                  IconButton(
+                    tooltip: 'Remove ${t.displayNo}',
+                    icon: const Icon(Icons.close, size: 20, color: AppColors.textSecondary),
+                    onPressed: onRemove,
+                  ),
                 ],
               ),
-            ),
-            Text(
-              '${t.scanned.length} / ${t.quantity}',
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-            ),
-            IconButton(
-              tooltip: 'Remove ${t.displayNo}',
-              icon: const Icon(Icons.close, size: 20, color: AppColors.textSecondary),
-              onPressed: onRemove,
-            ),
-          ],
+              if (open)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6, right: 10),
+                  child: PackageLabelList(tally: t, dense: !current),
+                )
+              else if (!t.complete)
+                Text(
+                  'Not scanned: ${t.missingLabels.join(', ')}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 13, color: AppColors.danger),
+                ),
+            ],
+          ),
         ),
       ),
     );
