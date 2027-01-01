@@ -24,6 +24,8 @@ class ShipmentSummary {
     this.receiverContact,
     this.paymentModeId,
     this.rateNotSet = false,
+    this.bookingBranchId,
+    this.awaitingPickup = false,
   });
 
   final String id;
@@ -50,6 +52,11 @@ class ShipmentSummary {
 
   /// A credit (TBB) booking whose customer has no rate for the place yet: its amount is not known.
   final bool rateNotSet;
+  final String? bookingBranchId;
+
+  /// Booked at the customer and not yet received at the hub: it must come in on a "Pickup to my
+  /// hub" manifest before any other manifest or DRS.
+  final bool awaitingPickup;
 
   /// Its two numbers, for matching a scanned or typed value (`asPackageId`).
   ({String trackingNumber, String shipmentNumber}) get scanKey =>
@@ -81,8 +88,13 @@ class ShipmentSummary {
     receiverContact: jStr(j['receiverContact']),
     paymentModeId: jStr(j['paymentModeId']),
     rateNotSet: j['rateNotSet'] == true,
+    bookingBranchId: jStr(j['bookingBranchId']),
+    awaitingPickup: isAwaitingPickup(j),
   );
 }
+
+/// From a shipment's JSON (list row or detail); false on a server that does not know the field.
+bool isAwaitingPickup(Map<String, dynamic> j) => j['bookedAt'] == 'CUSTOMER' && jStr(j['pickupReceivedAt']) == null;
 
 class ShipmentItem {
   const ShipmentItem({this.name, this.quantity, this.weight, this.length, this.width, this.height, this.declaredValue});
@@ -137,6 +149,9 @@ class ShipmentDetail {
 
   /// See [ShipmentSummary.rateNotSet].
   bool get rateNotSet => raw['rateNotSet'] == true;
+
+  /// See [ShipmentSummary.awaitingPickup].
+  bool get awaitingPickup => isAwaitingPickup(raw);
 
   /// Shipment number shown to users (tracking number if there is none).
   String get displayNo => shipmentNo(shipmentNumber, trackingNumber);

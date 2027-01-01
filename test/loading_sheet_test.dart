@@ -27,6 +27,7 @@ Map<String, dynamic> _shipmentJson(String id, String awb, {int pkg = 1, num weig
 void main() {
   group('scan on manifest create', () {
     const outScan = ['HUB_OUT_SCAN'];
+    final stockQueries = <Map<String, dynamic>>[];
     const exception = ['HUB_OUT_SCAN', 'HUB_EXCEPTION_MANAGE'];
     const base = ['DASHBOARD_READ', 'SHIPMENT_READ', 'MANIFEST_CREATE', 'MANIFEST_READ'];
 
@@ -72,6 +73,7 @@ void main() {
       final shorts = <RequestOptions>[];
       final hired = <RequestOptions>[];
       var stockLoads = 0;
+      stockQueries.clear();
       final container = await pumpSignedInApp(
         tester,
         (r) async {
@@ -101,6 +103,7 @@ void main() {
               );
             case '/api/v1/shipments':
               stockLoads++;
+              stockQueries.add(r.queryParameters);
               if (hold != null) await hold.future;
               if (stockFails || (stockFailsWhen?.call() ?? false)) return (status: 500, body: errorBody('Down'));
               return (
@@ -812,6 +815,106 @@ void main() {
         expect(r.creates, hasLength(1));
         expect((r.creates.single.data as Map)['shipmentIds'], ['s1']);
       });
+    });
+
+    group('pickup to my hub', () {
+      Map<String, dynamic> atCustomer(String id, String awb, {int pkg = 1}) => {
+        ..._shipmentJson(id, awb, pkg: pkg),
+        'currentLocationId': null,
+        'bookingBranchId': 'branch-1',
+        'bookedAt': 'CUSTOMER',
+      };
+
+      testWidgets('hub: lists parcels at the customer and creates with no driver or vehicle', (tester) async {
+        final s = await open(
+          tester,
+          extra: [...outScan, 'MANIFEST_DISPATCH'],
+          branchType: 'HUB',
+          shipments: [atCustomer('s1', 'AWB1', pkg: 2), _shipmentJson('s2', 'AWB2')],
+          created: {'id': 'm1', 'manifestNumber': 'LS-1', 'status': 'DISPATCHED', 'pickupToHub': true},
+        );
+        expect(stockQueries.last['awaitingPickup'], false, reason: 'a normal manifest leaves them out');
+        await tester.tap(find.text('Pickup to my hub'));
+        await tester.pumpAndSettle();
+        final q = stockQueries.last;
+        expect(q['awaitingPickup'], true);
+        expect(q['bookingBranchId'], 'branch-1');
+        expect(q['status'], 'BOOKED');
+        expect(find.text('BK-s1'), findsOneWidget);
+        expect(find.text('BK-s2'), findsNothing, reason: 'not at a customer, even if the server sends it');
+        expect(find.byKey(const ValueKey('create-dispatch')), findsNothing);
+        expect(find.text('Scan every piece'), findsNothing);
+
+        await tester.tap(find.text('BK-s1'));
+        await tapCreate(tester);
+        await tester.tap(find.text('Create').last);
+        await settleWithDialog(tester);
+
+        final body = s.creates.single.data as Map<String, dynamic>;
+        expect(body['pickupToHub'], true);
+        expect(body['bookingBranchId'], 'branch-1');
+        expect(body['deliveryBranchId'], 'branch-1');
+        expect(body['shipmentIds'], ['s1']);
+        expect(body['hubTransfer'], false);
+        for (final k in ['driverName', 'driverMobile', 'vehicleId', 'hireCharge', 'outScannedShipmentIds']) {
+          expect(body.containsKey(k), isFalse, reason: '$k was not filled');
+        }
+        expect(s.dispatches, isEmpty, reason: 'the server dispatches it');
+        expect(s.outScans, isEmpty);
+      });
+
+      testWidgets('a wrong driver number stops it; scanning a label ticks its parcel, no out scan', (tester) async {
+        final s = await open(
+          tester,
+          extra: outScan,
+          branchType: 'HUB',
+          codes: ['AWB1-001'],
+          shipments: [atCustomer('s1', 'AWB1', pkg: 3)],
+          everyPiece: true,
+        );
+        await tester.tap(find.text('Pickup to my hub'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Scan'));
+        await tester.pumpAndSettle();
+        expect(find.text('Create pickup manifest (1)'), findsOneWidget);
+        await tester.enterText(find.byKey(const ValueKey('driver-mobile')), '12');
+        await tapCreate(tester);
+        expect(s.creates, isEmpty);
+        await tester.enterText(find.byKey(const ValueKey('driver-mobile')), '9876543210');
+        await tapCreate(tester);
+        await tester.tap(find.text('Create').last);
+        await settleWithDialog(tester);
+        expect((s.creates.single.data as Map)['driverMobile'], '9876543210');
+        expect((s.creates.single.data as Map).containsKey('outScannedShipmentIds'), isFalse);
+        expect(s.outScans, isEmpty);
+        expect(s.shorts, isEmpty);
+      });
+
+      testWidgets('lost answer: no retry, list reloads', (tester) async {
+        final s = await open(
+          tester,
+          extra: const [],
+          branchType: 'HUB',
+          shipments: [atCustomer('s1', 'AWB1')],
+          createTimesOut: true,
+        );
+        await tester.tap(find.text('Pickup to my hub'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('BK-s1'));
+        final loads = s.loads();
+        await tapCreate(tester);
+        await tester.tap(find.text('Create').last);
+        await settleWithDialog(tester);
+        expect(s.creates, hasLength(1));
+        expect(s.loads(), loads + 1);
+      });
+
+      for (final type in ['BRANCH', 'PICKUP_DELIVERY_PARTNER']) {
+        testWidgets('not offered at a $type', (tester) async {
+          await open(tester, extra: outScan, branchType: type);
+          expect(find.text('Pickup to my hub'), findsNothing);
+        });
+      }
     });
 
     testWidgets('without MANIFEST_DISPATCH: one Create button, no trip details', (tester) async {

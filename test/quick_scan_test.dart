@@ -371,6 +371,28 @@ void main() {
       expect(find.textContaining('cannot record a short out scan'), findsOneWidget);
     });
 
+    testWidgets('from the customer: every package must be scanned, no short receipt', (t) async {
+      final parcel = {..._shipment(qty: 2), 'bookedAt': 'CUSTOMER'};
+      await open(t, server(parcel), '/quick-scan/in', perms: _hubPerms);
+      for (final code in ['AWB100-001', 'AWB100-001']) {
+        await t.enterText(find.byType(TextField).first, code);
+        await t.testTextInput.receiveAction(TextInputAction.done);
+        await t.pumpAndSettle();
+      }
+      await t.tap(find.textContaining(RegExp('^In-scan')).last);
+      await t.pumpAndSettle();
+      expect(find.textContaining('received only when all are scanned'), findsOneWidget);
+      expect(inScans, isEmpty);
+    });
+
+    testWidgets('still at the customer: told to make a pickup manifest', (t) async {
+      await open(t, server({..._shipment(status: 'BOOKED'), 'bookedAt': 'CUSTOMER'}), '/quick-scan/in');
+      await t.enterText(find.byType(TextField).first, 'AWB100-001');
+      await t.testTextInput.receiveAction(TextInputAction.done);
+      await t.pumpAndSettle();
+      expect(find.textContaining('Pickup to my hub manifest'), findsWidgets);
+    });
+
     testWidgets('server refusal is shown and the scans are kept', (t) async {
       await open(
         t,

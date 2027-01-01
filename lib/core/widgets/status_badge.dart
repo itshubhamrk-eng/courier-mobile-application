@@ -32,6 +32,8 @@ import '../theme/app_theme.dart';
   'UNRATED' => (label: 'No Rate', color: AppColors.warning),
   // Not a status: marks a credit shipment booked before its customer has a rate.
   'RATE_NOT_SET' => (label: 'Rate not set', color: AppColors.warning),
+  // Not a status: marks a shipment booked at the customer, still to be received at the hub.
+  'AT_CUSTOMER' => (label: 'At customer', color: AppColors.orange),
   'BILLED' => (label: 'Billed', color: AppColors.info),
   'DRAFT' => (label: 'Draft', color: AppColors.neutral),
   'PAID' => (label: 'Paid', color: AppColors.success),

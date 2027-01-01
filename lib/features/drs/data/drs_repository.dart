@@ -133,6 +133,7 @@ class IncomingSheet {
     this.dispatchedAt,
     this.shipmentCount = 0,
     this.toReceive,
+    this.pickupFromName,
   });
 
   final String id;
@@ -144,6 +145,9 @@ class IncomingSheet {
   /// Shipments still DISPATCHED (not yet received); null when they could not be read.
   final int? toReceive;
 
+  /// The customers a "Pickup to my hub" manifest comes from.
+  final String? pickupFromName;
+
   IncomingSheet withToReceive(int count) => IncomingSheet(
     id: id,
     number: number,
@@ -151,6 +155,7 @@ class IncomingSheet {
     dispatchedAt: dispatchedAt,
     shipmentCount: shipmentCount,
     toReceive: count,
+    pickupFromName: pickupFromName,
   );
 
   factory IncomingSheet.fromJson(Map<String, dynamic> j) => IncomingSheet(
@@ -159,6 +164,7 @@ class IncomingSheet {
     fromBranchId: j['bookingBranchId'] as String? ?? '',
     dispatchedAt: jTime(j['dispatchedAt']),
     shipmentCount: jInt(j['shipmentCount']) ?? 0,
+    pickupFromName: jStr(j['pickupFromName']),
   );
 }
 

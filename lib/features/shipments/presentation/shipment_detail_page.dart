@@ -151,6 +151,7 @@ class ShipmentViewBody extends ConsumerWidget {
                     children: [
                       _HeroStatus(s.status),
                       if (s.rateNotSet) ...[const SizedBox(height: 6), const _HeroStatus('RATE_NOT_SET')],
+                      if (s.awaitingPickup) ...[const SizedBox(height: 6), const _HeroStatus('AT_CUSTOMER')],
                     ],
                   ),
                 ],
