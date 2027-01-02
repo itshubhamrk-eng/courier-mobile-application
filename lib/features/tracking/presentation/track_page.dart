@@ -23,6 +23,9 @@ class TrackPage extends ConsumerStatefulWidget {
 class _TrackPageState extends ConsumerState<TrackPage> {
   final _awb = TextEditingController();
   ShipmentView? _view;
+
+  /// Shown from the public tracking: the user's own lookup may not see this shipment.
+  bool _public = false;
   Object? _error;
   bool _loading = false;
   int _request = 0;
@@ -54,11 +57,26 @@ class _TrackPageState extends ConsumerState<TrackPage> {
     try {
       final repo = ref.read(shipmentRepositoryProvider);
       final withCharges = ref.read(sessionProvider)?.can(Permissions.shipmentCreate) ?? false;
-      final shipment = await repo.byAwb(awb);
+      ShipmentView view;
+      var public = false;
+      try {
+        final shipment = await repo.byAwb(awb);
+        view = await repo.view(shipment, withCharges: withCharges);
+      } on ApiException catch (e) {
+        // Owner, 2027-01-02: tracking needs no access. The server hides another branch's
+        // shipment from some logins ("not found"); the public tracking still shows where it is.
+        if (e.kind != ApiErrorKind.notFound && e.kind != ApiErrorKind.forbidden) rethrow;
+        view = await repo.publicView(awb);
+        public = true;
+      }
       // A scanned label carries the AWB; show the shipment no. instead.
-      if (mounted && request == _request && _awb.text.trim() == awb) _awb.text = shipment.displayNo;
-      final view = await repo.view(shipment, withCharges: withCharges);
-      if (mounted && request == _request) setState(() => _view = view);
+      if (mounted && request == _request && _awb.text.trim() == awb) _awb.text = view.shipment.displayNo;
+      if (mounted && request == _request) {
+        setState(() {
+          _view = view;
+          _public = public;
+        });
+      }
     } catch (e) {
       if (mounted && request == _request) {
         setState(() {
@@ -108,7 +126,17 @@ class _TrackPageState extends ConsumerState<TrackPage> {
                 : _view != null
                 ? Column(
                     children: [
-                      _PrintBar(view: _view!),
+                      if (_public)
+                        const Padding(
+                          padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+                          child: InfoBanner(
+                            icon: Icons.info_outline,
+                            text:
+                                'This shipment is not at your branch: showing its tracking only (no charges or print).',
+                          ),
+                        )
+                      else
+                        _PrintBar(view: _view!),
                       Expanded(
                         child: RefreshIndicator(
                           onRefresh: _search,

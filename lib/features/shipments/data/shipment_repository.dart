@@ -120,6 +120,47 @@ class ShipmentRepository {
     return byId(match.id);
   }
 
+  /// The public tracking (`/api/v1/track`, the website's Track page): status, cities, timeline and
+  /// the open detail (names, address, pincode, no charges) for any shipment of the company, at any
+  /// branch. Track Shipment falls back to it when the user's own lookup may not see the shipment.
+  /// The shipment has no id here, so nothing that needs the full record (print, links) can use it.
+  Future<ShipmentView> publicView(String raw) async {
+    ApiException? notFound;
+    for (final n in scanCandidates(raw)) {
+      final Map<String, dynamic> t;
+      try {
+        t = await _api.get('/api/v1/track/${Uri.encodeComponent(n)}', parse: (d) => jMap(d));
+      } on ApiException catch (e) {
+        if (e.kind != ApiErrorKind.notFound) rethrow;
+        notFound = e;
+        continue;
+      }
+      final number = jStr(t['shipmentNumber']) ?? jStr(t['trackingNumber']) ?? n;
+      // Names and address are extra: the tracking alone is enough to show.
+      final detail = await _api
+          .get('/api/v1/track/${Uri.encodeComponent(number)}/details', parse: (d) => jMap(d))
+          .catchError((_) => <String, dynamic>{});
+      final events = [for (final e in jList(t['timeline'])) StatusEvent.fromJson(jMap(e))]
+        ..sort((a, b) => b.at.compareTo(a.at));
+      return ShipmentView(
+        shipment: ShipmentDetail(
+          id: '',
+          shipmentNumber: jStr(t['shipmentNumber']) ?? '',
+          trackingNumber: jStr(t['trackingNumber']) ?? '',
+          status: jStr(t['status']) ?? '',
+          raw: {
+            for (final k in ['bookingDate', 'expectedDeliveryDate', 'fromCity', 'toCity', 'currentLocation']) k: t[k],
+            for (final k in ['senderName', 'senderAddress', 'receiverName', 'receiverContact', 'receiverAddress'])
+              k: detail[k],
+            'deliveryPincode': detail['receiverPincode'],
+          },
+        ),
+        history: events,
+      );
+    }
+    throw notFound ?? const ApiException(ApiErrorKind.notFound, 'Not found.');
+  }
+
   Future<List<StatusEvent>> history(String id) => _api.get(
     '/api/v1/shipments/$id/history',
     parse: (d) => jList(d).map(StatusEvent.fromJson).toList()..sort((a, b) => b.at.compareTo(a.at)),

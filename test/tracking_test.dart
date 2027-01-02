@@ -121,6 +121,88 @@ void main() {
     expect(find.textContaining('AL10041'), findsNothing);
   });
 
+  Map<String, dynamic> publicTrack() => {
+    'trackingNumber': '27010000762',
+    'shipmentNumber': '5055448',
+    'status': 'DISPATCHED',
+    'bookingDate': '2027-01-02',
+    'expectedDeliveryDate': '2027-01-05',
+    'fromCity': 'Pune (MH-PUN-C)',
+    'toCity': 'Bachupally, K.V.Rangareddy',
+    'currentLocation': 'Central Hub, Pune',
+    'timeline': [
+      {'status': 'BOOKED', 'changedAt': '2027-01-02T10:23:25Z'},
+      {'status': 'DISPATCHED', 'changedAt': '2027-01-02T14:00:00Z'},
+    ],
+  };
+
+  test('publicView reads the public tracking and its detail', () async {
+    final adapter = FakeAdapter(
+      (r) async => switch (r.path) {
+        '/api/v1/track/5055448' => (status: 200, body: ok(publicTrack())),
+        '/api/v1/track/5055448/details' => (
+          status: 200,
+          body: ok({'senderName': 'BOI Pune', 'receiverName': 'Ravi', 'receiverPincode': '500090'}),
+        ),
+        _ => (status: 500, body: errorBody('unexpected ${r.path}')),
+      },
+    );
+    final v = await repo(adapter).publicView(' 5055448 ');
+    expect(v.shipment.displayNo, '5055448');
+    expect(v.shipment.status, 'DISPATCHED');
+    expect(v.shipment.s('toCity'), 'Bachupally, K.V.Rangareddy');
+    expect(v.shipment.s('receiverName'), 'Ravi');
+    expect(v.shipment.s('deliveryPincode'), '500090');
+    expect(v.history.map((h) => h.status), ['DISPATCHED', 'BOOKED'], reason: 'newest first');
+  });
+
+  test('publicView still works when the detail call fails', () async {
+    final adapter = FakeAdapter(
+      (r) async => r.path == '/api/v1/track/5055448'
+          ? (status: 200, body: ok(publicTrack()))
+          : (status: 500, body: errorBody('Down')),
+    );
+    final v = await repo(adapter).publicView('5055448');
+    expect(v.shipment.s('receiverName'), isNull);
+    expect(v.history, hasLength(2));
+  });
+
+  testWidgets('Track: a shipment of another branch is shown from public tracking, no access needed', (tester) async {
+    final container = await pumpSignedInApp(
+      tester,
+      permissions: ['SHIPMENT_READ'],
+      (r) async => switch (r.path) {
+        final p when p.startsWith('/api/v1/shipments/track/') => (status: 404, body: errorBody('not found')),
+        '/api/v1/shipments' => (status: 200, body: ok({'content': <Object>[]})),
+        '/api/v1/track/5055448' => (status: 200, body: ok(publicTrack())),
+        '/api/v1/track/5055448/details' => (status: 200, body: ok({'receiverName': 'Ravi'})),
+        _ => (status: 200, body: ok(null)),
+      },
+    );
+    container.read(routerProvider).go('/track?awb=5055448');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('No shipment found'), findsNothing);
+    expect(find.text('5055448'), findsWidgets);
+    expect(find.textContaining('Bachupally'), findsWidgets);
+    expect(find.text('Ravi'), findsOneWidget);
+    expect(find.textContaining('not at your branch'), findsOneWidget);
+    expect(find.text('Shipment copy'), findsNothing, reason: 'print needs the full record');
+  });
+
+  testWidgets('Track: a number nobody has is still not found', (tester) async {
+    final container = await pumpSignedInApp(
+      tester,
+      permissions: ['SHIPMENT_READ'],
+      (r) async => switch (r.path) {
+        '/api/v1/shipments' => (status: 200, body: ok({'content': <Object>[]})),
+        _ => (status: 404, body: errorBody('not found')),
+      },
+    );
+    container.read(routerProvider).go('/track?awb=NOPE-1');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('No shipment found for NOPE-1'), findsOneWidget);
+  });
+
   test('QR with a shipment number is found through the shipment search', () async {
     final adapter = FakeAdapter((r) async {
       if (r.path.startsWith('/api/v1/shipments/track/')) return (status: 404, body: errorBody('not found'));
