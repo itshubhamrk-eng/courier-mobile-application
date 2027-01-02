@@ -37,6 +37,7 @@ void main() {
     receiverContact: '9123456780',
     actualWeight: 10,
     chargeableWeight: 14.4,
+    volumetricWeight: 14.4,
     length: 40,
     width: 30,
     height: 30,

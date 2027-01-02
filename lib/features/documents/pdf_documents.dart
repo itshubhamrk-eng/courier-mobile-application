@@ -1093,6 +1093,7 @@ class ShipmentCopyData {
     this.receiverContact,
     this.actualWeight,
     this.chargeableWeight,
+    this.volumetricWeight,
     this.length,
     this.width,
     this.height,
@@ -1120,6 +1121,9 @@ class ShipmentCopyData {
   final String? receiverContact;
   final num? actualWeight;
   final num? chargeableWeight;
+
+  /// As the server worked it out (the customer's CFT, or the standard divisor).
+  final num? volumetricWeight;
 
   /// Single-package shipments only, as on the web copy.
   final num? length;
@@ -1236,8 +1240,6 @@ pw.Widget _copySlot(ShipmentCopyData d, String label, pw.Widget? logo) {
   String n2(num? v) => (v ?? 0).toStringAsFixed(2);
   String amount(num? v) => v == null || v == 0 ? '' : n2(v);
   String size(num? v) => v == null ? '' : (v % 1 == 0 ? '${v.toInt()}' : '$v');
-  final hasSize = (d.length ?? 0) > 0 && (d.width ?? 0) > 0 && (d.height ?? 0) > 0;
-  final volumetric = hasSize ? d.length! * d.width! * d.height! / 5000 : 0;
   final credit = d.payment.billedLater;
   final hidden = d.payment.hidesAmounts(label);
 
@@ -1519,7 +1521,7 @@ pw.Widget _copySlot(ShipmentCopyData d, String label, pw.Widget? logo) {
       cell(248.5, 145.9, 291.2, 152.2, 'VOLUMETRIC', px: 7),
       across(205, 291.2, 158.5),
       cell(205, 159.2, 247.8, 178, n2(d.actualWeight), px: 12),
-      cell(248.5, 159.2, 291.2, 178, n2(volumetric), px: 12),
+      cell(248.5, 159.2, 291.2, 178, n2(d.volumetricWeight), px: 12),
       across(205, 291.2, 178),
       cell(205, 178.8, 247.8, 187.8, 'D.O.D', px: 7),
       cell(248.5, 178.8, 291.2, 187.8, 'C.O.D', px: 7),

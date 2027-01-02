@@ -222,6 +222,7 @@ class DocumentService {
         receiverContact: s.s('receiverContact'),
         actualWeight: actual,
         chargeableWeight: s.n('chargeableWeight'),
+        volumetricWeight: s.n('volumetricWeight'),
         length: single?.length,
         width: single?.width,
         height: single?.height,
