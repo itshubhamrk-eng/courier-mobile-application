@@ -58,12 +58,34 @@ void main() {
       expect(q['status'], 'IN_SCAN');
     });
 
-    test('hub direct lists unrouted shipments at the hub', () async {
-      await repo.readyForDelivery('hub', DrsSource.hubDirect);
-      final q = adapter.requests.single.queryParameters;
-      expect(q['currentLocationId'], 'hub');
-      expect(q['unassignedDeliveryBranch'], true);
-      expect(q['status'], 'READY_FOR_MANIFEST');
+    test('hub direct lists unrouted shipments at the hub and its own counter bookings, once each', () async {
+      Map<String, dynamic> row(String id, String created) => {
+        'id': id,
+        'shipmentNumber': id,
+        'trackingNumber': id,
+        'status': 'X',
+        'createdDate': created,
+      };
+      adapter.handler = (r) async => (
+        status: 200,
+        body: ok({
+          'content': r.queryParameters['status'] == 'BOOKED'
+              ? [row('HB-PUN-000039', '2027-01-02T09:00:00'), row('dup', '2027-01-01T08:00:00')]
+              : [row('dup', '2027-01-01T08:00:00'), row('ready', '2027-01-02T10:00:00')],
+        }),
+      );
+      final list = await repo.readyForDelivery('hub', DrsSource.hubDirect);
+
+      final qs = [for (final r in adapter.requests) r.queryParameters];
+      expect(qs, hasLength(2));
+      for (final q in qs) {
+        expect([q['currentLocationId'], q['unassignedDeliveryBranch'], q['sort']], ['hub', true, 'createdDate,asc']);
+      }
+      final ready = qs.singleWhere((q) => q['status'] == 'READY_FOR_MANIFEST');
+      final booked = qs.singleWhere((q) => q['status'] == 'BOOKED');
+      expect(ready.containsKey('awaitingPickup'), isFalse);
+      expect(booked['awaitingPickup'], false);
+      expect([for (final s in list) s.id], ['dup', 'HB-PUN-000039', 'ready']);
     });
   });
 

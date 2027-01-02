@@ -249,18 +249,41 @@ class DrsRepository {
 
   // ---------------------------------------------------------------- DRS
 
-  Future<List<ShipmentSummary>> readyForDelivery(String branchId, DrsSource source) => _api.getAll(
-    '/api/v1/shipments',
-    query: switch (source) {
-      DrsSource.branch => {'deliveryBranchId': branchId, 'status': 'IN_SCAN'},
-      DrsSource.hubDirect => {
-        'currentLocationId': branchId,
-        'unassignedDeliveryBranch': true,
-        'status': 'READY_FOR_MANIFEST',
-      },
-    }..addAll({'sort': 'createdDate,asc'}),
-    parseItem: ShipmentSummary.fromJson,
-  );
+  /// Shipments a DRS can take. Hub direct also lists the hub's own counter bookings still
+  /// BOOKED with no manifest and no delivery branch (the server's `isWaitingAtBookingHub`, the
+  /// website's second list), so a parcel booked at the hub can go out without a manifest.
+  Future<List<ShipmentSummary>> readyForDelivery(String branchId, DrsSource source) async {
+    Future<List<ShipmentSummary>> list(Map<String, dynamic> query) => _api.getAll(
+      '/api/v1/shipments',
+      query: {...query, 'sort': 'createdDate,asc'},
+      parseItem: ShipmentSummary.fromJson,
+    );
+    switch (source) {
+      case DrsSource.branch:
+        return list({'deliveryBranchId': branchId, 'status': 'IN_SCAN'});
+      case DrsSource.hubDirect:
+        final here = {'currentLocationId': branchId, 'unassignedDeliveryBranch': true};
+        final lists = await Future.wait([
+          list({...here, 'status': 'READY_FOR_MANIFEST'}),
+          list({...here, 'awaitingPickup': false, 'status': 'BOOKED'}),
+        ]);
+        final seen = <String>{};
+        final merged = [
+          for (final s in lists.expand((l) => l))
+            if (seen.add(s.id)) s,
+        ];
+        // Oldest first, as each list comes; a row with no date goes last.
+        final far = DateTime.utc(9999);
+        final order = {for (final (i, s) in merged.indexed) s.id: i};
+        int date(ShipmentSummary a, ShipmentSummary b) => (a.createdDate ?? far).compareTo(b.createdDate ?? far);
+        return merged..sort(
+          (a, b) => switch (date(a, b)) {
+            0 => order[a.id]!.compareTo(order[b.id]!),
+            final c => c,
+          },
+        );
+    }
+  }
 
   Future<({String maskedMobile, int expiresInMinutes})> requestOtp(String deliveryUserId) => _api.post(
     '/api/v1/shipment-movement/delivery-otp/request',
