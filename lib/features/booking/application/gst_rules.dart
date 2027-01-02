@@ -9,20 +9,25 @@ import '../../../core/format.dart';
 /// Server limit for the shipment's invoice number text.
 const invoiceTextMax = 500;
 
-/// One consignor invoice, both parts kept as typed.
+/// One consignor invoice, every part kept as typed.
 class InvoiceLine {
-  const InvoiceLine({this.no = '', this.value = ''});
+  const InvoiceLine({this.no = '', this.value = '', this.eway = ''});
 
   final String no;
   final String value;
 
-  InvoiceLine copyWith({String? no, String? value}) => InvoiceLine(no: no ?? this.no, value: value ?? this.value);
+  /// This invoice's E-Way Bill No (12 or 14 digits); required above the company threshold.
+  final String eway;
+
+  InvoiceLine copyWith({String? no, String? value, String? eway}) =>
+      InvoiceLine(no: no ?? this.no, value: value ?? this.value, eway: eway ?? this.eway);
 
   @override
-  bool operator ==(Object other) => other is InvoiceLine && other.no == no && other.value == value;
+  bool operator ==(Object other) =>
+      other is InvoiceLine && other.no == no && other.value == value && other.eway == eway;
 
   @override
-  int get hashCode => Object.hash(no, value);
+  int get hashCode => Object.hash(no, value, eway);
 }
 
 /// What the E-Way Bill box holds.
@@ -88,6 +93,16 @@ String? gstinError(String raw) {
   return null;
 }
 
+/// An E-Way Bill No: 12 digits, or 14 (issued from 1 Jan 2027).
+final ewayBillNoShape = RegExp(r'^(\d{12}|\d{14})$');
+
+/// Whether this invoice's value is above the threshold, so it needs its own E-Way Bill No.
+bool invoiceNeedsEway(InvoiceLine l, num? threshold) => ewayBillRequired(_positive(l.value), threshold);
+
+/// The first typed invoice that has an E-Way Bill No; it stands in for a blank shipment number.
+InvoiceLine? _firstWithEway(List<InvoiceLine> invoices) =>
+    invoices.where((l) => l.no.trim().isNotEmpty && l.eway.trim().isNotEmpty).firstOrNull;
+
 /// Sum of the typed invoice values (blank or invalid count as 0).
 num invoiceTotal(List<InvoiceLine> lines) => lines.fold<num>(0, (s, l) => s + (_positive(l.value) ?? 0));
 
@@ -111,6 +126,7 @@ String? quickGstReason({
   required List<InvoiceLine> invoices,
   required num? declared,
   required EwayInput eway,
+  required num? threshold,
 }) {
   final filled = invoices.where((l) => l.no.trim().isNotEmpty).toList();
   final valued = filled.where((l) => _positive(l.value) != null).toList();
@@ -122,9 +138,20 @@ String? quickGstReason({
   }
   final gstin = gstinError(eway.consignorGstin) ?? gstinError(eway.consigneeGstin);
   if (gstin != null) return gstin;
+  for (final l in filled) {
+    final no = l.eway.trim();
+    if (no.isNotEmpty && !ewayBillNoShape.hasMatch(no)) {
+      return 'Invoice ${l.no.trim()}: an E-Way Bill No is 12 or 14 digits.';
+    }
+    if (no.isEmpty && invoiceNeedsEway(l, threshold)) {
+      return 'Invoice ${l.no.trim()} is ${_inr(_positive(l.value)!)}: enter its E-Way Bill No.';
+    }
+  }
   if (!required) return null;
-  final number = eway.ewayBillNumber.trim();
-  if (number.isNotEmpty) return RegExp(r'^\d{12}$').hasMatch(number) ? null : 'An E-Way Bill number is 12 digits.';
+  final typed = eway.ewayBillNumber.trim();
+  if (typed.isNotEmpty) return ewayBillNoShape.hasMatch(typed) ? null : 'An E-Way Bill number is 12 or 14 digits.';
+  // An invoice's own bill already exists: nothing more to make one from.
+  if (_firstWithEway(filled) != null) return null;
   if (filled.isEmpty) return 'E-Way Bill needed: enter the invoice number.';
   if (!RegExp(r'^(\d{4}|\d{6}|\d{8})$').hasMatch(eway.hsnCode.trim())) {
     return 'E-Way Bill needed: enter the HSN code (4, 6 or 8 digits).';
@@ -138,7 +165,12 @@ String? _gstinOrNull(String v) => v.trim().isEmpty ? null : v.trim().toUpperCase
 Map<String, dynamic>? gstBlock(List<InvoiceLine> invoices, EwayInput eway) {
   final list = [
     for (final l in invoices.where((l) => l.no.trim().isNotEmpty))
-      {'invoiceNumber': l.no.trim(), 'invoiceDate': Fmt.apiDate(eway.invoiceDate), 'invoiceValue': _positive(l.value)},
+      {
+        'invoiceNumber': l.no.trim(),
+        'invoiceDate': Fmt.apiDate(eway.invoiceDate),
+        'invoiceValue': _positive(l.value),
+        if (l.eway.trim().isNotEmpty) 'ewayBillNumber': l.eway.trim(),
+      },
   ];
   final consignor = _gstinOrNull(eway.consignorGstin);
   final consignee = _gstinOrNull(eway.consigneeGstin);
@@ -150,11 +182,15 @@ Map<String, dynamic>? gstBlock(List<InvoiceLine> invoices, EwayInput eway) {
   };
 }
 
-/// The request's `ewayBill` block, only when one is required. Its invoice is the first typed one.
+/// The request's `ewayBill` block, only when one is required. Its invoice is the first typed one;
+/// with the shipment number blank, the first invoice that has its own E-Way Bill No gives both
+/// (as the web), so the server does not ask the GSP for a bill that already exists.
 Map<String, dynamic>? ewayBillBlock(bool required, List<InvoiceLine> invoices, EwayInput eway) {
   if (!required) return null;
-  final first = invoices.where((l) => l.no.trim().isNotEmpty).firstOrNull;
-  final number = eway.ewayBillNumber.trim();
+  final typed = eway.ewayBillNumber.trim();
+  final fromInvoice = typed.isEmpty ? _firstWithEway(invoices) : null;
+  final first = fromInvoice ?? invoices.where((l) => l.no.trim().isNotEmpty).firstOrNull;
+  final number = fromInvoice?.eway.trim() ?? typed;
   return {
     'ewayBillNumber': number.isEmpty ? null : number,
     'invoiceNumber': first?.no.trim() ?? '',

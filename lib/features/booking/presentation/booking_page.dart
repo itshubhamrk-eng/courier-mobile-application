@@ -68,6 +68,7 @@ class _BookingPageState extends ConsumerState<BookingPage> {
   final _focus = {for (final f in _F.values) f: FocusNode()};
   final _invoiceNo = <TextEditingController>[];
   final _invoiceValue = <TextEditingController>[];
+  final _invoiceEway = <TextEditingController>[];
   final _gstKey = GlobalKey();
 
   int _booked = 0;
@@ -115,7 +116,7 @@ class _BookingPageState extends ConsumerState<BookingPage> {
   @override
   void dispose() {
     _debounce?.cancel();
-    for (final c in [..._text.values, ..._invoiceNo, ..._invoiceValue]) {
+    for (final c in [..._text.values, ..._invoiceNo, ..._invoiceValue, ..._invoiceEway]) {
       c.dispose();
     }
     for (final f in _focus.values) {
@@ -170,14 +171,17 @@ class _BookingPageState extends ConsumerState<BookingPage> {
     while (_invoiceNo.length < d.invoices.length) {
       _invoiceNo.add(TextEditingController());
       _invoiceValue.add(TextEditingController());
+      _invoiceEway.add(TextEditingController());
     }
     while (_invoiceNo.length > d.invoices.length) {
       _invoiceNo.removeLast().dispose();
       _invoiceValue.removeLast().dispose();
+      _invoiceEway.removeLast().dispose();
     }
     for (var i = 0; i < d.invoices.length; i++) {
       if (_invoiceNo[i].text != d.invoices[i].no) _invoiceNo[i].text = d.invoices[i].no;
       if (_invoiceValue[i].text != d.invoices[i].value) _invoiceValue[i].text = d.invoices[i].value;
+      if (_invoiceEway[i].text != d.invoices[i].eway) _invoiceEway[i].text = d.invoices[i].eway;
     }
   }
 
@@ -560,6 +564,7 @@ class _BookingPageState extends ConsumerState<BookingPage> {
     invoices: d.invoices,
     declared: d.declaredValue,
     eway: d.eway,
+    threshold: threshold,
   );
 
   // ---------------------------------------------------------------- build
@@ -927,7 +932,7 @@ class _BookingPageState extends ConsumerState<BookingPage> {
             onSubmitted: (_) => _book(print: true),
             onChanged: (v) => _set((d) => d.copyWith(declared: v)),
           ),
-          _invoices(d),
+          _invoices(d, threshold),
           if (ewayNeeded) _eway(d, threshold!),
           if (reason != null)
             Padding(
@@ -940,7 +945,7 @@ class _BookingPageState extends ConsumerState<BookingPage> {
     );
   }
 
-  Widget _invoices(BookingDraft d) {
+  Widget _invoices(BookingDraft d, num? threshold) {
     void setLine(int i, InvoiceLine line) {
       final list = [...d.invoices]..[i] = line;
       final sum = invoiceTotal(list);
@@ -950,7 +955,7 @@ class _BookingPageState extends ConsumerState<BookingPage> {
 
     return Column(
       children: [
-        for (var i = 0; i < d.invoices.length && i < _invoiceNo.length; i++)
+        for (var i = 0; i < d.invoices.length && i < _invoiceNo.length; i++) ...[
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -996,6 +1001,17 @@ class _BookingPageState extends ConsumerState<BookingPage> {
               ),
             ],
           ),
+          QuickField(
+            key: ValueKey('qb-invoiceEway-$i'),
+            label: 'E-Way Bill No',
+            controller: _invoiceEway[i],
+            required: invoiceNeedsEway(d.invoices[i], threshold),
+            keyboardType: TextInputType.number,
+            inputFormatters: _digits,
+            maxLength: 14,
+            onChanged: (v) => _set((d) => d.copyWith(invoices: [...d.invoices]..[i] = d.invoices[i].copyWith(eway: v))),
+          ),
+        ],
       ],
     );
   }
@@ -1032,7 +1048,7 @@ class _BookingPageState extends ConsumerState<BookingPage> {
                   'E-Way Bill no',
                   keyboard: TextInputType.number,
                   formatters: _digits,
-                  maxLength: 12,
+                  maxLength: 14,
                   onChanged: (v) => _set((d) => d.copyWith(eway: d.eway.copyWith(ewayBillNumber: v))),
                 ),
               ),

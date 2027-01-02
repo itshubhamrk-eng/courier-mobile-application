@@ -51,6 +51,7 @@ void main() {
           ],
           declared: 200,
           eway: e,
+          threshold: 50000,
         ),
         'The invoices add up to ₹150 but the Declared Value is ₹200.',
       );
@@ -60,12 +61,16 @@ void main() {
           invoices: [const InvoiceLine()],
           declared: 1,
           eway: e.copyWith(consigneeGstin: 'ABC'),
+          threshold: 50000,
         ),
         'ABC is not a 15-character GSTIN.',
       );
-      expect(quickGstReason(required: false, invoices: [const InvoiceLine()], declared: 1, eway: e), isNull);
       expect(
-        quickGstReason(required: true, invoices: [const InvoiceLine()], declared: 60000, eway: e),
+        quickGstReason(required: false, invoices: [const InvoiceLine()], declared: 1, eway: e, threshold: 50000),
+        isNull,
+      );
+      expect(
+        quickGstReason(required: true, invoices: [const InvoiceLine()], declared: 60000, eway: e, threshold: 50000),
         'E-Way Bill needed: enter the invoice number.',
       );
       expect(
@@ -74,6 +79,7 @@ void main() {
           invoices: [const InvoiceLine(no: 'A')],
           declared: 60000,
           eway: e,
+          threshold: 50000,
         ),
         'E-Way Bill needed: enter the HSN code (4, 6 or 8 digits).',
       );
@@ -83,8 +89,9 @@ void main() {
           invoices: [const InvoiceLine(no: 'A')],
           declared: 60000,
           eway: e.copyWith(ewayBillNumber: '123'),
+          threshold: 50000,
         ),
-        'An E-Way Bill number is 12 digits.',
+        'An E-Way Bill number is 12 or 14 digits.',
       );
       expect(
         quickGstReason(
@@ -92,6 +99,7 @@ void main() {
           invoices: [const InvoiceLine()],
           declared: 60000,
           eway: e.copyWith(ewayBillNumber: '123412341234'),
+          threshold: 50000,
         ),
         isNull,
       );
@@ -101,6 +109,7 @@ void main() {
           invoices: [const InvoiceLine(no: 'A')],
           declared: 60000,
           eway: e.copyWith(hsnCode: '8471'),
+          threshold: 50000,
         ),
         isNull,
       );
