@@ -231,6 +231,10 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
   /// A partner loads by scanning only (see [NewLoadingSheetPage]).
   bool get _partner => ref.read(isVendorProvider);
 
+  /// A hub sending out (owner, 2027-01-02): one step, Create & Dispatch, and no out scan;
+  /// the server no longer asks a hub for one. Branches and Pickup to my hub are unchanged.
+  bool get _hubSendOut => !_pickup && !_partner && ref.read(atHubProvider);
+
   /// Add / Enter: an exact shipment no. or AWB, else the only match, else say why not.
   /// For a partner it is a package label, counted like a camera scan.
   Future<void> _add() async {
@@ -516,26 +520,30 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
         return;
       }
     }
+    final hub = _hubSendOut;
+    final dispatchLabel = hub ? 'Create & Dispatch' : 'Create and dispatch';
     final ok = await confirmAction(
       context,
-      title: dispatch ? 'Create and dispatch?' : 'Create manifest?',
+      title: dispatch ? '$dispatchLabel?' : 'Create manifest?',
       message: [
         '${picked.length} shipments to ${dest.label}, vehicle ${vehicle.number}.',
         if (dispatch) 'The truck is dispatched right after. This cannot be undone from the app.',
       ].join('\n\n'),
-      confirmLabel: dispatch ? 'Create and dispatch' : 'Create',
+      confirmLabel: dispatch ? dispatchLabel : 'Create',
     );
     if (!ok || !mounted) return;
 
     // Out scan only what was scanned here, and only for staff allowed to out scan. The create
     // records every package of a listed shipment as loaded, so only fully scanned shipments go
     // with it; a partly scanned one has just its scanned labels out scanned, after the create.
+    // A hub sending out records no out scan at all.
     final access = ref.read(quickScanAccessProvider);
-    final outIds = access.outScan ? _session.outScanIds(_selected) : <String>[];
-    final partial = access.outScan ? _session.partial(_selected) : <PackageTally>[];
+    final outScan = access.outScan && !hub;
+    final outIds = outScan ? _session.outScanIds(_selected) : <String>[];
+    final partial = outScan ? _session.partial(_selected) : <PackageTally>[];
     final byAwb = {for (final s in picked) s.trackingNumber: s};
     final shorts = <String, String>{}; // shipment id -> remarks for the SHORT exception
-    if (access.outScan && access.raiseException) {
+    if (outScan && access.raiseException) {
       for (final t in _session.incomplete(_selected)) {
         final s = byAwb[t.trackingNumber];
         if (s == null) continue;
@@ -925,11 +933,14 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
     decoration: InputDecoration(labelText: label, prefixText: '₹ '),
   );
 
-  /// Folded away: most trucks go with no expenses typed and leave now.
-  Widget _tripDetails() => Card(
+  /// Folded away: most trucks go with no expenses typed and leave now. Open at a hub, where
+  /// this screen is the only place to type them (no Finalize step).
+  Widget _tripDetails({bool open = false}) => Card(
     margin: EdgeInsets.zero,
     clipBehavior: Clip.antiAlias,
     child: ExpansionTile(
+      key: ValueKey('trip-details-$open'),
+      initiallyExpanded: open,
       leading: const Icon(Icons.payments_outlined, color: AppColors.orange),
       title: const Text('Trip details (optional)', style: TextStyle(fontWeight: FontWeight.w700)),
       subtitle: const Text('Departure time and trip expenses', style: TextStyle(fontSize: 12)),
@@ -968,6 +979,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
     // A pickup manifest is dispatched by the server as it is created: no trip, no second step.
     final canDispatch = !_pickup && (ref.watch(sessionProvider)?.can(Permissions.manifestDispatch) ?? false);
     final partner = ref.watch(isVendorProvider);
+    final hubSendOut = !_pickup && !partner && ref.watch(atHubProvider);
     // A partner always scans every package; the switch is not shown to them.
     if (partner) _session.everyPiece = true;
     final branchState = ref.watch(branchNamesProvider);
@@ -1031,7 +1043,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
                   ],
                   // Vendor/destination, driver and vehicle first, then the shipments.
                   _panel(branches, branchState, picked),
-                  if (canDispatch) ...[const SizedBox(height: 12), _tripDetails()],
+                  if (canDispatch) ...[const SizedBox(height: 12), _tripDetails(open: hubSendOut)],
                   const SizedBox(height: 16),
                   SectionTitle('Scan shipments', icon: Icons.qr_code_scanner, color: AppColors.indigo),
                   const SizedBox(height: 8),
@@ -1059,7 +1071,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
                       ),
                     ],
                   ),
-                  if (ref.watch(quickScanAccessProvider).outScan && !partner && !_pickup)
+                  if (ref.watch(quickScanAccessProvider).outScan && !partner && !_pickup && !hubSendOut)
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
                       dense: true,
@@ -1156,14 +1168,16 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
                               ? 'Working…'
                               : picked.isEmpty
                               ? 'Select shipments first'
-                              : 'Create and dispatch (${picked.length})',
+                              : '${hubSendOut ? 'Create & Dispatch' : 'Create and dispatch'} (${picked.length})',
                         ),
                       ),
-                      TextButton(
-                        key: const ValueKey('create-manifest'),
-                        onPressed: picked.isEmpty || _submitting || wrong.isNotEmpty ? null : _create,
-                        child: const Text('Save only, dispatch later'),
-                      ),
+                      // A hub has one step only: no manifest left to finalize later.
+                      if (!hubSendOut)
+                        TextButton(
+                          key: const ValueKey('create-manifest'),
+                          onPressed: picked.isEmpty || _submitting || wrong.isNotEmpty ? null : _create,
+                          child: const Text('Save only, dispatch later'),
+                        ),
                     ] else
                       FilledButton.icon(
                         key: const ValueKey('create-manifest'),

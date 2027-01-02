@@ -1,5 +1,3 @@
-import '../../../core/scan_sound.dart';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,19 +6,15 @@ import 'package:go_router/go_router.dart';
 import '../../../core/format.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/widgets/scanner_page.dart';
 import '../../../core/widgets/result_animation.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/status_badge.dart';
-import '../../auth/application/auth_controller.dart';
 import '../../loading_sheet/data/loading_sheet_repository.dart';
 import '../../loading_sheet/presentation/loading_sheet_detail_page.dart';
 import '../../loading_sheet/presentation/loading_sheets_page.dart';
 import '../../masters/data/masters.dart';
 import '../data/thc_repository.dart';
 import 'staff_picker.dart';
-import '../../../core/scan_code.dart';
-import '../../quick_scan/data/package_tally.dart';
 import '../../documents/document_page.dart';
 import '../../documents/document_service.dart';
 import '../../../core/widgets/ui.dart';
@@ -82,7 +76,6 @@ class _ThcForm extends ConsumerStatefulWidget {
 
 class _ThcFormState extends ConsumerState<_ThcForm> {
   final _form = GlobalKey<FormState>();
-  final _scan = TextEditingController();
   final _otp = TextEditingController();
   final _driverName = TextEditingController();
   final _driverMobile = TextEditingController();
@@ -98,11 +91,6 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
   /// Driver and vehicle saved on the manifest (typed on Manifest Create) are filled in once.
   bool _prefilled = false;
   DateTime _departure = DateTime.now();
-  final _outScanned = <String>{};
-
-  /// Packages scanned out per shipment id; a shipment joins [_outScanned] once all are.
-  final _packages = <String, PackageTally>{};
-  bool _scanning = false;
 
   String? _otpMasked;
   bool _otpVerified = false;
@@ -113,7 +101,6 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
 
   @override
   void dispose() {
-    _scan.dispose();
     _otp.dispose();
     _driverName.dispose();
     _driverMobile.dispose();
@@ -124,90 +111,6 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
   }
 
   num? _amount(String k) => num.tryParse(_amounts[k]!.text.trim());
-
-  Future<void> _outScan(String raw, SheetWithShipments data) async {
-    final awb = asPackageId(raw, data.shipments.map((s) => s.scanKey));
-    _scan.clear();
-    if (awb.isEmpty || _scanning) return;
-    final onSheet = data.shipments
-        .where((s) => matchesScan(trackingNumber: s.trackingNumber, shipmentNumber: s.shipmentNumber, raw: awb))
-        .firstOrNull;
-    if (onSheet == null) {
-      ScanSound.error();
-      showFailure(context, ApiException(ApiErrorKind.validation, 'This shipment is not on this manifest.'));
-      return;
-    }
-    if (_outScanned.contains(onSheet.id)) {
-      ScanSound.ok();
-      showSuccess(context, '${onSheet.displayNo} already scanned.');
-      return;
-    }
-    // The hub records out scans package by package: a shipment of several packages needs each
-    // package label (<AWB>-NNN); its AWB or shipment no. names no package and is not sent.
-    final tally = _packages.putIfAbsent(
-      onSheet.id,
-      () => PackageTally(
-        trackingNumber: onSheet.trackingNumber,
-        shipmentNumber: onSheet.shipmentNumber,
-        quantity: onSheet.packages ?? 1,
-      ),
-    );
-    final ack = tally.scan(awb, typed: true);
-    if (ack != ScanAck.added) {
-      ScanSound.error();
-      showFailure(
-        context,
-        ApiException(ApiErrorKind.validation, switch (ack) {
-          ScanAck.needsPackage =>
-            '${onSheet.displayNo} has ${tally.quantity} packages. Scan each package label: '
-                '${tally.missingLabels.join(', ')}.',
-          ScanAck.duplicate => 'That package of ${onSheet.displayNo} is already scanned out.',
-          _ => 'That package number is out of range for ${onSheet.displayNo}.',
-        }),
-      );
-      return;
-    }
-    final packageNo = tally.scanned.last;
-    // One package: the AWB, as before. Several: the package label the server counts.
-    final code = tally.quantity == 1 ? onSheet.trackingNumber : tally.packageId(packageNo);
-    setState(() => _scanning = true);
-    try {
-      final hubId = ref.read(sessionProvider)!.operatingBranchId!;
-      final results = await ref
-          .read(thcRepositoryProvider)
-          .outScan(manifestId: widget.manifestId, hubBranchId: hubId, awbs: [code]);
-      final r = results.firstOrNull;
-      if (!mounted) return;
-      // Scanned out on an earlier visit or another phone: the server has it, so it counts.
-      final already = r != null && !r.success && (r.message ?? '').toLowerCase().contains('already out-scanned');
-      if (r != null && (r.success || already)) {
-        ScanSound.ok();
-        setState(() {
-          if (tally.complete) _outScanned.add(onSheet.id);
-        });
-        final progress = tally.quantity == 1 ? '' : ' (${tally.scanned.length} of ${tally.quantity})';
-        showSuccess(
-          context,
-          already ? '${onSheet.displayNo}$progress already scanned out.' : '${onSheet.displayNo}$progress scanned out.',
-        );
-      } else {
-        tally.scanned.remove(packageNo);
-        ScanSound.error();
-        showFailure(
-          context,
-          ApiException(ApiErrorKind.validation, r?.message ?? 'Out Scan failed for ${onSheet.displayNo}.'),
-        );
-      }
-    } on ApiException catch (e) {
-      tally.scanned.remove(packageNo);
-      if (mounted) {
-        ScanSound.error();
-        showFailure(context, e);
-      }
-    } finally {
-      if (mounted) setState(() => _scanning = false);
-    }
-  }
 
   Future<void> _pickDriver() async {
     final picked = await showModalBottomSheet<StaffUser>(
@@ -272,15 +175,15 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
     }
   }
 
-  Future<void> _generate(SheetWithShipments data, {required bool fromHub}) async {
+  /// No out scan first, at a hub or a branch (owner, 2027-01-02): a hub makes its manifest with
+  /// Create & Dispatch, and this screen dispatches what is still Created.
+  Future<void> _generate(SheetWithShipments data) async {
     if (!_form.currentState!.validate() || _submitting) return;
-    final missing = fromHub ? data.shipments.where((s) => !_outScanned.contains(s.id)).length : 0;
     final ok = await confirmAction(
       context,
       title: 'Finalize manifest?',
       message: [
         '${data.sheet.number}: ${data.shipments.length} shipments will be dispatched.',
-        if (missing > 0) '$missing not scanned out on this phone; the server will refuse if they were not scanned.',
         'This cannot be undone from the app.',
       ].join('\n\n'),
       confirmLabel: 'Generate',
@@ -350,7 +253,6 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
   @override
   Widget build(BuildContext context) {
     final data = ref.watch(loadingSheetDetailProvider(widget.manifestId));
-    final branches = ref.watch(branchNamesProvider).value ?? const <String, Branch>{};
 
     return Scaffold(
       appBar: AppBar(title: const Text('Manifest Finalize')),
@@ -361,7 +263,7 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
             manifestId: widget.manifestId,
             justDispatched: widget.justDispatched,
           ),
-          AsyncData(:final value) => _formBody(value, fromHub: branches[value.sheet.bookingBranchId]?.isHub ?? false),
+          AsyncData(:final value) => _formBody(value),
           AsyncError(:final error) => ErrorView(
             error: error,
             onRetry: () => ref.invalidate(loadingSheetDetailProvider(widget.manifestId)),
@@ -372,7 +274,7 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
     );
   }
 
-  Widget _formBody(SheetWithShipments data, {required bool fromHub}) {
+  Widget _formBody(SheetWithShipments data) {
     final branches = ref.watch(branchNamesProvider).value ?? const <String, Branch>{};
     final vehicles = ref.watch(vehiclesProvider);
     final sheet = data.sheet;
@@ -400,48 +302,6 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
               trailing: StatusBadge(sheet.status),
             ),
           ),
-          if (fromHub) ...[
-            const _Heading('Out Scan (required at hub)'),
-            Text(
-              '${_outScanned.length} of ${data.shipments.length} scanned on this phone',
-              style: TextStyle(
-                color: _outScanned.length == data.shipments.length ? AppColors.success : AppColors.warning,
-              ),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _scan,
-              onSubmitted: (v) => _outScan(v, data),
-              decoration: scanDecoration(
-                'Scan or type shipment no.',
-                busy: _scanning,
-                onScan: () async {
-                  final v = await ScannerPage.scan(context);
-                  if (v != null && mounted) await _outScan(v, data);
-                },
-              ),
-            ),
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final s in data.shipments)
-                  Chip(
-                    avatar: Icon(
-                      _outScanned.contains(s.id) ? Icons.check_circle : Icons.radio_button_unchecked,
-                      size: 18,
-                      color: _outScanned.contains(s.id) ? AppColors.success : AppColors.neutral,
-                    ),
-                    label: Text(switch (_packages[s.id]) {
-                      final t? when t.quantity > 1 && !t.complete =>
-                        '${s.displayNo} · ${t.scanned.length}/${t.quantity}',
-                      _ => s.displayNo,
-                    }),
-                  ),
-              ],
-            ),
-          ],
           const SizedBox(height: 14),
           SectionCard(
             title: 'Vehicle and driver',
@@ -542,7 +402,7 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
           ),
           const SizedBox(height: 6),
           FilledButton.icon(
-            onPressed: _submitting ? null : () => _generate(data, fromHub: fromHub),
+            onPressed: _submitting ? null : () => _generate(data),
             icon: _submitting
                 ? const SizedBox(
                     width: 20,
@@ -740,19 +600,6 @@ class _MoneyField extends StatelessWidget {
   );
 }
 
-class _Heading extends StatelessWidget {
-  const _Heading(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 20, bottom: 10),
-    child: Text(text, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
-  );
-}
-
-/// Outlined tile for tappable rows inside a [SectionCard].
 class _Inset extends StatelessWidget {
   const _Inset({required this.child});
 

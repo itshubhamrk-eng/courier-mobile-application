@@ -8,7 +8,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fakes.dart';
-import 'support/scan_tones.dart';
 
 Map<String, dynamic> _sheet({String status = 'CREATED', String from = 'branch-1', Map<String, dynamic>? extra}) => {
   'id': 'm1',
@@ -66,10 +65,6 @@ void main() {
     bool timeout = false,
     Map<String, dynamic>? sheetExtra,
     bool useSavedDriver = false,
-    bool alreadyOutScanned = false,
-    // Packages of shipment s1; above 1 each package label must be scanned out.
-    int s1Packages = 1,
-    List<String> scans = const ['AWB1', 'AWB2'],
     List<RequestOptions>? outScanLog,
   }) async {
     final dispatches = <RequestOptions>[];
@@ -90,7 +85,7 @@ void main() {
         case '/api/v1/manifests/m1':
           return (status: 200, body: ok(_sheet(status: dispatched ? 'DISPATCHED' : sheetStatus, extra: sheetExtra)));
         case '/api/v1/manifests/m1/shipments':
-          return (status: 200, body: ok([_ship('s1', 'AWB1', packages: s1Packages), _ship('s2', 'AWB2')]));
+          return (status: 200, body: ok([_ship('s1', 'AWB1'), _ship('s2', 'AWB2')]));
         case '/api/v1/vehicles':
           return (
             status: 200,
@@ -113,9 +108,7 @@ void main() {
           return (
             status: 200,
             body: ok([
-              alreadyOutScanned
-                  ? {'reference': awb, 'success': false, 'message': 'Already out-scanned.'}
-                  : {'reference': awb, 'success': true},
+              {'reference': awb, 'success': true},
             ]),
           );
         case '/api/v1/shipment-movement/dispatch':
@@ -143,22 +136,9 @@ void main() {
     await tester.pumpAndSettle();
     if (sheetStatus != 'CREATED') return dispatches;
 
-    if (fromHub) {
-      expect(find.text('0 of 2 scanned on this phone'), findsOneWidget);
-      for (final awb in scans) {
-        await tester.enterText(find.widgetWithText(TextField, 'Scan or type shipment no.'), awb);
-        await tester.testTextInput.receiveAction(TextInputAction.done);
-        await tester.pumpAndSettle();
-      }
-      expect(find.text('2 of 2 scanned on this phone'), findsOneWidget);
-      expect(scanTones.played.where((ok) => ok), hasLength(scans.length - (s1Packages > 1 ? 1 : 0)));
-      expect(outScans, hasLength(s1Packages + 1));
-      expect((outScans.first.data as Map)['hubBranchId'], 'branch-1');
-      await tester.pump(const Duration(seconds: 5));
-      await tester.pumpAndSettle();
-    } else {
-      expect(find.textContaining('Out Scan'), findsNothing);
-    }
+    // No out scan at a hub or a branch (owner, 2027-01-02): nothing to scan before Finalize.
+    expect(find.textContaining('Out Scan'), findsNothing);
+    expect(find.textContaining('scanned on this phone'), findsNothing);
 
     if (!useSavedDriver) {
       await tester.tap(find.text('Vehicle'));
@@ -177,6 +157,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(button);
     await tester.pumpAndSettle();
+    expect(find.textContaining('not scanned out'), findsNothing);
     await tester.tap(find.text('Generate'));
     await tester.pumpAndSettle();
     return dispatches;
@@ -210,29 +191,12 @@ void main() {
     expect(find.text('Manifest finalized'), findsOneWidget);
   });
 
-  testWidgets('hub sheet: out scan each AWB before generating', (tester) async {
-    final dispatches = await run(tester, fromHub: true);
+  testWidgets('hub sheet: no out-scan section, Finalize dispatches without any scan', (tester) async {
+    final outScans = <RequestOptions>[];
+    final dispatches = await run(tester, fromHub: true, outScanLog: outScans);
+    expect(outScans, isEmpty);
     expect(dispatches, hasLength(1));
     expect(find.text('Manifest finalized'), findsOneWidget);
-  });
-
-  testWidgets('hub sheet: a multi-package shipment is scanned out label by label', (tester) async {
-    final outScans = <RequestOptions>[];
-    final dispatches = await run(
-      tester,
-      fromHub: true,
-      s1Packages: 2,
-      scans: ['AWB1', 'AWB1-001', 'AWB1-002', 'AWB2'],
-      outScanLog: outScans,
-    );
-    final sent = [for (final r in outScans) ((r.data as Map)['trackingNumbers'] as List).single];
-    expect(sent, ['AWB1-001', 'AWB1-002', 'AWB2'], reason: 'the bare AWB names no package and is not sent');
-    expect(dispatches, hasLength(1));
-  });
-
-  testWidgets('hub sheet: a shipment already out-scanned (earlier visit) counts as scanned', (tester) async {
-    final dispatches = await run(tester, fromHub: true, alreadyOutScanned: true);
-    expect(dispatches, hasLength(1));
   });
 
   testWidgets('lost answer: reads the sheet back and shows the THC instead of retrying', (tester) async {

@@ -38,6 +38,7 @@ void main() {
         List<RequestOptions> hired,
         List<RequestOptions> dispatches,
         List<RequestOptions> outScans,
+        List<String> calls,
         int Function() loads,
         String Function() location,
       })
@@ -72,6 +73,7 @@ void main() {
       final creates = <RequestOptions>[];
       final shorts = <RequestOptions>[];
       final hired = <RequestOptions>[];
+      final calls = <String>[]; // create / dispatch / out-scan, in the order made
       var stockLoads = 0;
       stockQueries.clear();
       final container = await pumpSignedInApp(
@@ -124,6 +126,7 @@ void main() {
               return (status: 404, body: errorBody('Not found', code: 'NOT_FOUND'));
             case '/api/v1/manifests' when r.method == 'POST':
               creates.add(r);
+              calls.add('create');
               if (createTimesOut) throw DioException(requestOptions: r, type: DioExceptionType.receiveTimeout);
               return (
                 status: 201,
@@ -131,6 +134,7 @@ void main() {
               );
             case '/api/v1/shipment-movement/dispatch':
               dispatches.add(r);
+              calls.add('dispatch');
               if (dispatchStatus == 0) throw DioException(requestOptions: r, type: DioExceptionType.receiveTimeout);
               if (dispatchStatus != 200) return (status: dispatchStatus, body: errorBody('Out scan pending for AWB1'));
               return (
@@ -139,6 +143,7 @@ void main() {
               );
             case '/api/v1/hub-operations/out-scan':
               outScans.add(r);
+              calls.add('out-scan');
               final labels = ((r.data as Map)['trackingNumbers'] as List).cast<String>();
               return (
                 status: 200,
@@ -190,6 +195,7 @@ void main() {
         hired: hired,
         dispatches: dispatches,
         outScans: outScans,
+        calls: calls,
         loads: () => stockLoads,
         location: () {
           // A pushed page is the last match; the list's own uri stays on the page below.
@@ -759,6 +765,74 @@ void main() {
           expect(r.location(), '/thc?manifestId=m1');
         });
       }
+    });
+
+    group('hub Send out: Create & Dispatch, no out scan', () {
+      const hubDispatch = [...exception, 'MANIFEST_DISPATCH'];
+
+      testWidgets('vehicle, driver, departure and charges are on the screen; one Create & Dispatch button', (
+        tester,
+      ) async {
+        // A manager may add a hired vehicle.
+        await open(tester, extra: hubDispatch, branchType: 'HUB', roles: const ['BRANCH_MANAGER']);
+        expect(find.text('Send out'), findsOneWidget);
+        for (final key in ['driver-name', 'driver-mobile', 'trip-fuel', 'trip-toll', 'trip-other', 'trip-advance']) {
+          expect(find.byKey(ValueKey(key)), findsOneWidget, reason: '$key shown without opening anything');
+        }
+        expect(find.byType(DropdownButtonFormField<String>), findsOneWidget, reason: 'vehicle');
+        expect(find.text('Add hired vehicle (vehicle no.)'), findsOneWidget);
+        expect(find.text('Departure'), findsOneWidget);
+        expect(find.byKey(const ValueKey('create-dispatch')), findsOneWidget);
+        expect(find.text('Save only, dispatch later'), findsNothing, reason: 'no separate Finalize step');
+        expect(find.text('Scan every piece'), findsNothing, reason: 'no out scan at a hub');
+      });
+
+      testWidgets('Create & Dispatch creates, then dispatches, then opens the THC to print; nothing out scanned', (
+        tester,
+      ) async {
+        final r = await open(tester, extra: hubDispatch, branchType: 'HUB', codes: ['AWB1']);
+        await tester.tap(find.byTooltip('Scan'));
+        await tester.pumpAndSettle();
+        await fillPanel(tester);
+        await tester.ensureVisible(find.byKey(const ValueKey('trip-fuel')));
+        await tester.enterText(find.byKey(const ValueKey('trip-fuel')), '300');
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+        expect(find.text('Create & Dispatch (1)'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('create-dispatch')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Create & Dispatch'));
+        await settleWithDialog(tester);
+
+        expect(r.calls, ['create', 'dispatch'], reason: 'create first, then dispatch; no out scan');
+        expect((r.creates.single.data as Map).containsKey('outScannedShipmentIds'), isFalse);
+        expect(r.outScans, isEmpty);
+        expect(r.shorts, isEmpty);
+        final body = r.dispatches.single.data as Map;
+        expect([body['manifestId'], body['vehicleId'], body['fuelCost']], ['m1', 'v1', 300]);
+        expect(r.location(), '/thc?manifestId=m1&done=1');
+      });
+
+      testWidgets('a refused dispatch keeps the manifest, shows the server message and points to Finalize', (
+        tester,
+      ) async {
+        final r = await open(tester, extra: hubDispatch, branchType: 'HUB', dispatchStatus: 422);
+        await tester.tap(find.text('BK-s1'));
+        await tester.pumpAndSettle();
+        await fillPanel(tester);
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('create-dispatch')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Create & Dispatch'));
+        await settleWithDialog(tester);
+        expect([r.creates.length, r.dispatches.length], [1, 1]);
+        expect(find.text('Manifest LS-1 created, not dispatched'), findsOneWidget);
+        expect(find.textContaining('Out scan pending for AWB1'), findsOneWidget, reason: 'the server message');
+        await tester.tap(find.text('Open Manifest Finalize'));
+        await tester.pumpAndSettle();
+        expect(r.location(), '/thc?manifestId=m1');
+      });
     });
 
     group('partner login', () {
