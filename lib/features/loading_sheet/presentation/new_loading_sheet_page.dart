@@ -126,10 +126,13 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
     super.dispose();
   }
 
+  /// On by default (owner, 2027-01-02); only a switch turned off on this phone keeps it off.
   Future<void> _loadEveryPiece() async {
+    // The switch is hidden without HUB_OUT_SCAN, so it does not apply there.
+    if (!ref.read(quickScanAccessProvider).outScan) return;
+    _session.everyPiece = true;
     final v = await ref.read(secureStoreProvider).readValue(everyPieceKey).catchError((_) => null);
-    // The switch is hidden without HUB_OUT_SCAN, so a remembered 'on' must not apply there.
-    if (mounted && v == '1' && ref.read(quickScanAccessProvider).outScan) setState(() => _session.everyPiece = true);
+    if (mounted && v == '0') setState(() => _session.everyPiece = false);
   }
 
   Future<void> _setEveryPiece(bool v) async {

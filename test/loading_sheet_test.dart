@@ -55,7 +55,8 @@ void main() {
         {'id': 'v2', 'vehicleNumber': 'MH12XY0001', 'hired': true},
       ],
       Map<String, dynamic>? created,
-      bool everyPiece = false,
+      // The remembered switch; null = never touched on this phone.
+      bool? everyPiece = false,
       List<Map<String, dynamic>>? shipments,
       // 0 = saved, 1 = definite failure, 2 = timeout; indexed by raise call number.
       int Function(int call)? shortOutcome,
@@ -177,8 +178,8 @@ void main() {
       // A tall phone: the details card sits above the shipment rows, which would
       // otherwise start below the fold (pumpSignedInApp sets a 400x900 phone).
       tester.view.physicalSize = const Size(400, 1800);
-      if (everyPiece) {
-        await container.read(secureStoreProvider).writeValue(everyPieceKey, '1');
+      if (everyPiece != null) {
+        await container.read(secureStoreProvider).writeValue(everyPieceKey, everyPiece ? '1' : '0');
       }
       unawaited(container.read(routerProvider).push('/loading-sheets/new'));
       if (hold != null) {
@@ -335,6 +336,23 @@ void main() {
     });
 
     final shortShipments = [_shipmentJson('s1', 'AWB1', pkg: 3), _shipmentJson('s2', 'AWB2')];
+
+    bool everyPieceOn(WidgetTester tester) =>
+        tester.widget<SwitchListTile>(find.widgetWithText(SwitchListTile, 'Scan every piece')).value;
+
+    testWidgets('scan every piece is on until it is switched off', (tester) async {
+      await open(tester, extra: outScan, codes: ['AWB1-001'], everyPiece: null, shipments: shortShipments);
+      expect(everyPieceOn(tester), isTrue);
+      await tester.tap(find.byTooltip('Scan'));
+      await tester.pumpAndSettle();
+      expect(find.text('Scanned 1 of 3'), findsOneWidget);
+      expect(find.byKey(const Key('labels-missing')), findsOneWidget);
+    });
+
+    testWidgets('scan every piece switched off stays off', (tester) async {
+      await open(tester, extra: outScan, everyPiece: false, shipments: shortShipments);
+      expect(everyPieceOn(tester), isFalse);
+    });
 
     testWidgets('every piece: the row lists which package labels are scanned and which are not', (tester) async {
       await open(tester, extra: exception, codes: ['AWB1-001'], everyPiece: true, shipments: shortShipments);
