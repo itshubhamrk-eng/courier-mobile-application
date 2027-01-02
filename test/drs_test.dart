@@ -484,7 +484,7 @@ void main() {
     testWidgets('added, selected, and sent with its charge', (tester) async {
       final r = await open(tester);
       await pickPartnerAndShipment(tester);
-      await tap(tester, 'Hired Vehicle');
+      await tap(tester, 'Add hired vehicle (vehicle no.)');
       await tester.enterText(find.byKey(const ValueKey('new-vehicle-number')), 'mh14 zz 9999');
       await tap(tester, 'Save vehicle');
 
@@ -505,7 +505,7 @@ void main() {
     testWidgets('changing to an own vehicle drops the charge', (tester) async {
       final r = await open(tester);
       await pickPartnerAndShipment(tester);
-      await tap(tester, 'Hired Vehicle');
+      await tap(tester, 'Add hired vehicle (vehicle no.)');
       await tester.enterText(find.byKey(const ValueKey('new-vehicle-number')), 'MH14ZZ9999');
       await tap(tester, 'Save vehicle');
       await tester.enterText(find.byKey(const ValueKey('hire-charge')), '1500');
@@ -526,7 +526,7 @@ void main() {
     testWidgets('a vehicle typed but not saved stops the DRS', (tester) async {
       final r = await open(tester);
       await pickPartnerAndShipment(tester);
-      await tap(tester, 'Hired Vehicle');
+      await tap(tester, 'Add hired vehicle (vehicle no.)');
       await tester.enterText(find.byKey(const ValueKey('new-vehicle-number')), 'MH14ZZ9999');
       await tap(tester, 'Generate DRS (1)');
       expect(find.textContaining('Save the hired vehicle first'), findsOneWidget);
@@ -536,16 +536,31 @@ void main() {
 
     testWidgets('a number already in use shows the server message and keeps the form', (tester) async {
       await open(tester, numberTaken: true);
-      await tap(tester, 'Hired Vehicle');
+      await tap(tester, 'Add hired vehicle (vehicle no.)');
       await tester.enterText(find.byKey(const ValueKey('new-vehicle-number')), 'MH14ZZ9999');
       await tap(tester, 'Save vehicle');
       expect(find.textContaining('already in use'), findsOneWidget);
       expect(find.byKey(const ValueKey('new-vehicle-number')), findsOneWidget);
     });
 
+    testWidgets('a clear Add hired vehicle button opens the vehicle no. field', (tester) async {
+      await open(tester);
+      await pickPartnerAndShipment(tester);
+      final button = find.widgetWithText(OutlinedButton, 'Add hired vehicle (vehicle no.)');
+      expect(button, findsOneWidget);
+      expect(find.widgetWithText(TextButton, 'Hired Vehicle'), findsNothing, reason: 'no plain red link any more');
+      await tester.ensureVisible(button);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(button).height, greaterThanOrEqualTo(44));
+      expect(find.widgetWithText(TextField, 'Vehicle no. *'), findsNothing);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(TextField, 'Vehicle no. *'), findsOneWidget);
+    });
+
     testWidgets('no link without permission', (tester) async {
       await open(tester, extra: const []);
-      expect(find.text('Hired Vehicle'), findsNothing);
+      expect(find.text('Add hired vehicle (vehicle no.)'), findsNothing);
     });
   });
 

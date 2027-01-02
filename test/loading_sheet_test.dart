@@ -927,8 +927,8 @@ void main() {
 
     testWidgets('hired vehicle: added, selected, and its charge resets on vehicle change', (tester) async {
       final r = await open(tester, extra: const [], roles: const ['BRANCH_MANAGER']);
-      await tester.ensureVisible(find.text('Hired Vehicle'));
-      await tester.tap(find.text('Hired Vehicle'));
+      await tester.ensureVisible(find.text('Add hired vehicle (vehicle no.)'));
+      await tester.tap(find.text('Add hired vehicle (vehicle no.)'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const ValueKey('new-vehicle-number')), 'MH14ZZ9999');
       await tester.ensureVisible(find.text('Save vehicle'));
@@ -946,7 +946,7 @@ void main() {
 
     testWidgets('no Hired Vehicle link without permission', (tester) async {
       await open(tester, extra: const []);
-      expect(find.text('Hired Vehicle'), findsNothing);
+      expect(find.text('Add hired vehicle (vehicle no.)'), findsNothing);
     });
 
     testWidgets('stock load failure offers a retry', (tester) async {
@@ -998,8 +998,8 @@ void main() {
 
     testWidgets('hire charge keeps at most two decimals; vehicle no. saved uppercase without spaces', (tester) async {
       final r = await open(tester, extra: const [], roles: const ['BRANCH_MANAGER']);
-      await tester.ensureVisible(find.text('Hired Vehicle'));
-      await tester.tap(find.text('Hired Vehicle'));
+      await tester.ensureVisible(find.text('Add hired vehicle (vehicle no.)'));
+      await tester.tap(find.text('Add hired vehicle (vehicle no.)'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const ValueKey('new-vehicle-number')), 'mh14 zz 9999');
       await tester.ensureVisible(find.text('Save vehicle'));

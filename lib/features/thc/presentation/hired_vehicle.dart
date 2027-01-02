@@ -97,9 +97,12 @@ class _HiredVehicleFormState extends ConsumerState<HiredVehicleForm> {
   Widget build(BuildContext context) {
     if (!canAddVehicle(ref.watch(sessionProvider))) return const SizedBox.shrink();
     if (!_open) {
-      return Align(
-        alignment: Alignment.centerLeft,
-        child: TextButton(onPressed: () => _setOpen(true), child: const Text('Hired Vehicle')),
+      // A clear button, not a plain link: the owner could not find where to type the vehicle no.
+      return OutlinedButton.icon(
+        style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(44)),
+        onPressed: () => _setOpen(true),
+        icon: const Icon(Icons.add),
+        label: const Text('Add hired vehicle (vehicle no.)'),
       );
     }
     return Column(
