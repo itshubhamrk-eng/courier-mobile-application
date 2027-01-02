@@ -9,6 +9,10 @@ import '../../../core/format.dart';
 /// Server limit for the shipment's invoice number text.
 const invoiceTextMax = 500;
 
+/// Server limits for one invoice number, and for the invoices of one booking.
+const invoiceNoMax = 50;
+const invoicesMax = 20;
+
 /// One consignor invoice, every part kept as typed.
 class InvoiceLine {
   const InvoiceLine({this.no = '', this.value = '', this.eway = ''});
@@ -120,6 +124,30 @@ String? invoiceNumberText(List<InvoiceLine> lines) {
       .join(', ');
 }
 
+/// What is wrong with the invoice numbers themselves, or null. The box takes longer text on
+/// purpose: cutting a pasted list at the limit would save a wrong number without a word.
+String? _invoiceNumberError(List<InvoiceLine> lines) {
+  for (final (i, l) in lines.indexed) {
+    final length = l.no.trim().length;
+    if (length > invoiceNoMax) {
+      return 'Invoice no in row ${i + 1} is too long ($length characters, limit $invoiceNoMax). '
+          'Put one invoice number in each row.';
+    }
+  }
+  final filled = lines.where((l) => l.no.trim().isNotEmpty).length;
+  if (filled == 0) return null;
+  for (final (i, l) in lines.indexed) {
+    final value = _positive(l.value);
+    if (l.no.trim().isEmpty && value != null) {
+      return 'Row ${i + 1} has a value of ${_inr(value)} but no invoice number.';
+    }
+  }
+  if (filled > invoicesMax || invoiceNumberText(lines)!.length > invoiceTextMax) {
+    return 'Too many invoices for one booking. Remove some and book them separately.';
+  }
+  return null;
+}
+
 /// Why Quick Booking cannot book yet for its invoices / GSTINs / E-Way Bill, or null.
 String? quickGstReason({
   required bool required,
@@ -128,6 +156,8 @@ String? quickGstReason({
   required EwayInput eway,
   required num? threshold,
 }) {
+  final numbers = _invoiceNumberError(invoices);
+  if (numbers != null) return numbers;
   final filled = invoices.where((l) => l.no.trim().isNotEmpty).toList();
   final valued = filled.where((l) => _positive(l.value) != null).toList();
   if (filled.length > 1 && valued.length == filled.length && declared != null) {

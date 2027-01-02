@@ -137,5 +137,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Invoice INV-001 is ₹62,000: enter its E-Way Bill No.'), findsNothing);
     expect(container.read(bookingDraftProvider).invoices.first.eway, '331000123456');
+
+    // Several numbers in one box: said on the screen, and nothing of the text is cut off.
+    final many = List.generate(6, (i) => 'INV-2026-00$i').join(', ');
+    await tester.enterText(find.byKey(const ValueKey('qb-invoiceNo-0')), many);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Invoice no in row 1 is too long'), findsWidgets);
+    expect(container.read(bookingDraftProvider).invoices.first.no, many);
   });
 }

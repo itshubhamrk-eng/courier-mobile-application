@@ -115,6 +115,34 @@ void main() {
       );
     });
 
+    test('an invoice number the server would refuse is named before booking', () {
+      String? reason(List<InvoiceLine> lines) => quickGstReason(
+        required: false,
+        invoices: lines,
+        declared: invoiceTotal(lines),
+        eway: EwayInput(invoiceDate: DateTime(2026, 12, 20)),
+        threshold: 50000,
+      );
+      expect(reason([InvoiceLine(no: 'A' * 50, value: '100')]), isNull);
+      // All the numbers typed in the first box, their values in their own rows.
+      expect(
+        reason([InvoiceLine(no: 'A' * 51, value: '100'), const InvoiceLine(value: '1090')]),
+        'Invoice no in row 1 is too long (51 characters, limit 50). Put one invoice number in each row.',
+      );
+      expect(
+        reason([const InvoiceLine(no: 'A', value: '100'), const InvoiceLine(value: '1090'), const InvoiceLine()]),
+        'Row 2 has a value of ₹1,090 but no invoice number.',
+      );
+      // No invoice numbers at all stays allowed: the values only make up the Declared Value.
+      expect(reason([const InvoiceLine(value: '100'), const InvoiceLine(value: '1090')]), isNull);
+
+      List<InvoiceLine> many(int n, String no) => [for (var i = 0; i < n; i++) InvoiceLine(no: '$no$i', value: '1')];
+      const tooMany = 'Too many invoices for one booking. Remove some and book them separately.';
+      expect(reason(many(20, 'INV-')), isNull);
+      expect(reason(many(21, 'INV-')), tooMany);
+      expect(reason(many(15, 'B' * 40)), tooMany);
+    });
+
     test('blocks: null when nothing typed; E-Way block only when required, first invoice, upper-case GSTIN', () {
       final e = EwayInput(invoiceDate: DateTime(2026, 12, 20), consignorGstin: '27aapfu0939f1zv');
       expect(gstBlock([const InvoiceLine()], EwayInput(invoiceDate: DateTime(2026, 12, 20))), isNull);
