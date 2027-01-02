@@ -40,6 +40,17 @@ class ShipmentDetailPage extends ConsumerWidget {
       appBar: AppBar(
         title: Text(view.value?.shipment.displayNo ?? 'Shipment'),
         actions: [
+          // Hub logins may edit a Booked shipment (the server lets every Hub Manager).
+          if (view.value?.shipment case final s? when s.status == 'BOOKED' && ref.watch(atHubProvider))
+            IconButton(
+              key: const ValueKey('edit-shipment'),
+              tooltip: 'Edit shipment',
+              icon: const Icon(Icons.edit_outlined),
+              onPressed: () async {
+                final saved = await context.push<bool>('/shipments/$shipmentId/edit');
+                if (saved == true) ref.invalidate(shipmentViewByIdProvider(key));
+              },
+            ),
           if (view.value case final v?)
             PopupMenuButton<String>(
               tooltip: 'Print',

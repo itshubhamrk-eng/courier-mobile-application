@@ -22,6 +22,7 @@ import 'features/quick_scan/presentation/scan_count_page.dart';
 import 'features/shell/app_shell.dart';
 import 'features/shipments/presentation/bookings_list_page.dart';
 import 'features/shipments/presentation/shipment_detail_page.dart';
+import 'features/shipments/presentation/shipment_edit_page.dart';
 import 'features/thc/presentation/thc_page.dart';
 import 'features/tracking/presentation/track_page.dart';
 import 'features/wallet/presentation/recharge_report_page.dart';
@@ -108,6 +109,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/shipments/:id',
         builder: (_, state) => ShipmentDetailPage(shipmentId: state.pathParameters['id']!),
+      ),
+      GoRoute(
+        path: '/shipments/:id/edit',
+        builder: (_, state) => ShipmentEditPage(shipmentId: state.pathParameters['id']!),
       ),
       GoRoute(
         path: '/track',

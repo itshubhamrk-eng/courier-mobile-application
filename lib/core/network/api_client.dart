@@ -80,6 +80,9 @@ class ApiClient {
     parse,
   );
 
+  Future<T> put<T>(String path, {Object? body, required T Function(Object? data) parse}) =>
+      _send(() => _dio.put<Object?>(path, data: body), parse);
+
   Future<T> patch<T>(String path, {Object? body, required T Function(Object? data) parse}) =>
       _send(() => _dio.patch<Object?>(path, data: body), parse);
 

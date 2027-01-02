@@ -116,6 +116,20 @@ class ShipmentRepository {
   Future<Charges> charges(String id) =>
       _api.get('/api/v1/shipments/$id/charges', parse: (d) => Charges.fromJson(jMap(d)));
 
+  /// Raw `GET /{id}/charges`, for the charges Edit Shipment must send back.
+  Future<Map<String, dynamic>> chargesRaw(String id) =>
+      _api.get('/api/v1/shipments/$id/charges', parse: (d) => d is Map<String, dynamic> ? d : <String, dynamic>{});
+
+  /// Invoice id to invoice number, for Edit Shipment's item rows.
+  Future<Map<String, String>> invoiceNumbers(String id) => _api.get(
+    '/api/v1/shipments/$id/invoices',
+    parse: (d) => {for (final inv in jList(d)) ?jStr(inv['id']): jStr(inv['invoiceNumber']) ?? ''},
+  );
+
+  /// Full replacement (`PUT /api/v1/shipments/{id}`); see `shipmentUpdateBody`.
+  Future<ShipmentDetail> update(String id, Map<String, dynamic> body) =>
+      _api.put('/api/v1/shipments/$id', body: body, parse: (d) => ShipmentDetail.fromJson(jMap(d)));
+
   Future<DeliveryRun?> deliveryRun(String id) =>
       _api.get('/api/v1/shipments/$id/delivery-run', parse: (d) => d == null ? null : DeliveryRun.fromJson(jMap(d)));
 
