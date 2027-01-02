@@ -128,8 +128,12 @@ class _PodPageState extends ConsumerState<PodPage> {
   }
 
   Future<void> _pick(ImageSource source) async {
-    final bytes = await ref.read(podImagePickerProvider)(source);
-    if (bytes != null && mounted) setState(() => _photo = bytes);
+    try {
+      final bytes = await ref.read(podImagePickerProvider)(source);
+      if (bytes != null && mounted) setState(() => _photo = bytes);
+    } catch (e) {
+      if (mounted) showFailure(context, e);
+    }
   }
 
   Future<void> _upload() async {
@@ -422,7 +426,13 @@ class _PodPageState extends ConsumerState<PodPage> {
         FilledButton.icon(
           onPressed: _photo == null || _uploading ? null : _upload,
           icon: const Icon(Icons.cloud_upload_outlined),
-          label: Text(_uploading ? 'Uploading…' : 'Upload POD'),
+          label: Text(
+            _uploading
+                ? 'Uploading…'
+                : _photo == null
+                ? 'Add a photo to upload POD'
+                : 'Upload POD',
+          ),
         ),
         if (_replacing)
           TextButton(onPressed: () => setState(() => _replacing = false), child: const Text('Keep the existing POD'))

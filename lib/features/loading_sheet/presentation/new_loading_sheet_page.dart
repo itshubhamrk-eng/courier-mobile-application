@@ -104,6 +104,9 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
   bool _tried = false;
   bool _submitting = false;
 
+  /// Why the last short note was refused, for the retry box.
+  String? _shortNoteReason;
+
   /// What was physically scanned here; only these shipments are out-scanned on create.
   ManifestScanSession _session = ManifestScanSession();
 
@@ -619,6 +622,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
               .raiseShort(shipmentId: e.key, branchId: _branchId, remarks: e.value);
         } on ApiException catch (err) {
           (err.outcomeUnknown ? unconfirmed : failed).add(e.key);
+          _shortNoteReason = err.message;
         }
       }
       if (!mounted) return;
@@ -758,7 +762,8 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: Text(
-                    'The manifest was created, but the short note was not saved for: ${pending.map((i) => awbOf[i]).join(', ')}.',
+                    'The manifest was created, but the short note was not saved for: ${pending.map((i) => awbOf[i]).join(', ')}. '
+                    '${_shortNoteReason ?? ''}',
                   ),
                 ),
               if (unknown.isNotEmpty)
@@ -784,6 +789,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
               .raiseShort(shipmentId: id, branchId: _branchId, remarks: remarks[id]!);
         } on ApiException catch (err) {
           (err.outcomeUnknown ? unknown : still).add(id);
+          _shortNoteReason = err.message;
         }
       }
       pending = still;

@@ -308,7 +308,7 @@ void showSubmitFailure(BuildContext context, Object error, {String title = 'Not 
       context,
       ResultKind.failure,
       title,
-      error is ApiException && error.message.isNotEmpty ? error.message : 'Something went wrong.',
+      reasonOf(error),
       scene,
     );
 

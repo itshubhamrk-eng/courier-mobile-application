@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../documents/pdf_documents.dart' show LabelSize;
 import 'thermal_printer.dart';
+import '../../core/network/api_exception.dart';
 
 /// Bottom sheet that prints a label PDF of [size] stickers on a paired Bluetooth label printer.
 /// [onOtherPrinter] offers the phone's own print screen as well (Wi-Fi printers, save as PDF).
@@ -94,6 +95,13 @@ class _ThermalPrintSheetState extends ConsumerState<ThermalPrintSheet> {
           _devices = const [];
         });
       }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = reasonOf(e);
+          _devices = const [];
+        });
+      }
     }
   }
 
@@ -118,8 +126,8 @@ class _ThermalPrintSheetState extends ConsumerState<ThermalPrintSheet> {
       final messenger = ScaffoldMessenger.of(context);
       Navigator.of(context).pop();
       messenger.showSnackBar(SnackBar(content: Text('$n label${n == 1 ? '' : 's'} sent to ${d.name}')));
-    } on PrinterException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+    } catch (e) {
+      if (mounted) setState(() => _error = reasonOf(e));
     } finally {
       if (mounted) {
         setState(() {

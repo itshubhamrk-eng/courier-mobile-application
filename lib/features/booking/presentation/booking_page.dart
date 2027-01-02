@@ -247,12 +247,12 @@ class _BookingPageState extends ConsumerState<BookingPage> {
           _chooseService(prices);
         }
         return prices;
-      } on Object {
+      } on Object catch (e) {
         if (mounted && round == _round) {
           setState(() {
             _prices = null;
             _pricesKey = key;
-            _priceError = 'Could not price this service.';
+            _priceError = 'Could not price this service. ${reasonOf(e)}';
           });
         }
         return null;
@@ -422,7 +422,10 @@ class _BookingPageState extends ConsumerState<BookingPage> {
 
   Future<void> _bookNow({required bool print}) async {
     final branchId = ref.read(sessionProvider)?.operatingBranchId;
-    if (branchId == null) return;
+    if (branchId == null) {
+      showWarning(context, 'No branch is assigned to your login, so nothing can be booked. Ask your company admin.');
+      return;
+    }
     final missing = _missing(_d);
     if (missing.isNotEmpty) {
       showWarning(context, 'Required: ${missing.map((m) => m.$1).join(', ')}.');
@@ -447,7 +450,7 @@ class _BookingPageState extends ConsumerState<BookingPage> {
     }
     final d = _forSend(_d);
     if (d.serviceTypeId == null) {
-      showWarning(context, 'Could not price this service.');
+      showWarning(context, _priceError ?? 'No service is available for this pincode. Check the pincode or ask your admin.');
       return;
     }
     final ShipmentDetail shipment;
@@ -500,10 +503,8 @@ class _BookingPageState extends ConsumerState<BookingPage> {
     if (wallet) {
       return ApiException(e.kind, 'Insufficient wallet balance — recharge the wallet or use another payment mode.');
     }
-    final fields = e.fieldErrors.map((f) => f.message).nonNulls.join(' ');
-    if (fields.isNotEmpty) return ApiException(e.kind, fields);
-    if (e.message.isNotEmpty && (e.statusCode ?? 500) < 500) return e;
-    return ApiException(e.kind, 'Could not book this shipment.');
+    // The message already names the wrong field; the field texts alone do not.
+    return e.message.isNotEmpty ? e : ApiException(e.kind, 'Could not book this shipment.');
   }
 
   void _focusFirstEmpty() {

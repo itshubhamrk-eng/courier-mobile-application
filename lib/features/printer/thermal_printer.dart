@@ -6,6 +6,7 @@ import 'package:printing/printing.dart';
 import '../../core/storage/secure_store.dart';
 import '../documents/pdf_documents.dart' show LabelSize;
 import 'tspl.dart';
+import '../../core/network/api_exception.dart';
 
 /// A Bluetooth device the phone is paired with.
 typedef BtDevice = ({String name, String mac});
@@ -64,8 +65,9 @@ final pdfToMonoProvider = Provider<PdfToMono>(
 /// The label printer this phone prints on, remembered between prints.
 typedef PrinterChoice = ({String name, String mac, bool upsideDown});
 
-class PrinterException implements Exception {
+class PrinterException implements ReasonedException {
   const PrinterException(this.message, {this.needsPermission = false});
+  @override
   final String message;
 
   /// Android's Nearby devices permission is refused; it can be allowed in the app's settings.

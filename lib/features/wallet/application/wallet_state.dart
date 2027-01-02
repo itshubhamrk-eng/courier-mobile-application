@@ -7,6 +7,7 @@ import '../../auth/application/auth_controller.dart';
 import '../../auth/data/session.dart';
 import '../data/wallet_models.dart';
 import '../data/wallet_repository.dart';
+import '../../../core/network/api_exception.dart';
 
 /// Who may do what: the same role and permission rules as the web app's
 /// wallet screens (roles any-of, then permissions any-of).
@@ -145,7 +146,7 @@ class RazorpayCheckout implements PaymentCheckout {
         'retry': {'enabled': true, 'max_count': 2},
       });
     } catch (e) {
-      finish(const CheckoutFailed('Could not open the payment screen.'));
+      finish(CheckoutFailed('Could not open the payment screen. ${reasonOf(e)}'));
     }
     return done.future;
   }

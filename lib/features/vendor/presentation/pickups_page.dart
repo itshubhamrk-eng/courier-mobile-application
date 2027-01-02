@@ -287,7 +287,11 @@ class _ReasonDialogState extends State<_ReasonDialog> {
       maxLength: 255,
       maxLines: 2,
       onChanged: (_) => setState(() {}),
-      decoration: InputDecoration(labelText: 'Reason', hintText: widget.hint),
+      decoration: InputDecoration(
+        labelText: 'Reason',
+        hintText: widget.hint,
+        helperText: _reason.text.trim().isEmpty ? 'Write a reason to continue.' : null,
+      ),
     ),
     actions: [
       TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),

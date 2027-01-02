@@ -44,14 +44,18 @@ class _TopupRequestPageState extends ConsumerState<TopupRequestPage> {
   }
 
   Future<void> _pick(ImageSource source) async {
-    final file = await ImagePicker().pickImage(source: source, imageQuality: 70, maxWidth: 1600);
-    if (file == null) return;
-    final bytes = await file.readAsBytes();
-    if (mounted) {
-      setState(() {
-        _proof = bytes;
-        _proofMissing = false;
-      });
+    try {
+      final file = await ImagePicker().pickImage(source: source, imageQuality: 70, maxWidth: 1600);
+      if (file == null) return;
+      final bytes = await file.readAsBytes();
+      if (mounted) {
+        setState(() {
+          _proof = bytes;
+          _proofMissing = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) showFailure(context, e);
     }
   }
 

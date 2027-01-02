@@ -43,7 +43,7 @@ class ErrorView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final message = error is ApiException ? (error as ApiException).message : 'Something went wrong.';
+    final message = reasonOf(error);
     final icon = error is ApiException && (error as ApiException).kind == ApiErrorKind.network
         ? Icons.wifi_off_rounded
         : Icons.error_outline_rounded;
@@ -89,7 +89,7 @@ void showWarning(BuildContext context, String message) =>
     _snack(context, message, AppColors.amber, text: AppColors.textPrimary);
 
 void showFailure(BuildContext context, Object error) =>
-    _snack(context, error is ApiException ? error.message : 'Something went wrong.', AppColors.danger);
+    _snack(context, reasonOf(error), AppColors.danger);
 
 void _snack(BuildContext context, String message, Color color, {Color text = Colors.white}) {
   ScaffoldMessenger.of(context)

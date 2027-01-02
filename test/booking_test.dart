@@ -728,7 +728,7 @@ void main() {
       await pickClient(tester);
       await fillParcel(tester);
       expect(find.text('Calculating price…'), findsNothing);
-      expect(find.text('Could not price this service.'), findsOneWidget);
+      expect(find.textContaining('Could not price this service.'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 

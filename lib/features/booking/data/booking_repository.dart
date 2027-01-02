@@ -259,12 +259,9 @@ class BookingRepository {
   Future<CustomerDetail> customer(String id) =>
       _api.get('/api/v1/customers/$id', parse: (d) => CustomerDetail.fromJson(jMap(d)));
 
-  /// A refused preview's reason: the field messages when the server sent them, else its message.
+  /// A refused preview's reason: the server's own message, which names the wrong field.
   static String _priceError(Object e) {
-    if (e is! ApiException) return 'Could not price this service.';
-    final fields = e.fieldErrors.map((f) => f.message).nonNulls.where((m) => m.isNotEmpty).join(' ');
-    if (fields.isNotEmpty) return fields;
-    return e.message.isNotEmpty ? e.message : 'Could not price this service.';
+    return e is ApiException ? reasonOf(e) : 'Could not price this service. ${reasonOf(e)}';
   }
 
   /// The 6-digit pincode of a filled party: its own code, else its pincode master id looked up;

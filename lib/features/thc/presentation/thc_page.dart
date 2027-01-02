@@ -145,7 +145,10 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
 
   Future<void> _sendOtp() async {
     final driver = _driver;
-    if (driver == null) return;
+    if (driver == null) {
+      showWarning(context, 'Pick the driver first.');
+      return;
+    }
     setState(() => _otpBusy = true);
     try {
       final r = await ref.read(thcRepositoryProvider).requestOtp(widget.manifestId, driver.id);
@@ -161,7 +164,10 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
 
   Future<void> _verifyOtp() async {
     final driver = _driver;
-    if (driver == null || _otp.text.length != 4) return;
+    if (driver == null || _otp.text.length != 4) {
+      showWarning(context, driver == null ? 'Pick the driver first.' : 'Enter the 4-digit OTP.');
+      return;
+    }
     setState(() => _otpBusy = true);
     try {
       await ref.read(thcRepositoryProvider).verifyOtp(widget.manifestId, driver.id, _otp.text);

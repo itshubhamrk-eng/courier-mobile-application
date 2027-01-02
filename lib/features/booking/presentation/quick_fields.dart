@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/network/api_exception.dart';
 
 /// Quick Booking's field box: a bordered text field with its label inside (red * when
 /// required).
@@ -181,6 +182,7 @@ class SuggestionList<T> extends StatefulWidget {
 class _SuggestionListState<T> extends State<SuggestionList<T>> {
   Timer? _debounce;
   List<T> _items = const [];
+  String? _failed;
   String _query = '';
   int _round = 0;
 
@@ -203,7 +205,12 @@ class _SuggestionListState<T> extends State<SuggestionList<T>> {
     final q = widget.controller.text.trim();
     if (!widget.focusNode.hasFocus || q.isEmpty || !widget.enabled) {
       _debounce?.cancel();
-      if (_items.isNotEmpty) setState(() => _items = const []);
+      if (_items.isNotEmpty || _failed != null) {
+        setState(() {
+          _items = const [];
+          _failed = null;
+        });
+      }
       return;
     }
     if (q == _query) return;
@@ -213,16 +220,33 @@ class _SuggestionListState<T> extends State<SuggestionList<T>> {
       final round = ++_round;
       try {
         final items = await widget.search(q);
-        if (mounted && round == _round && widget.focusNode.hasFocus) setState(() => _items = items);
-      } catch (_) {
-        if (mounted && round == _round) setState(() => _items = const []);
+        if (mounted && round == _round && widget.focusNode.hasFocus) {
+          setState(() {
+            _items = items;
+            _failed = null;
+          });
+        }
+      } catch (e) {
+        if (mounted && round == _round) {
+          setState(() {
+            _items = const [];
+            _failed = reasonOf(e);
+          });
+        }
       }
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_items.isEmpty || !widget.enabled) return const SizedBox.shrink();
+    if (!widget.enabled) return const SizedBox.shrink();
+    if (_failed case final why?) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Text('Search failed. $why', style: const TextStyle(color: AppColors.danger, fontSize: 13)),
+      );
+    }
+    if (_items.isEmpty) return const SizedBox.shrink();
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(

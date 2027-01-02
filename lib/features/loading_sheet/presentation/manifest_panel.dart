@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../masters/data/masters.dart';
 import '../data/loading_sheet_repository.dart';
+import '../../../core/network/api_exception.dart';
 
 /// Label shown for a destination in the Delivery Vendor picker, as on the web:
 /// `name, city · Hub|CP|Branch|Vendor`.
@@ -81,7 +82,7 @@ class _DestinationSheetState extends State<_DestinationSheet> {
   String _q = '';
   late List<Branch> _options = widget.options;
   late bool _loading = widget.reload != null;
-  bool _failed = false;
+  String? _failed;
 
   @override
   void initState() {
@@ -94,8 +95,8 @@ class _DestinationSheetState extends State<_DestinationSheet> {
     try {
       final fresh = await widget.reload!();
       if (mounted) setState(() => _options = fresh);
-    } catch (_) {
-      if (mounted) setState(() => _failed = true);
+    } catch (e) {
+      if (mounted) setState(() => _failed = reasonOf(e));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -127,11 +128,11 @@ class _DestinationSheetState extends State<_DestinationSheet> {
               ),
             ),
             if (_loading) const LinearProgressIndicator(minHeight: 2),
-            if (_failed)
+            if (_failed != null)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
                 child: Text(
-                  'Could not refresh the list. Showing the last one.',
+                  'Could not refresh the list. Showing the last one. $_failed',
                   style: TextStyle(color: Theme.of(context).colorScheme.error),
                 ),
               ),

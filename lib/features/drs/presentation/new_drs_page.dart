@@ -129,7 +129,10 @@ class _NewDrsPageState extends ConsumerState<NewDrsPage> {
   }
 
   Future<void> _sendOtp() async {
-    if (_partner == null) return;
+    if (_partner == null) {
+      showWarning(context, 'Pick the delivery partner first.');
+      return;
+    }
     setState(() => _otpBusy = true);
     try {
       final r = await ref.read(drsRepositoryProvider).requestOtp(_partner!.id);
@@ -144,7 +147,10 @@ class _NewDrsPageState extends ConsumerState<NewDrsPage> {
   }
 
   Future<void> _verifyOtp() async {
-    if (_partner == null || _otp.text.length != 4) return;
+    if (_partner == null || _otp.text.length != 4) {
+      showWarning(context, _partner == null ? 'Pick the delivery partner first.' : 'Enter the 4-digit OTP.');
+      return;
+    }
     setState(() => _otpBusy = true);
     try {
       await ref.read(drsRepositoryProvider).verifyOtp(_partner!.id, _otp.text);
@@ -461,7 +467,13 @@ class _NewDrsPageState extends ConsumerState<NewDrsPage> {
                           child: CircularProgressIndicator(strokeWidth: 2.5, color: AppColors.onAccent),
                         )
                       : const Icon(Icons.assignment_turned_in_outlined),
-                  label: Text(_submitting ? 'Generating…' : 'Generate DRS (${picked.length})'),
+                  label: Text(
+                    _submitting
+                        ? 'Generating…'
+                        : picked.isEmpty
+                        ? 'Select shipments first'
+                        : 'Generate DRS (${picked.length})',
+                  ),
                 ),
               ),
             ),

@@ -440,7 +440,13 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
                             child: CircularProgressIndicator(strokeWidth: 2.5, color: AppColors.onAccent),
                           )
                         : const Icon(Icons.inventory_outlined),
-                    label: Text(_submitting ? 'Saving…' : 'Confirm receipt'),
+                    label: Text(
+                      _submitting
+                          ? 'Saving…'
+                          : t.anyScanned
+                          ? 'Confirm receipt'
+                          : 'Scan a package to receive',
+                    ),
                   ),
           ),
         ),
