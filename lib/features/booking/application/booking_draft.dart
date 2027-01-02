@@ -34,6 +34,8 @@ class BookingDraft {
     this.pickupId,
     this.pickupNo,
     this.atCustomer = false,
+    this.onBehalfOfBranchId,
+    this.onBehalfOfName,
     // ignore: prefer_initializing_formals -- a named parameter cannot be private.
   }) : _eway = eway;
 
@@ -71,6 +73,12 @@ class BookingDraft {
   /// kept for the whole batch.
   final bool atCustomer;
 
+  /// Hub "Book on behalf of": the branch the parcel is booked for (its wallet, rates and
+  /// commission); the hub stays the booking branch and holds the parcel. Hub bookings only;
+  /// kept for the whole batch and cleared on logout (a new user gets a new draft).
+  final String? onBehalfOfBranchId;
+  final String? onBehalfOfName;
+
   EwayInput get eway => _eway ?? EwayInput(invoiceDate: _today());
 
   static DateTime _today() {
@@ -105,6 +113,8 @@ class BookingDraft {
     eway: EwayInput(invoiceDate: _today(), consignorGstin: eway.consignorGstin),
     serviceTypeId: serviceTypeId,
     atCustomer: atCustomer,
+    onBehalfOfBranchId: onBehalfOfBranchId,
+    onBehalfOfName: onBehalfOfName,
   );
 
   /// `POST /shipments` body, as the web Quick Booking sends it.
@@ -149,6 +159,8 @@ class BookingDraft {
       if (pickupId != null) 'pickupId': pickupId,
       // Left out otherwise: the server takes it as HUB.
       if (atCustomer) 'bookedAt': 'CUSTOMER',
+      // Left out for a normal booking.
+      if (onBehalfOfBranchId != null) 'onBehalfOfBranchId': onBehalfOfBranchId,
     };
   }
 
@@ -176,6 +188,8 @@ class BookingDraft {
     Object? pickupId = _keep,
     Object? pickupNo = _keep,
     bool? atCustomer,
+    Object? onBehalfOfBranchId = _keep,
+    Object? onBehalfOfName = _keep,
   }) => BookingDraft(
     clientId: clientId == _keep ? this.clientId : clientId as String?,
     clientName: clientName ?? this.clientName,
@@ -200,6 +214,8 @@ class BookingDraft {
     pickupId: pickupId == _keep ? this.pickupId : pickupId as String?,
     pickupNo: pickupNo == _keep ? this.pickupNo : pickupNo as String?,
     atCustomer: atCustomer ?? this.atCustomer,
+    onBehalfOfBranchId: onBehalfOfBranchId == _keep ? this.onBehalfOfBranchId : onBehalfOfBranchId as String?,
+    onBehalfOfName: onBehalfOfName == _keep ? this.onBehalfOfName : onBehalfOfName as String?,
   );
 }
 

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:branch_ops/features/auth/application/auth_controller.dart';
 import 'package:branch_ops/features/booking/application/booking_draft.dart';
 import 'package:branch_ops/features/booking/data/booking_repository.dart';
 import 'package:branch_ops/router.dart';
@@ -51,7 +52,22 @@ void main() {
             status: 200,
             body: ok({
               'content': [
-                {'id': 'branch-1', 'name': 'Pune', 'code': 'PUN', 'postalCode': '411001', 'branchType': branchType},
+                {
+                  'id': 'branch-1',
+                  'name': 'Pune',
+                  'branchName': 'Pune',
+                  'code': 'PUN',
+                  'postalCode': '411001',
+                  'branchType': branchType,
+                },
+                {'id': 'br-sat', 'branchName': 'Satara', 'branchCode': 'SAT', 'branchType': 'BRANCH'},
+                {'id': 'hub-mum', 'branchName': 'Mumbai Hub', 'branchCode': 'MUMH', 'branchType': 'HUB'},
+                {
+                  'id': 'vnd-hyd',
+                  'branchName': 'Hyderabad Express',
+                  'branchCode': 'VND-HYD',
+                  'branchType': 'PICKUP_DELIVERY_PARTNER',
+                },
               ],
             }),
           );
@@ -300,6 +316,95 @@ void main() {
       expect((creates.single.data as Map).containsKey('bookedAt'), isFalse);
       await tester.pump(const Duration(seconds: 7));
       await tester.pumpAndSettle();
+    });
+
+    group('Book on behalf of', () {
+      Future<void> pickOnBehalf(WidgetTester tester, String label) async {
+        await tester.ensureVisible(find.byKey(const ValueKey('on-behalf-field')));
+        await tester.tap(find.byKey(const ValueKey('on-behalf-field')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(label));
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('not shown to a branch login', (tester) async {
+        await open(tester);
+        expect(find.byKey(const ValueKey('on-behalf-field')), findsNothing);
+        expect(find.text('Book on behalf of (optional)'), findsNothing);
+      });
+
+      testWidgets('hub: the list has branches and vendors, never hubs, and can be searched', (tester) async {
+        await open(tester, type: 'HUB');
+        expect(find.text('Book on behalf of (optional)'), findsOneWidget);
+        await tester.ensureVisible(find.byKey(const ValueKey('on-behalf-field')));
+        await tester.tap(find.byKey(const ValueKey('on-behalf-field')));
+        await tester.pumpAndSettle();
+        expect(find.text('Satara'), findsOneWidget);
+        expect(find.text('Hyderabad Express — Vendor'), findsOneWidget);
+        expect(find.text('Mumbai Hub'), findsNothing);
+        expect(find.textContaining('VND-HYD'), findsNothing, reason: 'a vendor code is never shown');
+        await tester.enterText(find.byKey(const ValueKey('on-behalf-search')), 'hyd');
+        await tester.pumpAndSettle();
+        expect(find.text('Satara'), findsNothing);
+        expect(find.text('Hyderabad Express — Vendor'), findsOneWidget);
+      });
+
+      testWidgets('hub: a picked branch prices and books on its behalf, and stays for the next parcel', (tester) async {
+        final container = await open(tester, type: 'HUB');
+        await pickOnBehalf(tester, 'Satara');
+        expect(find.text('Booked for Satara: its wallet, rates and commission. Parcel stays at Pune.'), findsOneWidget);
+        await type(tester, 'consignor', 'Asha');
+        await tester.tap(find.text('Paid'));
+        await fillParcel(tester);
+
+        final priced = previews.last.data as Map;
+        expect([priced['bookingBranchId'], priced['onBehalfOfBranchId']], ['branch-1', 'br-sat']);
+        await tapBook(tester);
+        final body = creates.single.data as Map;
+        expect([body['bookingBranchId'], body['onBehalfOfBranchId']], ['branch-1', 'br-sat']);
+        expect(container.read(bookingDraftProvider).onBehalfOfBranchId, 'br-sat', reason: 'kept for the next parcel');
+        await tester.pump(const Duration(seconds: 7));
+        await tester.pumpAndSettle();
+
+        // Signed out at once; the rest of logout (storage, server) is not waited for here.
+        unawaited(container.read(authControllerProvider.notifier).logout());
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(container.read(bookingDraftProvider).onBehalfOfBranchId, isNull, reason: 'cleared on logout');
+      });
+
+      testWidgets('hub: empty is a normal hub booking, and a pick can be cleared', (tester) async {
+        await open(tester, type: 'HUB');
+        await pickOnBehalf(tester, 'Satara');
+        await tester.tap(find.byKey(const ValueKey('on-behalf-clear')));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Booked for'), findsNothing);
+        await type(tester, 'consignor', 'Asha');
+        await tester.tap(find.text('Paid'));
+        await fillParcel(tester);
+        expect((previews.last.data as Map).containsKey('onBehalfOfBranchId'), isFalse);
+        await tapBook(tester);
+        final body = creates.single.data as Map;
+        expect(body['bookingBranchId'], 'branch-1');
+        expect(body.containsKey('onBehalfOfBranchId'), isFalse);
+        await tester.pump(const Duration(seconds: 7));
+        await tester.pumpAndSettle();
+      });
+
+      testWidgets('branch: a left-over pick is never sent', (tester) async {
+        await open(
+          tester,
+          draft: const BookingDraft(onBehalfOfBranchId: 'br-sat', onBehalfOfName: 'Satara'),
+        );
+        await type(tester, 'consignor', 'Asha');
+        await tester.tap(find.text('Paid'));
+        await fillParcel(tester);
+        expect((previews.last.data as Map).containsKey('onBehalfOfBranchId'), isFalse);
+        await tapBook(tester);
+        expect((creates.single.data as Map).containsKey('onBehalfOfBranchId'), isFalse);
+        await tester.pump(const Duration(seconds: 7));
+        await tester.pumpAndSettle();
+      });
     });
 
     testWidgets('no client: PAID / TO_PAY is required; picking a client hides it and uses the client\'s mode', (

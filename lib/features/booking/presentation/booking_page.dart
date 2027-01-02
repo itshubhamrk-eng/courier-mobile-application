@@ -23,7 +23,9 @@ import '../../shipments/data/shipment_models.dart';
 import '../../vendor/data/vendor_repository.dart';
 import '../application/booking_draft.dart';
 import '../application/gst_rules.dart';
+import '../application/on_behalf.dart';
 import '../data/booking_repository.dart';
+import 'on_behalf_field.dart';
 import 'quick_fields.dart';
 
 final _sixDigits = RegExp(r'^\d{6}$');
@@ -202,6 +204,7 @@ class _BookingPageState extends ConsumerState<BookingPage> {
       d.parcelType,
       d.clientId,
       d.paymentModeId,
+      d.onBehalfOfBranchId,
     ].join('|');
   }
 
@@ -234,7 +237,7 @@ class _BookingPageState extends ConsumerState<BookingPage> {
         final threshold = await _threshold();
         final prices = await ref
             .read(bookingRepositoryProvider)
-            .priceServices(_d, branchId: branchId, services: services, ewayThreshold: threshold);
+            .priceServices(_forSend(_d), branchId: branchId, services: services, ewayThreshold: threshold);
         if (mounted && round == _round) {
           setState(() {
             _prices = prices;
@@ -442,8 +445,7 @@ class _BookingPageState extends ConsumerState<BookingPage> {
       showWarning(context, error);
       return;
     }
-    // Only a hub can book a parcel that is still at the customer.
-    final d = _d.atCustomer && !ref.read(atHubProvider) ? _d.copyWith(atCustomer: false) : _d;
+    final d = _forSend(_d);
     if (d.serviceTypeId == null) {
       showWarning(context, 'Could not price this service.');
       return;
@@ -558,6 +560,14 @@ class _BookingPageState extends ConsumerState<BookingPage> {
       ],
     ),
   );
+
+  /// What is sent: only a hub can book a parcel still at the customer, or on behalf of a branch.
+  BookingDraft _forSend(BookingDraft d) {
+    if (ref.read(atHubProvider)) return d;
+    return d.atCustomer || d.onBehalfOfBranchId != null
+        ? d.copyWith(atCustomer: false, onBehalfOfBranchId: null, onBehalfOfName: null)
+        : d;
+  }
 
   static String? _gstReason(BookingDraft d, num? threshold) => quickGstReason(
     required: ewayBillRequired(d.declaredValue, threshold),
@@ -711,6 +721,8 @@ class _BookingPageState extends ConsumerState<BookingPage> {
                         style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
                       ),
                     ),
+                  const SizedBox(height: 10),
+                  _onBehalf(d),
                 ],
               ),
             ),
@@ -942,6 +954,32 @@ class _BookingPageState extends ConsumerState<BookingPage> {
             ),
         ],
       ),
+    );
+  }
+
+  Widget _onBehalf(BookingDraft d) {
+    final branches = ref.watch(branchNamesProvider).value ?? const <String, Branch>{};
+    final hubName = branches[ref.watch(sessionProvider)?.operatingBranchId]?.name ?? '';
+    final hub = hubName.isEmpty ? 'the hub' : hubName;
+    final name = d.onBehalfOfName;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        OnBehalfField(
+          options: onBehalfOptions(branches.values),
+          selectedName: name,
+          onChanged: (b) =>
+              _set((d) => d.copyWith(onBehalfOfBranchId: b?.id, onBehalfOfName: b == null ? null : onBehalfLabel(b))),
+        ),
+        if (name != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              onBehalfNote(branches[d.onBehalfOfBranchId]?.name ?? name, hub),
+              style: const TextStyle(fontSize: 12, color: AppColors.primary, fontWeight: FontWeight.w600),
+            ),
+          ),
+      ],
     );
   }
 
