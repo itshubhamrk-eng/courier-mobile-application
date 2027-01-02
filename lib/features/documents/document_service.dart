@@ -139,41 +139,54 @@ class DocumentService {
 
   /// Labels for every package, or just the package numbers in [only].
   Future<Uint8List> label(String shipmentId, {LabelSize size = LabelSize.inch4x6, List<int>? only}) async {
+    final data = await _labelData([shipmentId]);
+    return buildLabels(data.single, await _pdfTheme(), size: size, only: only);
+  }
+
+  /// Every label of every shipment in [shipmentIds], in that order, as one PDF (Bulk Label Print).
+  Future<Uint8List> labelsMany(List<String> shipmentIds, {LabelSize size = LabelSize.inch4x6}) async =>
+      buildLabelsMany(await _labelData(shipmentIds), await _pdfTheme(), size: size);
+
+  Future<List<LabelData>> _labelData(List<String> shipmentIds) async {
+    final repo = _ref.read(shipmentRepositoryProvider);
     final results = await Future.wait<Object?>([
-      _ref.read(shipmentRepositoryProvider).byId(shipmentId),
       _branches(),
       _paymentModes(),
       _ref.read(serviceTypesProvider.future).catchError((_) => <Option>[]),
       _letterhead(withLogo: true),
     ]);
-    final s = results[0]! as ShipmentDetail;
-    final branches = results[1]! as Map<String, Branch>;
-    final modes = results[2]! as List<Option>;
-    final services = results[3]! as List<Option>;
-    return buildLabels(
-      LabelData(
-        companyName: _ref.read(sessionProvider)?.companyName ?? 'Courier',
-        trackingNumber: s.trackingNumber,
-        shipmentNumber: s.shipmentNumber,
-        packages: s.n('numberOfPackages')?.toInt() ?? 1,
-        bookingDate: s.t('bookingDate'),
-        fromLabel: branches[s.bookingBranchId]?.label ?? s.s('fromCity'),
-        toLabel: s.s('toCity'),
-        toDistrict: s.s('toDistrict'),
-        toPincode: s.s('deliveryPincode'),
-        senderName: s.s('senderName'),
-        receiverName: s.s('receiverName'),
-        receiverContact: s.s('receiverContact'),
-        receiverAddress: s.s('receiverAddress'),
-        weight: s.n('chargeableWeight'),
-        paymentMode: modes.where((m) => m.id == s.paymentModeId).firstOrNull?.name,
-        serviceType: services.where((m) => m.id == s.serviceTypeId).firstOrNull?.name,
-        logo: (results[4]! as Letterhead).logo,
-      ),
-      await _pdfTheme(),
-      size: size,
-      only: only,
-    );
+    // A few at a time, so a long list does not fire a hundred requests at once.
+    final shipments = <ShipmentDetail>[];
+    for (var i = 0; i < shipmentIds.length; i += 6) {
+      shipments.addAll(await Future.wait(shipmentIds.skip(i).take(6).map(repo.byId)));
+    }
+    final branches = results[0]! as Map<String, Branch>;
+    final modes = results[1]! as List<Option>;
+    final services = results[2]! as List<Option>;
+    final logo = (results[3]! as Letterhead).logo;
+    final company = _ref.read(sessionProvider)?.companyName ?? 'Courier';
+    return [
+      for (final s in shipments)
+        LabelData(
+          companyName: company,
+          trackingNumber: s.trackingNumber,
+          shipmentNumber: s.shipmentNumber,
+          packages: s.n('numberOfPackages')?.toInt() ?? 1,
+          bookingDate: s.t('bookingDate'),
+          fromLabel: branches[s.bookingBranchId]?.label ?? s.s('fromCity'),
+          toLabel: s.s('toCity'),
+          toDistrict: s.s('toDistrict'),
+          toPincode: s.s('deliveryPincode'),
+          senderName: s.s('senderName'),
+          receiverName: s.s('receiverName'),
+          receiverContact: s.s('receiverContact'),
+          receiverAddress: s.s('receiverAddress'),
+          weight: s.n('chargeableWeight'),
+          paymentMode: modes.where((m) => m.id == s.paymentModeId).firstOrNull?.name,
+          serviceType: services.where((m) => m.id == s.serviceTypeId).firstOrNull?.name,
+          logo: logo,
+        ),
+    ];
   }
 
   /// Web "Shipment Copy": customer, POD and office copies of one consignment.

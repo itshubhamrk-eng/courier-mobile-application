@@ -36,6 +36,57 @@ void main() {
     });
   });
 
+  group('labels for many shipments', () {
+    LabelData ship(String no, int packages, {Uint8List? logo}) =>
+        LabelData(companyName: 'T', trackingNumber: 'AL$no', shipmentNumber: 'PUN-$no', packages: packages, logo: logo);
+    final three = [ship('1', 3), ship('2', 3), ship('3', 3)];
+
+    test('label order: shipment by shipment, package by package', () {
+      expect(
+        [
+          for (final (d, n) in labelSlots([ship('1', 2), ship('2', 1), ship('3', 3)])) '${d.shipmentNumber}/$n',
+        ],
+        ['PUN-1/1', 'PUN-1/2', 'PUN-2/1', 'PUN-3/1', 'PUN-3/2', 'PUN-3/3'],
+      );
+      expect(labelSlots(const []), isEmpty);
+    });
+
+    test('A4 fills 8 a sheet across shipments, with no blank slots between them', () async {
+      // 9 labels: 2 sheets, not one sheet per shipment.
+      expect(pages(await buildLabelsMany(three, theme, size: LabelSize.a4)), 2);
+      expect(pages(await buildLabelsMany([ship('1', 5), ship('2', 3)], theme, size: LabelSize.a4)), 1);
+      expect(pages(await buildLabelsMany([ship('1', 8), ship('2', 1)], theme, size: LabelSize.a4)), 2);
+    });
+
+    test('stickers and 4x6: one page per label of every shipment', () async {
+      for (final size in LabelSize.values.where((s) => s != LabelSize.a4)) {
+        expect(pages(await buildLabelsMany(three, theme, size: size)), 9, reason: size.title);
+      }
+    });
+
+    test('one shipment prints the same as the single-shipment builder', () async {
+      for (final size in LabelSize.values) {
+        expect(
+          pages(await buildLabelsMany([ship('1', 20)], theme, size: size)),
+          pages(await buildLabels(ship('1', 20), theme, size: size)),
+        );
+      }
+    });
+
+    test('the company logo is stored once for every shipment', () async {
+      int images(Uint8List b) => RegExp(r'/Subtype\s*/Image').allMatches(String.fromCharCodes(b)).length;
+      final logo = img.encodeJpg(img.Image(width: 60, height: 40)..clear(img.ColorRgb8(130, 10, 20)));
+      final one = await buildLabelsMany([ship('1', 1, logo: logo)], theme, size: LabelSize.a4);
+      final many = await buildLabelsMany(
+        [ship('1', 2, logo: logo), ship('2', 2, logo: Uint8List.fromList(logo))],
+        theme,
+        size: LabelSize.a4,
+      );
+      expect(images(one), greaterThan(0));
+      expect(images(many), images(one));
+    });
+  });
+
   test('package id matches the web label scheme', () {
     expect(packageId('AL10041', 2), 'AL10041-002');
   });

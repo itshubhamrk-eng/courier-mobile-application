@@ -319,37 +319,82 @@ enum LabelSize {
 }
 
 /// One label per package, on [size] stock. With [only], just those package numbers (1-based).
-Future<Uint8List> buildLabels(
-  LabelData d,
-  pw.ThemeData theme, {
-  LabelSize size = LabelSize.inch4x6,
-  List<int>? only,
-}) async {
+Future<Uint8List> buildLabels(LabelData d, pw.ThemeData theme, {LabelSize size = LabelSize.inch4x6, List<int>? only}) {
   final count = _labelCount(d);
   final numbers = only == null ? [for (var n = 1; n <= count; n++) n] : [...only.where((n) => n >= 1 && n <= count)];
-  Future<Uint8List> build(pw.Widget? logo) {
-    final doc = pw.Document(theme: theme, title: 'Label ${shipmentNo(d.shipmentNumber, d.trackingNumber)}');
+  return _buildSlots(
+    [for (final n in numbers) (d, n)],
+    theme,
+    size,
+    'Label ${shipmentNo(d.shipmentNumber, d.trackingNumber)}',
+  );
+}
+
+/// Every package label of every shipment in [shipments], as one PDF: shipment by shipment,
+/// package by package. On A4 the sheets fill 8 at a time across shipments, with no blank slots.
+Future<Uint8List> buildLabelsMany(
+  List<LabelData> shipments,
+  pw.ThemeData theme, {
+  LabelSize size = LabelSize.inch4x6,
+}) => _buildSlots(
+  labelSlots(shipments),
+  theme,
+  size,
+  shipments.length == 1
+      ? 'Label ${shipmentNo(shipments.single.shipmentNumber, shipments.single.trackingNumber)}'
+      : 'Labels (${shipments.length} shipments)',
+);
+
+/// The labels [buildLabelsMany] prints, in order: each shipment with its package number.
+List<(LabelData, int)> labelSlots(List<LabelData> shipments) => [
+  for (final d in shipments)
+    for (var n = 1; n <= _labelCount(d); n++) (d, n),
+];
+
+Future<Uint8List> _buildSlots(List<(LabelData, int)> slots, pw.ThemeData theme, LabelSize size, String title) async {
+  Future<Uint8List> build(pw.Widget? Function(LabelData) logoOf) {
+    final doc = pw.Document(theme: theme, title: title);
     if (size == LabelSize.a4) {
-      for (var i = 0; i < numbers.length; i += _a4Labels) {
-        doc.addPage(_a4Sheet(d, numbers.sublist(i, math.min(i + _a4Labels, numbers.length)), logo));
+      for (var i = 0; i < slots.length; i += _a4Labels) {
+        doc.addPage(_a4Sheet(slots.sublist(i, math.min(i + _a4Labels, slots.length)), logoOf));
       }
     } else {
-      for (final n in numbers) {
+      for (final (d, n) in slots) {
+        final logo = logoOf(d);
         doc.addPage(size.roll == null ? _label4x6(d, n, logo) : _stickerLabel(d, n, size, logo));
       }
     }
     return doc.save();
   }
 
-  final file = d.logo;
-  if (file == null) return build(null);
+  // One image per distinct logo file, so the PDF stores it once however many labels use it.
+  final logos = <(Uint8List, pw.Widget?)>[];
+  pw.Widget? logoOf(LabelData d) {
+    final file = d.logo;
+    if (file == null) return null;
+    for (final (bytes, widget) in logos) {
+      if (identical(bytes, file) || _sameBytes(bytes, file)) return widget;
+    }
+    final ready = _isSvg(file) ? file : labelLogo(file, ink: size.roll != null);
+    final widget = ready == null ? null : _logoImage(ready);
+    logos.add((file, widget));
+    return widget;
+  }
+
   try {
-    final bytes = _isSvg(file) ? file : labelLogo(file, ink: size.roll != null);
-    return await build(bytes == null ? null : _logoImage(bytes));
+    return await build(logoOf);
   } catch (_) {
     // A logo the PDF cannot draw must not stop the print.
-    return build(null);
+    return build((_) => null);
   }
+}
+
+bool _sameBytes(Uint8List a, Uint8List b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
 }
 
 /// Top line of a label: a black bar with the company name, or, with a logo, the logo and name on
@@ -416,17 +461,18 @@ pw.Page _stickerLabel(LabelData d, int n, LabelSize size, pw.Widget? logo) {
 
 const _a4Labels = 8;
 
-/// One A4 sheet of up to 8 labels, two across. The dashed lines are where to cut.
-pw.Page _a4Sheet(LabelData d, List<int> numbers, pw.Widget? logo) {
+/// One A4 sheet of up to 8 labels, two across, from one or more shipments. The dashed lines
+/// are where to cut.
+pw.Page _a4Sheet(List<(LabelData, int)> slots, pw.Widget? Function(LabelData) logoOf) {
   pw.Widget cell(int i) => pw.Expanded(
-    child: i >= numbers.length
+    child: i >= slots.length
         ? pw.SizedBox()
         : pw.Container(
             padding: const pw.EdgeInsets.all(1.5 * PdfPageFormat.mm),
             decoration: pw.BoxDecoration(
               border: pw.Border.all(width: 0.5, color: PdfColors.grey600, style: pw.BorderStyle.dashed),
             ),
-            child: _stickerBody(d, numbers[i], logo, tall: true, short: false),
+            child: _stickerBody(slots[i].$1, slots[i].$2, logoOf(slots[i].$1), tall: true, short: false),
           ),
   );
   return pw.Page(
@@ -512,7 +558,14 @@ pw.Widget _stickerBody(LabelData d, int n, pw.Widget? logo, {required bool tall,
           child: pw.Row(
             crossAxisAlignment: pw.CrossAxisAlignment.end,
             children: [
-              pw.Expanded(child: field('DESTINATION', t.destination, bold(tall ? 9 : destinationSize(t.destination, 9)), lines: tall ? 2 : 1)),
+              pw.Expanded(
+                child: field(
+                  'DESTINATION',
+                  t.destination,
+                  bold(tall ? 9 : destinationSize(t.destination, 9)),
+                  lines: tall ? 2 : 1,
+                ),
+              ),
               pw.SizedBox(width: 4),
               field('PKG', t.pkg, bold(short ? 11 : 13), end: true),
             ],

@@ -55,6 +55,13 @@ const _operations = [
   ),
   _Item('Track Shipment', Icons.my_location, '/track', permission: Permissions.shipmentRead, color: AppColors.cyan),
   _Item(
+    'Bulk Label Print',
+    Icons.print_outlined,
+    '/labels/bulk',
+    permission: Permissions.shipmentRead,
+    color: AppColors.primary,
+  ),
+  _Item(
     'Manifest Create',
     Icons.qr_code_scanner,
     '/loading-sheets',

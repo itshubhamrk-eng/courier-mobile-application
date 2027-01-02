@@ -70,6 +70,18 @@ class ShipmentRepository {
     parse: (d) => PageResponse.fromJson(jMap(d), ShipmentSummary.fromJson),
   );
 
+  /// Every shipment booked at [branchId] on [day], newest first (Bulk Label Print's list).
+  Future<List<ShipmentSummary>> bookedOn(String branchId, DateTime day) => _api.getAll(
+    '/api/v1/shipments',
+    query: {
+      'bookingBranchId': branchId,
+      'bookingDateFrom': Fmt.apiDate(day),
+      'bookingDateTo': Fmt.apiDate(day),
+      'sort': 'createdDate,desc',
+    },
+    parseItem: ShipmentSummary.fromJson,
+  );
+
   Future<ShipmentDetail> byId(String id) =>
       _api.get('/api/v1/shipments/$id', parse: (d) => ShipmentDetail.fromJson(jMap(d)));
 

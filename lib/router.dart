@@ -23,6 +23,7 @@ import 'features/shell/app_shell.dart';
 import 'features/shipments/presentation/bookings_list_page.dart';
 import 'features/shipments/presentation/shipment_detail_page.dart';
 import 'features/shipments/presentation/shipment_edit_page.dart';
+import 'features/documents/bulk_labels_page.dart';
 import 'features/thc/presentation/thc_page.dart';
 import 'features/tracking/presentation/track_page.dart';
 import 'features/wallet/presentation/recharge_report_page.dart';
@@ -40,6 +41,7 @@ const _routePermissions = {
   '/bookings': Permissions.shipmentRead,
   '/shipments': Permissions.shipmentRead,
   '/track': Permissions.shipmentRead,
+  '/labels': Permissions.shipmentRead,
   '/loading-sheets/new': Permissions.manifestCreate,
   '/loading-sheets': Permissions.manifestRead,
   '/thc': Permissions.manifestDispatch,
@@ -114,6 +116,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/shipments/:id/edit',
         builder: (_, state) => ShipmentEditPage(shipmentId: state.pathParameters['id']!),
       ),
+      GoRoute(path: '/labels/bulk', builder: (_, _) => const BulkLabelsPage()),
       GoRoute(
         path: '/track',
         builder: (_, state) => TrackPage(initialAwb: state.uri.queryParameters['awb']),
