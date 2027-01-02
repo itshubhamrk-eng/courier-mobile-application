@@ -767,7 +767,7 @@ void main() {
       }
     });
 
-    group('hub Send out: Create & Dispatch, no out scan', () {
+    group('hub Send out: scan every label, then Create & Dispatch', () {
       const hubDispatch = [...exception, 'MANIFEST_DISPATCH'];
 
       testWidgets('vehicle, driver, departure and charges are on the screen; one Create & Dispatch button', (
@@ -784,10 +784,10 @@ void main() {
         expect(find.text('Departure'), findsOneWidget);
         expect(find.byKey(const ValueKey('create-dispatch')), findsOneWidget);
         expect(find.text('Save only, dispatch later'), findsNothing, reason: 'no separate Finalize step');
-        expect(find.text('Scan every piece'), findsNothing, reason: 'no out scan at a hub');
+        expect(find.text('Scan every piece'), findsNothing, reason: 'a hub always scans every label');
       });
 
-      testWidgets('Create & Dispatch creates, then dispatches, then opens the THC to print; nothing out scanned', (
+      testWidgets('Create & Dispatch sends the scanned labels as out scanned, then dispatches, then opens the THC', (
         tester,
       ) async {
         final r = await open(tester, extra: hubDispatch, branchType: 'HUB', codes: ['AWB1']);
@@ -804,8 +804,9 @@ void main() {
         await tester.tap(find.text('Create & Dispatch'));
         await settleWithDialog(tester);
 
-        expect(r.calls, ['create', 'dispatch'], reason: 'create first, then dispatch; no out scan');
-        expect((r.creates.single.data as Map).containsKey('outScannedShipmentIds'), isFalse);
+        // The labels scanned here are the hub out scan the server asks for; dispatch needs no other scan.
+        expect(r.calls, ['create', 'dispatch'], reason: 'create first, then dispatch; no separate out scan');
+        expect((r.creates.single.data as Map)['outScannedShipmentIds'], ['s1']);
         expect(r.outScans, isEmpty);
         expect(r.shorts, isEmpty);
         final body = r.dispatches.single.data as Map;
@@ -816,8 +817,8 @@ void main() {
       testWidgets('a refused dispatch keeps the manifest, shows the server message and points to Finalize', (
         tester,
       ) async {
-        final r = await open(tester, extra: hubDispatch, branchType: 'HUB', dispatchStatus: 422);
-        await tester.tap(find.text('BK-s1'));
+        final r = await open(tester, extra: hubDispatch, branchType: 'HUB', dispatchStatus: 422, codes: ['AWB1']);
+        await tester.tap(find.byTooltip('Scan'));
         await tester.pumpAndSettle();
         await fillPanel(tester);
         await tester.pump(const Duration(seconds: 5));
@@ -832,6 +833,39 @@ void main() {
         await tester.tap(find.text('Open Manifest Finalize'));
         await tester.pumpAndSettle();
         expect(r.location(), '/thc?manifestId=m1');
+      });
+
+      testWidgets('a hand-ticked shipment is not sent: scan its labels first', (tester) async {
+        final r = await open(tester, extra: hubDispatch, branchType: 'HUB');
+        await tester.tap(find.text('BK-s1'));
+        await tester.pumpAndSettle();
+        await fillPanel(tester);
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('create-dispatch')));
+        await tester.pumpAndSettle();
+        expect(find.text('Scan every package first: BK-s1 (0 of 1).'), findsOneWidget);
+        expect(r.creates, isEmpty);
+        expect(r.dispatches, isEmpty);
+      });
+
+      testWidgets('each package label counts: one of two scanned is not enough', (tester) async {
+        final r = await open(
+          tester,
+          extra: hubDispatch,
+          branchType: 'HUB',
+          codes: ['AWB1-001'],
+          shipments: [_shipmentJson('s1', 'AWB1', pkg: 2)],
+        );
+        await tester.tap(find.byTooltip('Scan'));
+        await tester.pumpAndSettle();
+        await fillPanel(tester);
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('create-dispatch')));
+        await tester.pumpAndSettle();
+        expect(find.text('Scan every package first: BK-s1 (1 of 2).'), findsOneWidget);
+        expect(r.creates, isEmpty);
       });
     });
 

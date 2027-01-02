@@ -231,8 +231,10 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
   /// A partner loads by scanning only (see [NewLoadingSheetPage]).
   bool get _partner => ref.read(isVendorProvider);
 
-  /// A hub sending out (owner, 2027-01-02): one step, Create & Dispatch, and no out scan;
-  /// the server no longer asks a hub for one. Branches and Pickup to my hub are unchanged.
+  /// A hub sending out (owner, 2027-01-02): one step, Create & Dispatch. Every package label is
+  /// scanned here and sent as the hub out scan with the create, so the dispatch right after needs
+  /// no other scan (the server refuses a hub dispatch with a shipment not out scanned).
+  /// Branches and Pickup to my hub are unchanged.
   bool get _hubSendOut => !_pickup && !_partner && ref.read(atHubProvider);
 
   /// Add / Enter: an exact shipment no. or AWB, else the only match, else say why not.
@@ -252,7 +254,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
               (s) => matchesScan(trackingNumber: s.trackingNumber, shipmentNumber: s.shipmentNumber, raw: code),
             ));
     if (scanned) {
-      if (_partner) _session.everyPiece = true;
+      if (_partner || _hubSendOut) _session.everyPiece = true;
       final f = _cameraCode(code);
       setState(() {
         _scan.clear();
@@ -306,7 +308,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
 
   /// Each label from the camera strip ticks its shipment and records it as scanned.
   ScanFeedback _cameraCode(String code) {
-    if (_partner) _session.everyPiece = true;
+    if (_partner || _hubSendOut) _session.everyPiece = true;
     final feedback = _session.onCode(code, _stock);
     ScanSound.of(feedback);
     final id = _session.lastAddedId;
@@ -511,16 +513,21 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
       showWarning(context, 'Fill in the highlighted fields first.');
       return;
     }
-    if (_partner) {
-      final names = {for (final s in picked) s.trackingNumber: s.displayNo};
-      final missing = _session.incomplete(_selected);
+    final hub = _hubSendOut;
+    if (_partner || hub) {
+      // Every package label scanned, or the shipment does not go (a hub's hand tick is not a scan).
+      final missing = [
+        for (final s in picked)
+          if (_session.tallyOf(s.id) case final t? when _session.isScanned(s.id))
+            if (!t.complete) '${s.displayNo} (${t.scanned.length} of ${t.quantity})' else null
+          else
+            '${s.displayNo} (0 of ${s.packages ?? 1})',
+      ].nonNulls;
       if (missing.isNotEmpty) {
-        final list = missing.map((t) => '${names[t.trackingNumber]} (${t.scanned.length} of ${t.quantity})');
-        showWarning(context, 'Scan every package first: ${list.join(', ')}.');
+        showWarning(context, 'Scan every package first: ${missing.join(', ')}.');
         return;
       }
     }
-    final hub = _hubSendOut;
     final dispatchLabel = hub ? 'Create & Dispatch' : 'Create and dispatch';
     final ok = await confirmAction(
       context,
@@ -536,9 +543,9 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
     // Out scan only what was scanned here, and only for staff allowed to out scan. The create
     // records every package of a listed shipment as loaded, so only fully scanned shipments go
     // with it; a partly scanned one has just its scanned labels out scanned, after the create.
-    // A hub sending out records no out scan at all.
+    // A hub sending out has every label scanned (checked above), so all of it goes as out scanned.
     final access = ref.read(quickScanAccessProvider);
-    final outScan = access.outScan && !hub;
+    final outScan = access.outScan;
     final outIds = outScan ? _session.outScanIds(_selected) : <String>[];
     final partial = outScan ? _session.partial(_selected) : <PackageTally>[];
     final byAwb = {for (final s in picked) s.trackingNumber: s};
@@ -981,7 +988,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
     final partner = ref.watch(isVendorProvider);
     final hubSendOut = !_pickup && !partner && ref.watch(atHubProvider);
     // A partner always scans every package; the switch is not shown to them.
-    if (partner) _session.everyPiece = true;
+    if (partner || hubSendOut) _session.everyPiece = true;
     final branchState = ref.watch(branchNamesProvider);
     final branches = branchState.value ?? const <String, Branch>{};
     final picked = _picked;
